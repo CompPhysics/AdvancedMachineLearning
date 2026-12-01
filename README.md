@@ -63,7 +63,7 @@ For project proposals, see the lecture material from the first week at for examp
 https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/pub/week1/ipynb/week1.ipynb
 
 
-## January 19-23: Presentation of couse, review of neural networks and deep Learning and discussion of possible projects
+## January 18-22: Presentation of couse, review of neural networks and deep Learning and discussion of possible projects
 
 - Presentation of course and overview
 - Discussion of possible projects
