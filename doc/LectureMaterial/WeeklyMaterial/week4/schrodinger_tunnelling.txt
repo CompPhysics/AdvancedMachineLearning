@@ -1,0 +1,67 @@
+=== 1. the exact solution and finite differences ===
+  barrier height V0 = 10.0, width a = 1.0; units hbar^2/2m = 1
+      E     T exact      R + T    T, finite differences
+                                   n = 700      n = 5600
+    1.000  0.003574   1.000000    0.003575     0.003574
+    2.000  0.008926   1.000000    0.008926     0.008926
+    5.000  0.044665   1.000000    0.044665     0.044665
+    8.000  0.145969   1.000000    0.146017     0.145970
+   12.000  0.495949   1.000000    0.496063     0.495951
+   16.000  0.904115   1.000000    0.904069     0.904115
+   19.870  1.000000   1.000000    1.000000     1.000000
+  finite differences at E = 8.0: error of T against the step
+    h = 0.0400    |T - T exact| = 7.69e-04
+    h = 0.0200    |T - T exact| = 1.92e-04
+    h = 0.0100    |T - T exact| = 4.79e-05
+    h = 0.0050    |T - T exact| = 1.20e-05
+    h = 0.0025    |T - T exact| = 3.00e-06
+
+=== 2. what the inputs of the network must contain, E = 8.0 ===
+  3 hidden layers of 32 units, 400 collocation points;
+  exact T = 0.14597
+  inputs                    cost      rms error      T
+  x                        5.4e-03    3.2e-01    0.00008
+  x, sin kx, cos kx        1.4e-04    4.2e-02    0.12115
+  x, kinks                 3.0e-04    7.1e-02    0.08818
+  x, sin kx, cos kx, kinks 2.8e-06    1.2e-03    0.14614
+
+=== 3. the transmission probability against the energy ===
+  inputs x, sin kx, cos kx and the kinks; R is read off at x_L,
+  and the current Im(psi* psi')/k should equal T everywhere
+      E    T exact    T network   rel. error   R + T   current
+    2.000  0.00893    0.00892     -9.3e-04   1.0005   5e-04
+    5.000  0.04467    0.04418     -1.1e-02   1.0000   4e-04
+    8.000  0.14597    0.14614     +1.2e-03   0.9998   9e-04
+   12.000  0.49595    0.49488     -2.2e-03   0.9968   3e-03
+   16.000  0.90412    0.86766     -4.0e-02   0.9586   4e-02
+   19.870  1.00000    0.95874     -4.1e-02   0.9588   4e-02
+
+=== 4. thicker barriers at E = 5.0: how small a T? ===
+     a      T exact     T network   rel. error   rms error
+    1.0   4.467e-02   4.418e-02    -1.1e-02     1.0e-03
+    1.5   4.872e-03   4.774e-03    -2.0e-02     6.0e-04
+    2.0   5.218e-04   4.765e-04    -8.7e-02     5.9e-04
+    3.0   5.962e-06   6.120e-06    +2.6e-02     4.1e-04
+
+=== 5. width and depth of the network, E = 8.0 ===
+   layers  units  parameters    cost     rms error     T
+      2      8       138    2.1e-04    6.4e-02   0.08661
+      2     16       402    9.6e-06    3.7e-03   0.14324
+      2     32      1314    3.7e-06    6.2e-04   0.14559
+      3     16       674    8.1e-06    2.9e-03   0.14708
+      3     32      2370    2.8e-06    1.2e-03   0.14614
+      4     32      3426    6.0e-06    3.3e-03   0.14437
+   exact T = 0.14597
+
+=== 6. data only against equation only, E = 8.0 ===
+  a network fitted to values of the exact solution at random
+  points, without the equation (inputs: x alone)
+   data points   noise    rms error      T
+       10       0.00     1.0e+00    0.31907
+       20       0.00     1.9e-01    0.36781
+       40       0.00     2.2e-02    0.14856
+       80       0.00     4.2e-03    0.15163
+       40       0.05     1.4e-01    0.10245
+       80       0.05     6.2e-02    0.13451
+   the equation and no data:   1.2e-03    0.14614
+   exact T = 0.14597
