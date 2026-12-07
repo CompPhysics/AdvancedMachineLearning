@@ -1,0 +1,1038 @@
+%% FYS5429/9429, spring 2027.  Week 6, Friday February 26, 2027.
+%% Recurrent neural networks in practice: why long sequences are hard,
+%% clipping and truncation, the LSTM and the GRU, a task that needs memory,
+%% forecasting against baselines, and what a network learns from the
+%% integrator it is trained through.
+%% Sources: Chapter 11 of the lecture notes, Sections 11.5--11.8 and the new
+%% Section 11.9 (11.9.3--11.9.5); doc/src/week6/week6.do.txt (the driven
+%% oscillator and its Runge-Kutta data, the vanishing-gradient slides),
+%% doc/src/week6/Latexfiles/rnn.tex (lecture 3 and the worked examples) and
+%% doc/src/week7/week7.do.txt (LSTM and GRU) of the FYS5429 repository.
+%% The figures of Raschka et al. used in 2026 are not reproduced; the LSTM
+%% diagram is Figure 11.5 of the lecture notes.
+%% Equation, figure and section numbers are those of chapter11.tex as of
+%% 2026-12-07 (Eqs. 11.1--11.69, Figures 11.1--11.7).
+%% Figures come from doc/BookML/BookFigures/chapter11_recurrent_networks and
+%% from week6_figures.py in this folder; the code is in week6.ipynb.
+%% Build:  pdflatex week6.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{../../../BookFigures/chapter11_recurrent_networks/}{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 6: Recurrent Networks in Practice -- Long Sequences, Gates and
+  Baselines}
+\subtitle{Vanishing and exploding gradients, clipping, the LSTM and the
+  GRU, a task that needs memory, forecasting against the simplest
+  alternatives, and the integrator inside the model\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday February 26, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 6}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Why long sequences are hard:} a product of Jacobians, the
+        theorem, the memory horizon, and what the theorem does not say
+        (Section 11.5)
+  \item \textbf{Two repairs that are not cures:} gradient clipping and
+        truncated backpropagation through time (Sections 11.5.3--11.5.4)
+  \item \textbf{Gates:} the LSTM and the GRU, why they work and by how
+        much, in equations and in code (Section 11.7)
+  \item \textbf{A task that needs memory:} the adding problem (Section 11.8.5)
+  \item \textbf{Forecasting with baselines:} the oscillator of the notes,
+        the driven oscillator of the 2026 lectures and a pendulum, one step
+        ahead and in a free run (Sections 11.6, 11.9.3)
+  \item \textbf{The integrator inside the model:} learning the step or
+        learning the vector field; stacked layers (Sections 11.9.4--11.9.5)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project 1, and the notebook of week 5.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 11, Sections 11.5--11.9.
+Goodfellow et al., Chapter 10; Raschka et al., Chapter 15.
+\end{frame}
+
+\begin{frame}{Last week in four equations}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The network} (Eq.~11.4):
+\[
+  \bm{h}^{(t)}=\tanh\big(\bm{U}\bm{x}^{(t)}+\bm{W}\bm{h}^{(t-1)}+\bm{b}\big),
+  \quad\bm{o}^{(t)}=\bm{V}\bm{h}^{(t)}+\bm{c}
+\]
+\textbf{One step of the dynamics} (Eq.~11.25):
+\[
+  \bm{J}^{(t)}=\frac{\partial\bm{h}^{(t)}}{\partial\bm{h}^{(t-1)}}
+  =\bm{D}^{(t)}\bm{W},\quad\bm{D}^{(t)}=\mathrm{diag}\big(1-h^{(t)2}_i\big)
+\]
+\textbf{The backward recursion} (Eq.~11.27):
+\[
+  \bm{\delta}^{(t)}=\Big(\bm{V}^{\mathsf{T}}\bm{e}^{(t)}
+  +\bm{W}^{\mathsf{T}}\bm{\delta}^{(t+1)}\Big)\odot\big(1-\bm{h}^{(t)2}\big)
+\]
+\textbf{The gradients} (Eq.~11.31):
+$\nabla_{\bm{W}}\mathcal{L}=\sum_t\bm{\delta}^{(t)}\bm{h}^{(t-1)\mathsf{T}}$, and
+so on.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{What we found}
+\begin{itemize}
+  \item The recurrence is a time step; the unrolled network is a deep
+        network with tied weights
+  \item BPTT is the discrete adjoint, and equals automatic differentiation
+        of the loop to rounding
+  \item $\sigma_{\max}(\bm{W})<1$: the network forgets its initial state as
+        $\sigma_{\max}^{t}$ (Proposition 11.5)
+  \item The velocity is in the hidden state after two inputs, with or
+        without training
+\end{itemize}
+\end{block}
+\begin{block}{The question for today}
+The forward pass is non-linear and bounded.  The backward pass is linear,
+and nothing bounds it.  What happens to
+$\bm{W}^{\mathsf{T}}\bm{D}^{(t)}$ applied sixty times?
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 1: why long sequences are hard
+%% ======================================================================
+
+\begin{frame}{Why long sequences are hard (Theorem 11.1, Eqs.~11.38--11.39)}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{block}{Theorem (vanishing and exploding gradients)}
+Let $|\sigma_h'(z)|\le\mu$.  Then for $t<T$
+\[
+  \frac{\partial\bm{h}^{(T)}}{\partial\bm{h}^{(t)}}
+  =\prod_{k=t+1}^{T}\mathrm{diag}\big(\sigma_h'(\bm{a}^{(k)})\big)\,\bm{W},
+\]
+\[
+  \Big\|\frac{\partial\bm{h}^{(T)}}{\partial\bm{h}^{(t)}}\Big\|_2
+  \le\big(\mu\,\sigma_{\max}(\bm{W})\big)^{T-t}.
+\]
+\end{block}
+\textbf{Proof.}  The chain rule gives one factor per step.  The spectral
+norm is submultiplicative, the norm of a diagonal matrix is its largest
+entry, and $\|\bm{W}\|_2=\sigma_{\max}(\bm{W})$.\hfill$\square$
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{itemize}
+  \item $\mu\,\sigma_{\max}<1$: the contribution of step $t$ to the gradient
+        decays \textbf{exponentially} in the lag $T-t$
+  \item $\mu\,\sigma_{\max}>1$: it \emph{may} grow exponentially
+  \item $\tanh$: $\mu=1$, attained only at the origin.  Logistic:
+        $\mu=\tfrac14$, a factor of four lost per step whatever the
+        weights.  ReLU: $\mu=1$ but nothing bounds the state: prone to
+        explosion
+  \item The same product as in week 2, with one difference: there every
+        layer had its own matrix, and the initialisation (Eqs.~8.73--8.74)
+        could balance them.  Here it is \textbf{one} matrix, $T-t$ times
+\end{itemize}
+\begin{block}{}
+\centering
+$0.9^{100}\approx2.7\cdot10^{-5}$,\qquad$1.1^{100}\approx1.4\cdot10^{4}$
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Measuring it (Section 11.5.2, Figure 11.3)}
+\centering
+\includegraphics[width=0.86\textwidth]{rnn_gradients}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+$n_h=20$, $T=60$, small inputs so that $\tanh'\approx1$
+(\texttt{verify\_rnn.py}):\\[2pt]
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$\rho(\bm{W})$ & $\sigma_{\max}$ & $\|\partial\bm{h}^{(T)}/\partial\bm{h}^{(1)}\|$ & bound $\sigma_{\max}^{59}$\\
+\midrule
+0.50 & 0.853 & $1.683\cdot10^{-18}$ & $8.3\cdot10^{-5}$\\
+0.90 & 1.535 & $3.487\cdot10^{-3}$ & $9.6\cdot10^{10}$\\
+1.10 & 1.876 & $3.751\cdot10^{2}$ & $1.3\cdot10^{16}$\\
+1.50 & 2.558 & $2.998\cdot10^{3}$ & $1.2\cdot10^{24}$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+\begin{itemize}
+  \item At $\rho=0.5$: eighteen orders of magnitude over fifty-nine steps.
+        For a floating-point optimiser that gradient is zero
+  \item The \textbf{memory horizon} (Corollary 11.2):
+        $\tau=-1/\ln(\mu\,\sigma_{\max})$.  Fitted to the measured decay:
+        $\tau=1.45$ steps at $\rho=0.5$, $9.66$ at $\rho=0.9$
+  \item The usable range is narrow and sits just below $\rho=1$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What the theorem does not say (Section 11.5.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+  \item \textbf{It bounds norms, with $\sigma_{\max}$, not $\rho$.}  The
+        matrix
+        \[
+          \bm{W}=\begin{pmatrix}0.9&5\\0&0.9\end{pmatrix}
+        \]
+        has both eigenvalues at $0.9$, and the upper right entry of
+        $\bm{W}^{10}$ is $19.4$: transient growth with stable eigenvalues
+        (Eq.~11.43)
+  \item \textbf{Saturation shortens memory even when $\bm{W}$ is large.}
+        $\tanh'(2)=0.071$: a unit with $w=2$ has a local gain of $0.14$
+        there.  The input scale matters as much as $\bm{W}$
+  \item \textbf{Exploding gradients are directional:} occasional spikes,
+        not a steadily large norm
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item \textbf{A small long-range gradient hides behind a normal total
+        gradient.}  The delayed-copy task: the bit at step $1$ is the
+        target at step $T$.  The gradient that reaches the step which saw
+        the bit is at most $\rho^{T-1}$ times the final error
+        (Eq.~11.42), while the short lags dominate the sum: a monitor of
+        the gradient norm sees nothing wrong
+\end{itemize}
+\begin{block}{Remembering competes with rejecting noise (Eq.~11.44)}
+The contraction that makes gradients vanish is what makes the network
+robust: Proposition 11.5 of last week and Theorem 11.1 have the same
+hypothesis.  A network that provably forgets its initial state is a network
+whose gradients provably vanish.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Two repairs that are not cures (Sections 11.5.3--11.5.4)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{Gradient clipping (Eq.~11.46)}
+\[
+  \bm{g}\leftarrow\begin{cases}\bm{g},&\|\bm{g}\|\le\theta\\[2pt]
+  \dfrac{\theta}{\|\bm{g}\|}\,\bm{g},&\|\bm{g}\|>\theta\end{cases}
+\]
+\end{block}
+\textbf{Proposition 11.3:} the clipped gradient is the projection onto the
+ball of radius $\theta$.  It is still a descent direction, and a step
+never moves the parameters further than $\gamma\theta$: a trust region.
+\begin{itemize}
+  \item Handles explosion cheaply (Figure 11.3 c)
+  \item Does \textbf{nothing} for vanishing: rescaling $10^{-18}$ amplifies
+        rounding noise, not signal
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Truncated BPTT}
+Propagate the gradient back only $k$ steps.  The bias is the discarded
+tail of the product (Eq.~11.45),
+\[
+  \big\|\nabla\mathcal{L}-\nabla^{(k)}\mathcal{L}\big\|
+  \le\frac{C\,e^{-k/\tau}}{e^{1/\tau}-1}
+\]
+\end{block}
+Cheap precisely when the recurrence is not doing what it was introduced
+for.\\[4pt]
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+at a chunk boundary & state & gradient path\\
+\midrule
+carry, with history & preserved & preserved\\
+carry and detach & preserved & cut\\
+reset to $\bm{h}^{(0)}$ & reinitialised & cut\\
+\bottomrule
+\end{tabular}\\[3pt]
+Carry only between chunks of the \emph{same} trajectory; reset between
+independent examples.  In PyTorch: \texttt{h = h.detach()}.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[initialise at the edge?]
+\question{The usable range sits just below $\rho(\bm{W})=1$.  (a) Why not
+initialise $\bm{W}$ as an orthogonal matrix, all singular values equal to
+one, and be done?  (b) Week 2 repaired the same product in a deep network
+with a suitable variance of the weights in each layer.  Why does that
+repair not carry over?  (c) What would an architecture need in order to
+keep a gradient alive over a hundred steps?}
+\answer{(a) An orthogonal $\bm{W}$ preserves norms only in a \emph{linear}
+recurrence.  With $\tanh$ the factor $\bm{D}^{(t)}$ still contracts, the
+more so the larger the inputs, and unconstrained gradient updates destroy
+the orthogonality within a few steps.  It delays the problem; it helps for
+moderate lengths.  (b) There each layer had its own matrix and saw the
+signal once.  Here one matrix is applied $T$ times to a state that also
+receives a new input at every step; any deviation of the gain from one is
+compounded, and the sequence length is not known in advance.  (c) A path
+from $\bm{h}^{(t)}$ to $\bm{h}^{(T)}$ along which the Jacobian is close to
+the identity: no weight matrix and no squashing function on the path
+itself, and a way of deciding, component by component, when to use it.
+That is an \emph{additive} update with a learned switch: the LSTM.}
+\end{insight}
+
+%% ======================================================================
+%% Part 2: gates
+%% ======================================================================
+
+\begin{frame}{Long short-term memory (Section 11.7, Eqs.~11.49--11.52, Figure 11.5)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\small
+A second state, the \textbf{cell} $\bm{c}$, with an additive update:
+\begin{align*}
+  \bm{f}^{(t)}&=\sigma\big(\bm{W}_{fx}\bm{x}^{(t)}+\bm{W}_{fh}\bm{h}^{(t-1)}+\bm{b}_f\big)\\
+  \bm{i}^{(t)}&=\sigma\big(\bm{W}_{ix}\bm{x}^{(t)}+\bm{W}_{ih}\bm{h}^{(t-1)}+\bm{b}_i\big)\\
+  \bm{g}^{(t)}&=\tanh\big(\bm{W}_{gx}\bm{x}^{(t)}+\bm{W}_{gh}\bm{h}^{(t-1)}+\bm{b}_g\big)\\
+  \bm{c}^{(t)}&=\bm{f}^{(t)}\odot\bm{c}^{(t-1)}+\bm{i}^{(t)}\odot\bm{g}^{(t)}\\
+  \bm{o}^{(t)}&=\sigma\big(\bm{W}_{ox}\bm{x}^{(t)}+\bm{W}_{oh}\bm{h}^{(t-1)}+\bm{b}_o\big)\\
+  \bm{h}^{(t)}&=\bm{o}^{(t)}\odot\tanh\big(\bm{c}^{(t)}\big)
+\end{align*}
+\footnotesize
+\textbf{Forget} gate $\bm{f}$: how much of the cell to keep.
+\textbf{Input} gate $\bm{i}$ and candidate $\bm{g}$: how much to write, and
+what.  \textbf{Output} gate $\bm{o}$: how much to show.  Four sets of
+weights.
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\includegraphics[width=0.84\textwidth]{lstmcell}\\[2pt]
+\footnotesize
+Follow the line at the top, from $\bm{c}^{(t-1)}$ to $\bm{c}^{(t)}$: one
+multiplication, one addition, \textbf{no weight matrix and no squashing
+function}.  The LSTM did not remove those operations; it moved them off the
+memory path.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Why it works, and by how much (Section 11.7.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Treating the gates as slowly varying (Eq.~11.53):
+\[
+  \frac{\partial\bm{c}^{(T)}}{\partial\bm{c}^{(t)}}
+  \approx\prod_{k=t+1}^{T}\mathrm{diag}\big(\bm{f}^{(k)}\big)
+\]
+No $\bm{W}$, no $\sigma_h'$: the \emph{constant error carousel}.  If
+$\bm{f}\approx1$ on a component, the gradient passes undamped.
+
+\medskip
+\textbf{Measured} on an untrained LSTM, $n_h=20$, $T=60$
+(\texttt{verify\_rnn.py}):\\[2pt]
+\footnotesize
+\begin{tabular}{@{}ccc@{}}
+\toprule
+forget bias $b_f$ & mean $f$ & $\|\partial\bm{c}^{(T)}/\partial\bm{c}^{(1)}\|$\\
+\midrule
+0 & 0.5000 & $3.879\cdot10^{-18}$\\
+1 & 0.7311 & $3.074\cdot10^{-8}$\\
+2 & 0.8810 & $2.232\cdot10^{-3}$\\
+\midrule
+simple network, $\rho=0.5$ & & $1.683\cdot10^{-18}$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item With $b_f=0$ the gates sit at $\tfrac12$ and the product is
+        $2^{-59}$: the LSTM is \textbf{no better than the network it was
+        invented to replace}
+  \item The gain is a matter of where the gates start.  The architecture
+        supplies a path; the initialisation decides whether training
+        starts near it.  Libraries default to $b_f=1$
+\end{itemize}
+\begin{block}{The exact Jacobian (Proposition 11.4)}
+\[
+  \frac{\partial\bm{c}^{(t)}}{\partial\bm{c}^{(t-1)}}
+  =\mathrm{diag}\big(\bm{f}^{(t)}\big)+\bm{R}^{(t)}
+\]
+$\bm{R}$: the paths through the gates, with weight matrices.  With inputs
+of unit size, by \texttt{jax.jacobian}: the exact norm exceeds the product
+of the forget gates by factors of $2\cdot10^{3}$ to $2\cdot10^{7}$, and at
+$b_f=4$ it is $10^{3}$.  The gates conduct as well, and nothing prevents
+explosion: \textbf{clipping stays}.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The gated recurrent unit, and the cells in code (Eq.~11.56, \texttt{gated\_networks.py})}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\small
+One state, two gates:
+\begin{align*}
+  \bm{z}^{(t)}&=\sigma\big(\bm{W}_{zx}\bm{x}^{(t)}+\bm{W}_{zh}\bm{h}^{(t-1)}+\bm{b}_z\big)\\
+  \bm{r}^{(t)}&=\sigma\big(\bm{W}_{rx}\bm{x}^{(t)}+\bm{W}_{rh}\bm{h}^{(t-1)}+\bm{b}_r\big)\\
+  \tilde{\bm{h}}^{(t)}&=\tanh\big(\bm{W}_{hx}\bm{x}^{(t)}\\
+  &\qquad+\bm{W}_{hh}(\bm{r}^{(t)}\odot\bm{h}^{(t-1)})+\bm{b}_h\big)\\
+  \bm{h}^{(t)}&=(1-\bm{z}^{(t)})\odot\bm{h}^{(t-1)}+\bm{z}^{(t)}\odot\tilde{\bm{h}}^{(t)}
+\end{align*}
+\footnotesize
+The \textbf{update} gate $\bm{z}$ is forget and input gate in one: what is
+not written is kept.  The same additive form, with $1-\bm{z}$ for $\bm{f}$.
+
+\medskip
+Parameters for $n_x=2$, $n_h=32$, $n_y=1$:\\
+simple $1153$, GRU $3393$, LSTM $4513$.
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+def lstm_step(p, state, x):
+    h, c = state
+    f, i, g, o = jnp.split(p["Wx"] @ x + p["Wh"] @ h + p["b"], 4)
+    c = sigmoid(f) * c + sigmoid(i) * jnp.tanh(g)      # Eq. (11.51)
+    h = sigmoid(o) * jnp.tanh(c)                       # Eq. (11.52)
+    return (h, c), h
+
+def gru_step(p, state, x):
+    n = state.shape[0]
+    ax = p["Wx"] @ x + p["b"]
+    z = sigmoid(ax[:n] + p["Wh"][:n] @ state)
+    r = sigmoid(ax[n:2 * n] + p["Wh"][n:2 * n] @ state)
+    cand = jnp.tanh(ax[2 * n:] + p["Wh"][2 * n:] @ (r * state))
+    h = (1 - z) * state + z * cand                     # Eq. (11.56)
+    return h, h
+
+def hidden_states(kind, p, x, state=None):
+    n_h = p["Wh"].shape[1]
+    state = zero_state(kind, n_h) if state is None else state
+    state, H = jax.lax.scan(lambda s, xt: STEP[kind](p, s, xt),
+                            state, x)
+    return H, state
+\end{lstlisting}
+\footnotesize
+\texttt{jax.lax.scan} is the loop over time; \texttt{jax.grad} of a cost
+built on it is backpropagation through time.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The experiment the theory demands: the adding problem (Section 11.8.5)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\small
+Two input channels: values uniform in $(0,1)$, and two \textbf{markers},
+one in each half of the sequence.  The target is half the sum of the two
+marked values.
+\begin{itemize}
+  \item Nothing can be inferred from local statistics
+  \item One number must be held until the second marker arrives, and
+        everything in between ignored
+  \item Predicting the mean gives $0.042$: the number to beat
+\end{itemize}
+\footnotesize
+$32$ hidden units, $3000$ steps of Adam on batches of $64$ new sequences,
+clipping at $1$; mean squared error on $2000$ new sequences:\\[3pt]
+\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$T$ & mean & simple & LSTM $b_f=0$ & LSTM $b_f=1$ & GRU\\
+\midrule
+10 & 0.0429 & 0.00064 & 0.00003 & 0.00002 & 0.00001\\
+30 & 0.0416 & 0.00449 & 0.00014 & 0.00008 & 0.00006\\
+60 & 0.0437 & 0.04277 & 0.00040 & 0.00025 & 0.00035\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\includegraphics[width=0.74\textwidth]{week6_adding}
+\footnotesize
+\begin{itemize}
+  \item The simple network solves $T=10$, is seven times worse at $T=30$,
+        and at $T=60$ has learned to output the mean and nothing else
+  \item The gated cells solve every length, two orders of magnitude below
+        the baseline, with the same width, optimiser and budget
+  \item In the lecture notes (PyTorch, another initialisation) the simple
+        network already fails at $T=30$.  Where the horizon runs out depends
+        on the details; that it runs out does not
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[the forget bias, measured twice]
+\question{At initialisation the LSTM with $b_f=0$ transmits
+$4\cdot10^{-18}$ over fifty-nine steps, no better than the simple network.
+Yet in the adding problem at $T=60$ it reaches $0.00040$, against $0.00025$
+with $b_f=1$ and $0.043$ for the simple network.  (a) How can a network
+whose long-range gradient is zero at the start learn a long-range task?
+(b) What, then, is the forget bias worth?  (c) What would you measure to
+find out when it matters?}
+\answer{(a) The measurement was of the product of forget gates alone.
+The exact Jacobian is larger by many orders of magnitude, because the gate
+paths conduct (Proposition 11.4), and the gates are \emph{trained}: the
+short-lag gradients move $\bm{b}_f$ and open the path.  The simple network
+has no such parameter to move; its only route is through the scale of
+$\bm{W}$ itself.  (b) Here a factor between one and a half and two at every
+length: a head start, not a necessity.  The statement ``initialise the
+forget bias positive'' is a statement about the beginning of training.
+(c) The learning curves: the number of steps before the error leaves the
+plateau at the baseline, against $T$ and $b_f$.  If the head start matters
+anywhere it is there, and for sequences longer than these (lab exercise).}
+\end{insight}
+
+%% ======================================================================
+%% Part 3: forecasting, with baselines
+%% ======================================================================
+
+\begin{frame}{The oscillator of the notes, with a baseline next to it (Section 11.6.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+$\ddot x+0.2\,\dot x+x=F(t)$ by Runge-Kutta, $800$ points on $[0,40]$.  A
+simple network with $24$ hidden units ($649$ parameters) sees $x_i$ and
+predicts $x_{i+1}$.  It is trained by BPTT with clipping on \textbf{one}
+trajectory, $(x_0,v_0)=(1,0)$, and tested on others
+(\texttt{oscillator.py}, mean of three seeds):\\[3pt]
+\scriptsize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+recurrent network & MSE & MSE/Var($x$)\\
+\midrule
+train, $(1,0)$ & $3.605\cdot10^{-5}$ & 0.055\%\\
+test, unseen $(0,1)$ & $3.604\cdot10^{-5}$ & 0.058\%\\
+test, driven, unseen & $6.296\cdot10^{-5}$ & 0.042\%\\
+\midrule
+\multicolumn{3}{@{}l}{$x_{i+1}=1.987544\,x_i-0.990037\,x_{i-1}$, same training data}\\
+\midrule
+train, $(1,0)$ & $7.0\cdot10^{-33}$ & \\
+test, unseen $(0,1)$ & $6.4\cdot10^{-33}$ & \\
+test, driven, unseen & $1.384\cdot10^{-7}$ & \\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The network has \textbf{not memorised a trajectory}: its error on
+        a solution out of phase with everything it saw equals the training
+        error, and a driven oscillator it never saw is predicted as well.
+        A rule learned once applies wherever it is valid
+  \item But a recurrence with \textbf{two coefficients} is exact on the
+        undriven solutions (week 5, Eq.~11.64), and $450$ times better
+        than the network on the driven one
+  \item At $\Delta t=0.05$ the next value of a smooth signal is easy to
+        predict.  An error that is small against the variance of the
+        signal is not, by itself, evidence that the dynamics were learned
+\end{itemize}
+\small
+\begin{block}{}
+Always put the simplest model that could work next to the network.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Three ways to predict the next position (Section 11.9.3, Figure 11.7 c)}
+\small
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\begin{enumerate}
+  \item \textbf{A linear recurrence with two delays}, by least squares
+  \item \textbf{Random recurrent weights, only the readout fitted:} an
+        \emph{echo state network}.  $\bm{W}$ random with
+        $\rho(\bm{W})=0.9$; $\bm{V},\bm{c}$ by linear least squares
+  \item \textbf{All weights trained} by BPTT ($16$ units), the first two
+        predictions with $\alpha_1=\alpha_2=0$
+\end{enumerate}
+\footnotesize
+$\Delta t=0.1$, $64$ training trajectories; rms error of predictions $11$
+to $40$ on $400$ new trajectories:\\[3pt]
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & oscillator & pendulum\\
+\midrule
+linear recurrence, two delays & $2.0\cdot10^{-16}$ & $3.5\cdot10^{-3}$\\
+random, readout fitted, 16 units & $7.6\cdot10^{-4}$ & $2.1\cdot10^{-3}$\\
+random, readout fitted, 100 units & $2.8\cdot10^{-6}$ & $1.6\cdot10^{-5}$\\
+BPTT, 16 units, 3000 steps & $1.5\cdot10^{-3}$ & $1.1\cdot10^{-2}$\\
+BPTT, 16 units, 20000 steps & $6.6\cdot10^{-4}$ & $5.7\cdot10^{-3}$\\
+\midrule
+rms of $x$ itself & 0.48 & 1.08\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.44\textwidth}
+\footnotesize
+The pendulum, $\ddot x+0.2\,\dot x+\sin x=0$, swings up to $2.5$ radians:
+no linear recurrence is exact, the period depends on the amplitude.
+\begin{itemize}
+  \item Linear dynamics: the linear recurrence is exact, and nothing else
+        comes near
+  \item Pendulum: a random network of $100$ units with a fitted readout is
+        two hundred times better than the linear recurrence
+  \item The network trained by BPTT wins \textbf{neither} column.  After
+        $20\,000$ steps it is where the \emph{untrained} network of the same
+        size is on the oscillator
+\end{itemize}
+\small
+\begin{block}{}
+For a simple recurrent network the difficulty is the optimisation, not the
+architecture.  The state already holds what is needed (week 5).
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{One step ahead is not a forecast (Section 11.6.2, Eqs.~11.48 and 9.86)}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+In use a forecaster feeds on its own predictions.  With $\bm{e}_t$ the
+error of the rolled-out state and $\bm{r}_t$ the one-step error
+(Eq.~11.48):
+\[
+  \bm{e}_{t+1}\simeq\bm{J}_{\hat f}\,\bm{e}_t+\bm{r}_t
+\]
+The rollout \textbf{injects} error at every step and \textbf{transports}
+what has accumulated through the Jacobian of the learned map: the bound
+$e_n\le\varepsilon\,(L^{n}-1)/(L-1)$ of week 4, and the same Jacobian
+products as in Theorem 11.1.
+
+\medskip
+\textbf{The test} (\texttt{gated\_networks.py}): $64$ training
+trajectories of $100$ steps; on $400$ new ones, true inputs for $30$ steps
+and then $70$ steps on the model's own output.  Networks with $32$ hidden
+units, $5000$ steps of Adam.
+
+\medskip
+\footnotesize
+The driven oscillator is the one of the 2026 lectures,
+$\ddot x+0.4\,\dot x+x=\cos(0.5\,t)$.
+\end{column}
+\begin{column}{0.5\textwidth}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{driven oscillator} (rms $x$: 1.00) & one step & free run\\
+\midrule
+linear recurrence, 2 delays & $2.3\cdot10^{-3}$ & $5.2\cdot10^{-1}$\\
+linear recurrence, 4 delays & $2.5\cdot10^{-15}$ & $7.8\cdot10^{-11}$\\
+simple network, 1121 param. & $2.4\cdot10^{-3}$ & $2.3\cdot10^{-1}$\\
+LSTM, 4385 param. & $8.5\cdot10^{-4}$ & $5.4\cdot10^{-2}$\\
+GRU, 3297 param. & $9.6\cdot10^{-4}$ & $1.9\cdot10^{-1}$\\
+\midrule
+\textbf{pendulum} (rms $x$: 0.83) & one step & free run\\
+\midrule
+linear recurrence, 2 delays & $3.6\cdot10^{-3}$ & $1.1$\\
+linear recurrence, 4 delays & $2.3\cdot10^{-5}$ & $4.7\cdot10^{-1}$\\
+simple network, 1121 param. & $1.2\cdot10^{-3}$ & $1.4\cdot10^{-1}$\\
+LSTM, 4385 param. & $3.7\cdot10^{-4}$ & $3.0\cdot10^{-2}$\\
+GRU, 3297 param. & $1.0\cdot10^{-3}$ & $1.1\cdot10^{-1}$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Reading the forecasts}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=0.9\textwidth]{week6_forecast}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Linear and driven:} two decaying modes plus two modes of
+        the drive, so a recurrence with \textbf{four} delays is exact, one
+        step ahead and in the free run.  No network comes within eight
+        orders of magnitude
+  \item \textbf{Pendulum:} the four-delay recurrence has the \emph{best}
+        one-step error of all, $2.3\cdot10^{-5}$, and a free run that is
+        useless ($0.47$; rms of $x$: $0.83$).  The LSTM is sixteen times
+        worse at one step and sixteen times better in the free run
+  \item The ranking by one-step error and the ranking by forecast differ.
+        Report the one that matches the use
+  \item Among the networks the LSTM is best on both systems; in the free
+        run the simple network and the GRU are close to each other
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 4: the integrator inside the model
+%% ======================================================================
+
+\begin{frame}{Learning the step or learning the vector field (Section 11.9.4, Eqs.~11.65--11.66)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The residual form keeps the differential equation visible:
+\[
+  \bm{s}_{n+1}=\bm{s}_n+\Delta t\,f_{\bm{\theta}}(\bm{s}_n)
+\]
+a forward Euler step for $\dot{\bm{s}}=f_{\bm{\theta}}(\bm{s})$ with a network
+as the right-hand side.  Or put the same network inside a Runge-Kutta step
+and differentiate through it: a \emph{neural ordinary differential
+equation}.
+
+\smallskip
+For the linear oscillator the exact step is
+$\bm{s}_{n+1}=e^{\bm{A}_0\Delta t}\bm{s}_n$.  A network that reproduces it
+through an Euler step must be
+\[
+  f(\bm{s})=\bm{A}_{\mathrm{eff}}\bm{s},\ \ 
+  \bm{A}_{\mathrm{eff}}=\frac{e^{\bm{A}_0\Delta t}-\bm{I}}{\Delta t}
+  =\bm{A}_0+\frac{\Delta t}{2}\bm{A}_0^{2}+\dots
+\]
+\textbf{not} the field of the differential equation, but the field that
+makes Euler exact at this $\Delta t$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+Data at $\Delta t=0.1$, full state $(x,v)$; the same network
+$f_{\bm{\theta}}$ trained inside the two steps
+(\texttt{rnn\_dynamics.py}):\\[3pt]
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Euler & Runge-Kutta\\
+\midrule
+one-step rms error & $1.24\cdot10^{-4}$ & $1.81\cdot10^{-4}$\\
+rms of $f-f_{\mathrm{true}}$ & $2.38\cdot10^{-2}$ & $1.49\cdot10^{-3}$\\
+damping, $-\partial f_v/\partial v$ & $0.2476$ & $0.1994$\\
+\bottomrule
+\end{tabular}\\[2pt]
+(rms of $f_{\mathrm{true}}$ on the same grid: $0.481$)
+\begin{itemize}
+  \item The cost cannot tell the two apart
+  \item True damping $0.2$.  The lower right element of
+        $-\bm{A}_{\mathrm{eff}}$ at $\Delta t=0.1$ is $0.2473$: the
+        Euler-trained network reports the bias that the formula predicts
+  \item The network did what it was asked.  The question contained the
+        integrator.  Week 5: a network that learns the update of a poor
+        integrator inherits its errors.  Today: trained \emph{through} a
+        poor integrator, it absorbs them into what it learns
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A learned step is tied to its step length; a learned field is not (Figure 11.7 d)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=0.86\textwidth]{week6_rollout}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+Rollout to $t=30$ from a new initial state; rms error in $x$ (rms of $x$:
+$0.276$):\\[3pt]
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$\Delta t$ & steps & Euler-trained & Runge-Kutta-trained\\
+\midrule
+0.05 & 600 & $3.87\cdot10^{-2}$ & $3.47\cdot10^{-3}$\\
+0.10 & 300 & $3.93\cdot10^{-3}$ & $3.47\cdot10^{-3}$\\
+0.20 & 150 & $1.36\cdot10^{-1}$ & $3.45\cdot10^{-3}$\\
+0.50 & 60 & $2.72$ & $2.85\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item At the step length of the data both are good to about one per
+        cent
+  \item At any other step length the Euler-trained field fails: its
+        built-in compensation is twice too large at $\Delta t=0.05$ and
+        half too small at $0.2$
+  \item The field trained in the Runge-Kutta step is the same at every
+        step length, a range of ten
+  \item To \textbf{forecast} at the sampling rate the bias is harmless.
+        To \textbf{learn the equation} (week 3), the integrator in the
+        model must be as accurate as the answer one wants
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which model for which data?]
+\question{You have measured trajectories of a system.  For each case, which
+of the models of weeks 3--6 would you try first, and what would you compare
+it with?  (a) The full state is measured, and you want the equation of
+motion.  (b) Only one component is measured, the system is known to be
+linear, and you want a forecast.  (c) Only one component is measured, the
+system is non-linear, and you want a forecast.  (d) The equation is known
+up to one coefficient.}
+\answer{(a) A network for the vector field inside an accurate integrator
+(today), or a library of candidate terms; compare the learned field with
+finite differences of the data, and roll out at another step length.
+(b) A linear recurrence with enough delays, by least squares.  It is exact
+when the order is right; no network is needed.  (c) A recurrent network.
+Fit the readout of a random network first: it is a linear solve, and it is
+the number a trained LSTM has to beat; judge by the free run on held-out
+trajectories, not by the one-step error.  (d) The adjoint of week 5, or the
+physics-informed network of week 3 with the coefficient among the
+parameters; and remember what the integrator does to the answer.}
+\end{insight}
+
+\begin{frame}{Stacked recurrent layers (Section 11.9.5, Eqs.~11.67--11.69)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The hidden states of one layer are the inputs of the next,
+$\bm{h}_0^{(t)}=\bm{x}^{(t)}$:
+\[
+  \bm{a}_l^{(t)}=\bm{U}_l\bm{h}_{l-1}^{(t)}+\bm{W}_l\bm{h}_l^{(t-1)}+\bm{b}_l,
+  \ \ \bm{h}_l^{(t)}=\sigma_h\big(\bm{a}_l^{(t)}\big)
+\]
+The graph is a grid of $L\times T$ nodes, and the backward pass visits it
+in reverse:
+\begin{block}{Two directions (Eq.~11.68)}
+\[
+  \bm{\delta}_l^{(t)}=\Big(\bm{U}_{l+1}^{\mathsf{T}}\bm{\delta}_{l+1}^{(t)}
+  +\bm{W}_l^{\mathsf{T}}\bm{\delta}_l^{(t+1)}\Big)\odot\sigma_h'\big(\bm{a}_l^{(t)}\big)
+\]
+\end{block}
+First term: the recursion of week 2, from the layer above.  Second term:
+the recursion of week 5, from the next step.
+\end{column}
+\begin{column}{0.48\textwidth}
+\[
+  \nabla_{\bm{U}_l}\mathcal{L}=\sum_t\bm{\delta}_l^{(t)}\bm{h}_{l-1}^{(t)\mathsf{T}},
+  \qquad
+  \nabla_{\bm{W}_l}\mathcal{L}=\sum_t\bm{\delta}_l^{(t)}\bm{h}_l^{(t-1)\mathsf{T}}
+\]
+\begin{itemize}
+  \item What a layer passes down is the gradient with respect to its
+        input, $\bm{U}^{\mathsf{T}}\bm{\delta}$: the sixth line of Eq.~11.31
+  \item Two layers of widths $5$ and $4$, $T=10$: the recursion in NumPy
+        against \texttt{jax.grad}, all eight arrays to $6\cdot10^{-17}$ or
+        better
+  \item Theorem 11.1 along the time axis in each layer; the depth result
+        of week 2 along the other
+  \item In the libraries: \texttt{num\_layers} of \texttt{nn.RNN} and
+        \texttt{nn.LSTM}; in Keras, recurrent layers with
+        \texttt{return\_sequences=True}
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The same networks in PyTorch and TensorFlow (Section 11.8)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6.3}{7.5}\selectfont]
+import torch, torch.nn as nn
+
+class Forecaster(nn.Module):
+    def __init__(self, n_h=32, cell=nn.LSTM):
+        super().__init__()
+        self.rnn = cell(1, n_h, batch_first=True)
+        self.out = nn.Linear(n_h, 1)
+
+    def forward(self, x, state=None):   # x: (batch, T, 1)
+        H, state = self.rnn(x, state)
+        return self.out(H), state
+
+model = Forecaster()
+opt = torch.optim.Adam(model.parameters(), lr=2e-3)
+for step in range(5000):
+    pred, _ = model(X)
+    loss = ((pred[:, 2:] - Y[:, 2:]) ** 2).mean()
+    opt.zero_grad(); loss.backward()
+    nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    opt.step()
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \texttt{nn.RNN}, \texttt{nn.GRU}, \texttt{nn.LSTM}; in Keras
+        \texttt{SimpleRNN}, \texttt{GRU}, \texttt{LSTM}
+  \item \textbf{Three conventions differ} (Section 11.8.3): PyTorch has two
+        bias vectors where Eq.~11.4 has one; Keras stores the matrices
+        transposed; both order the LSTM gates $(i,f,g,o)$.  Get the order
+        wrong and the network trains perfectly well and is not the one on
+        the page
+  \item With those reconciled, the hand-written forward pass and BPTT of
+        the lecture notes equal both libraries to $4\cdot10^{-16}$
+  \item MNIST read row by row, three epochs (Table 11.1): LSTM $0.97$,
+        simple network $0.93$--$0.96$, against $0.99$ for the
+        convolutional network of next week
+\end{itemize}
+\footnotesize
+The listing is the PyTorch form of the forecasting experiment: an exercise
+for the lab, not a program that was run for these slides.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A diagnostic for each failure mode (Section 11.6.2)}
+\small
+\begin{tabular}{@{}p{0.36\textwidth}p{0.58\textwidth}@{}}
+\toprule
+observation & measurement or controlled comparison\\
+\midrule
+only short-delay cases work &
+  vary the delay on the copy or adding task; track the gradient of the
+  final loss at each earlier state (Eq.~11.42)\\[3pt]
+the loss spikes intermittently &
+  log the gradient norm before clipping, the fraction of updates clipped,
+  and the update norms\\[3pt]
+many hidden units sit near $\pm1$ &
+  inspect the distribution of $1-h^{(t)2}_i$ and rescale the inputs;
+  saturation shortens memory whatever $\bm{W}$ does\\[3pt]
+results depend on the chunk length &
+  vary the truncation length with everything else fixed; the dependence
+  measures the omitted paths (Eq.~11.45)\\[3pt]
+one-step errors are small but rollouts drift &
+  compare phase and amplitude over increasing horizons on held-out
+  trajectories (Eq.~11.48), and check the integrator\\[3pt]
+the network is no better than a linear model &
+  it may not need to be: fit a linear recurrence and the readout of a
+  random network before training anything\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Summary of weeks 5 and 6}
+\small
+\begin{itemize}
+  \item \textbf{One matrix, many times.}  The gradient across a lag is a
+        product of Jacobians, bounded by $(\mu\,\sigma_{\max})^{T-t}$:
+        eighteen orders of magnitude over fifty-nine steps at $\rho=0.5$.
+        The condition that makes the network stable is the condition that
+        makes it forget
+  \item \textbf{Clipping} is a trust region and handles explosion;
+        \textbf{truncation} is cheap when there is no long memory to lose.
+        Neither repairs a gradient that has vanished
+  \item \textbf{Gates} give the gradient an additive path.  The LSTM and
+        the GRU solve the adding problem at every length; the simple network
+        falls back to the mean at $T=60$.  The forget bias is a head start
+  \item \textbf{Baselines.}  A linear recurrence is exact for linear
+        dynamics.  A random network with a fitted readout matches or beats
+        a simple network trained by BPTT.  The trained, gated network earns
+        its cost
+        on the free run of a non-linear system, and on tasks that need
+        learned memory
+  \item \textbf{The integrator is part of the model.}  A network trained
+        inside an Euler step reports a damping of $0.248$ for an oscillator
+        with $0.2$; inside a Runge-Kutta step, $0.199$, at any step length
+\end{itemize}
+\begin{block}{Next week}
+Convolutional neural networks: the same idea of shared weights, along
+space instead of time.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday March 5, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} project 1 -- results, and a first draft of the
+        method section
+  \item \textbf{Run the notebook of the week} (\texttt{week6.ipynb}; the
+        adding problem and the forecasts take about ten minutes).  Then
+  \begin{itemize}
+    \item plot the learning curves of the adding problem at $T=60$ for
+          $b_f=0$, $1$ and $2$: how long is the plateau at the baseline?
+    \item repeat the forecasts with the first two predictions \emph{not}
+          masked, and with a warm-up of $5$ steps instead of $30$
+    \item give the random network with a fitted readout to the free-run
+          test of the pendulum (\texttt{rnn\_dynamics.baselines} shows the
+          fit).  Where does it stand in the table?
+    \item train the vector field inside the explicit midpoint rule.  Which
+          damping does it report, and which does Eq.~11.66 predict?
+    \item add noise of standard deviation $0.01$ to the training data of
+          the vector field.  Which error is now larger, the noise or the
+          integrator?
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 11:} warm-up exercises 4--11 (the
+        bound, activations, the constant error carousel, the memory
+        horizon, truncation, clipping, the exact cell Jacobian, the adding
+        problem) and 21--24 (the two-delay recurrence, step or field, a
+        random network with a fitted readout, two layers)
+  \item \textbf{For those who prefer PyTorch or TensorFlow:} the forecasting
+        experiment with \texttt{nn.LSTM} as on the slide, and the
+        three-way comparison of Section 11.8.3
+  \item \textbf{Read} Chapter 10 of the lecture notes, Sections 10.1--10.4
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item S.~Hochreiter and J.~Schmidhuber, \emph{Long short-term memory},
+        Neural Computation \textbf{9}, 1735 (1997); K.~Cho et al.,
+        \emph{Learning phrase representations using RNN encoder-decoder for
+        statistical machine translation}, EMNLP (2014)
+  \item Y.~Bengio, P.~Simard and P.~Frasconi, \emph{Learning long-term
+        dependencies with gradient descent is difficult}, IEEE Trans.\
+        Neural Networks \textbf{5}, 157 (1994); R.~Pascanu, T.~Mikolov and
+        Y.~Bengio, \emph{On the difficulty of training recurrent neural
+        networks}, ICML (2013)
+  \item R.~Jozefowicz, W.~Zaremba and I.~Sutskever, \emph{An empirical
+        exploration of recurrent network architectures}, ICML (2015);
+        M.~Beck et al., \emph{xLSTM: extended long short-term memory},
+        arXiv:2405.04517 (2024)
+  \item H.~Jaeger, \emph{The ``echo state'' approach to analysing and
+        training recurrent neural networks}, GMD Report 148 (2001);
+        M.~Luko\v{s}evi\v{c}ius and H.~Jaeger, \emph{Reservoir computing
+        approaches to recurrent neural network training}, Computer Science
+        Review \textbf{3}, 127 (2009)
+  \item R.~T.~Q.~Chen, Y.~Rubanova, J.~Bettencourt and D.~Duvenaud,
+        \emph{Neural ordinary differential equations}, NeurIPS (2018)
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning},
+        MIT Press (2016), Chapter 10; S.~Raschka, Y.~Liu and V.~Mirjalili,
+        \emph{Machine Learning with PyTorch and Scikit-Learn}, Packt (2022),
+        Chapter 15
+  \item Lecture notes, Chapter 11, Sections 11.5--11.9; the programs
+        \texttt{rnn.py}, \texttt{verify\_rnn.py}, \texttt{oscillator.py},
+        \texttt{rnn\_dynamics.py} and \texttt{gated\_networks.py}
+\end{itemize}
+\end{frame}
+
+\end{document}

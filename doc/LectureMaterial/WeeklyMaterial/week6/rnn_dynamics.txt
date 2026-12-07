@@ -1,0 +1,87 @@
+=== 1. the linear network is a memory kernel ===
+  recursion against sum_k W^k U x_(T-k): 3.3e-16
+  scalar network, alpha = 0.9, beta = 0.1, white noise in
+    variance of h, measured           0.05257
+    beta^2 / (1 - alpha^2)            0.05263
+  AR(1) process, a = 0.9, s = 0.1: mean squared error of the
+  one-step prediction on 2000 new sequences
+    predict the mean (zero)           0.05220
+    persistence, x_(t+1) = x_t        0.01051
+    linear, fitted a = 0.9033         0.00998
+    best possible, a x_t              0.00998
+    recurrent network, 16 units       0.01005
+    (the same network on its training data 0.00985)
+    noise variance s^2                0.01000
+  slope of the network's prediction against x_t: 0.9027
+
+=== 2. fixed points and contraction ===
+  scalar map h <- tanh(w h), 500 iterations from h = 0.5
+     w     limit h*    w (1 - h*^2)   sqrt(3 (w-1) / w^3)
+    0.5    0.000000     0.500000       0.000000
+    0.9    0.000000     0.900000       0.000000
+    1.1    0.502941     0.821756       0.474757
+    1.2    0.658570     0.679543       0.589256
+    2.0    0.957504     0.166372       0.612372
+  driven network, n_h = 20, T = 60: distance between two
+  states that start apart and receive the same inputs,
+  in units of the initial distance
+   s_max  rho(W)    t = 5     t = 20     t = 60   s_max^60
+     0.5   0.293   2.5e-03    1.1e-11    0.0e+00    8.7e-19
+     0.9   0.528   4.4e-02    1.3e-06    1.5e-17    1.8e-03
+     1.5   0.879   4.4e-01    2.1e-02    1.8e-06   no bound
+     3.0   1.759   1.7e+00    1.7e+00    1.5e+00   no bound
+
+=== 3. what the hidden state holds ===
+  16 hidden units, trained on positions only; rms error of the
+  one-step prediction on 400 new trajectories
+    first prediction (one input seen)   7.19e-02
+    best linear guess of x_1 from x_0   5.67e-02
+    predictions 11 to 40                8.50e-03
+  linear readout of v_n, fitted on 400 trajectories and tested
+  on 400 others (R^2; 1 is perfect, 0 no better than the mean)
+   inputs    from x_n    from h_n,    from h_n,
+    seen       alone     trained     untrained
+       1     -0.0235   -0.076333   -0.042671
+       2     -0.0181    1.000000    1.000000
+       3     -0.0119    1.000000    1.000000
+       5      0.0002    0.999998    1.000000
+      10      0.0098    0.999997    0.999999
+      40      0.0101    1.000000    0.999819
+
+=== 4. three ways to predict the next position ===
+  rms error of predictions 11 to 40 on 400 new trajectories
+                                      oscillator   pendulum
+    linear recurrence, two delays        2.0e-16    3.5e-03
+    random weights, readout fitted, 16   7.6e-04    2.1e-03
+    random weights, readout fitted, 100  2.8e-06    1.6e-05
+    trained by BPTT, 16, 3000 steps      1.5e-03    1.1e-02
+    trained by BPTT, 16, 20000 steps     6.6e-04    5.7e-03
+    rms of x itself                         0.48       1.08
+
+=== 5. learning the step or learning the vector field ===
+  data: 64 trajectories sampled at dt = 0.1; a network f(s) is
+  trained inside an Euler step or inside a Runge-Kutta step
+                                     Euler        RK4
+  one-step rms error               1.24e-04   1.81e-04
+  rms of f - f_true on a grid      2.38e-02   1.49e-03
+  damping read off, -df_v/dv         0.2476     0.1994
+  true damping 0.2; an exact Euler step of 0.1 needs  0.2473
+  rms of f_true on the grid: 0.481
+  rollout to t = 30 from a new initial state, rms error in x
+  (rms of x itself: 0.276)
+     dt    steps      Euler        RK4
+    0.05    600     3.87e-02   3.47e-03
+    0.10    300     3.93e-03   3.47e-03
+    0.20    150     1.36e-01   3.45e-03
+    0.50     60     2.72e+00   2.85e-03
+
+=== 6. two stacked layers: BPTT by hand against jax.grad ===
+   array   shape     max |hand - jax.grad|
+   U1     (5, 3)    2.8e-17
+   W1     (5, 5)    2.8e-17
+   b1     (5,)      2.8e-17
+   U2     (4, 5)    2.8e-17
+   W2     (4, 4)    2.8e-17
+   b2     (4,)      2.8e-17
+   V      (2, 4)    5.6e-17
+   c      (2,)      0.0e+00

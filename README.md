@@ -111,18 +111,24 @@ on your own projects related to for example your thesis or research.
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week4/week4.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week4/week4.ipynb)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.11, 9.13, 9.15 and 9.16. See also Lu et al, Nature Machine Intelligence 3, 218 (2021), Kovachki et al, Journal of Machine Learning Research 24 (89), 1 (2023), and Song et al, Score-based generative modeling through stochastic differential equations, ICLR (2021)
 
-## Week 5, Friday February 19, 2027. Recurrent Neural Networks
-  - Recurrent neural networks (RNNs), basic mathematics
-  - RNNs for time-dependent problems and differential equations, continued from week 4
-  - Backpropagation through time
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapter 10 and Raschka et al chapter 15
+## Week 5, Friday February 19, 2027. Recurrent Neural Networks: Sequences, States and Backpropagation through Time
+  - Sequences and states: what we want from a sequence model, and the simple recurrent neural network (RNN)
+  - The recurrence as the time step of a differential equation, continued from week 4
+  - The network as a dynamical system: memory kernels, fixed points, contraction and fading memory
+  - Backpropagation through time: the recursion of week 2 along the time axis, sums of outer products and sums over paths
+  - Backpropagation through time as the discrete adjoint method, and the recovery of a parameter of the equation
+  - Lab/exercise session: first results of project 1, and the notebook of week 4
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week5/week5.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week5/week5.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11, sections 11.1-11.4 and 11.9.1-11.9.3. See also Goodfellow et al chapter 10 and Raschka et al chapter 15
 
-## Week 6, Friday February 26, 2027. Recurrent Neural Networks with Codes and Long Short-Term Memory
-  - Recurrent neural networks, mathematics and codes
-  - Vanishing and exploding gradients, long short-term memory (LSTM) and gated recurrent units
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapter 10 and Raschka et al chapter 15
+## Week 6, Friday February 26, 2027. Recurrent Neural Networks in Practice: Long Sequences, Long Short-Term Memory and Baselines
+  - Why long sequences are hard: vanishing and exploding gradients, the memory horizon, gradient clipping and truncated backpropagation through time
+  - Long short-term memory (LSTM) and gated recurrent units (GRU), in equations and in code, and the adding problem as a task that needs memory
+  - Forecasting with baselines: one step ahead against a free run, linear recurrences and random networks with a fitted readout
+  - Learning the step or learning the vector field: the integrator inside the model, and stacked recurrent layers
+  - Lab/exercise session: project 1, and the notebook of week 5
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week6/week6.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week6/week6.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11, sections 11.5-11.9. See also Goodfellow et al chapter 10, Raschka et al chapter 15, Hochreiter and Schmidhuber, Neural Computation 9, 1735 (1997), and Pascanu et al, On the difficulty of training recurrent neural networks, ICML (2013)
 
 ## Week 7, Friday March 5, 2027. Mathematics of Convolutional Neural Networks
   - Mathematics of convolutional neural networks (CNNs)

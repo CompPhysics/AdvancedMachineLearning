@@ -1,0 +1,1207 @@
+%% FYS5429/9429, spring 2027.  Week 5, Friday February 19, 2027.
+%% Recurrent neural networks: sequences and states, the architecture and
+%% where it comes from, the network as a dynamical system, and
+%% backpropagation through time in its three forms.
+%% Sources: Chapter 11 of the lecture notes, Sections 11.1--11.4 and the new
+%% Section 11.9 (11.9.1--11.9.3); doc/src/week6/week6.do.txt,
+%% doc/src/week6/Latexfiles/rnn.tex (lectures 1--3 of that set),
+%% doc/src/week6/rnnmath.ipynb and doc/src/week7/Latexfiles/{rnn,bpt}.tex of
+%% the FYS5429 repository.  The figures of Raschka et al. used in 2026 are
+%% not reproduced; the diagrams are those of the lecture notes.
+%% Equation, figure and section numbers are those of chapter11.tex as of
+%% 2026-12-07 (Eqs. 11.1--11.69, Figures 11.1--11.7).
+%% Figures come from doc/BookML/BookFigures/chapter11_recurrent_networks and
+%% from week5_figures.py in this folder; the code is in week5.ipynb.
+%% Build:  pdflatex week5.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{../../../BookFigures/chapter11_recurrent_networks/}{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 5: Recurrent Neural Networks -- Sequences, States and
+  Backpropagation through Time}
+\subtitle{From the time step of a differential equation to a network with
+  memory: the architecture, the network as a dynamical system, and the
+  gradient in three equivalent forms\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday February 19, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 5}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Sequences and states:} what we want from a sequence model,
+        and why a state (Section 11.1)
+  \item \textbf{The architecture, twice:} the simple recurrent network, and
+        the same network from the Euler step of the oscillator of week 4
+        (Sections 11.2--11.3)
+  \item \textbf{The network as a dynamical system:} memory kernels, fixed
+        points, contraction and fading memory (Sections 11.2.1, 11.9.1--11.9.2)
+  \item \textbf{Backpropagation through time:} the recursion of week 2 along
+        the time axis, the sum over outer products, the sum over paths
+        (Section 11.4)
+  \item \textbf{The physicist's name for it:} BPTT is the discrete adjoint
+        method, and it recovers a parameter of the equation (Section 11.4.7)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} first results of project 1, and the
+notebook of week 4.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 11, Sections 11.1--11.4 and
+11.9.1--11.9.3.  Goodfellow, Bengio and Courville, Chapter 10; Raschka et
+al., Chapter 15.
+\end{frame}
+
+\begin{frame}{Where we stand after four weeks}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+  \item \textbf{Weeks 1--2:} a network is a composition of layers, and
+        backpropagation is one recursion (Eq.~8.64),
+        \[
+          \bm{\delta}^{l}=\big(\bm{W}^{l+1}\big)^{\mathsf{T}}\bm{\delta}^{l+1}
+          \odot f'(\bm{z}^{l}) .
+        \]
+        One factor per layer: geometric growth or decay with depth
+  \item \textbf{Week 3:} the differential equation is \emph{known} and
+        supplies the cost.  No data are needed.  A parameter of the equation
+        can join the weights (inverse problem)
+  \item \textbf{Week 4:} least squares returns a conditional mean
+        (Eq.~9.78); a model applied to its own output accumulates error,
+        $e_n\le\varepsilon\,(L^{n}-1)/(L-1)$ (Eq.~9.86)
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The last three slides of week 4}
+\begin{itemize}
+  \item A time-stepping scheme is a recurrence
+  \item With the position alone no map $x_n\mapsto x_{n+1}$ exists: memory
+        is a state that is not observed
+  \item The error of a rollout is not the error of a step
+\end{itemize}
+\end{block}
+\begin{block}{Weeks 5 and 6: the other half of the picture}
+The equation is \textbf{unknown} and the data supply the cost.  The network
+learns an update rule $\bm{h}_t=f_\theta(\bm{h}_{t-1},\bm{x}_t)$, and all
+four points on the left come back.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 1: sequences and states
+%% ======================================================================
+
+\begin{frame}{Sequences, and what we want from them (Section 11.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Data that are \textbf{ordered} and \textbf{correlated}:
+\begin{itemize}
+  \item detector readout streams, waveform traces
+  \item climate, seismic and turbulence records
+  \item molecular dynamics trajectories, spectroscopic scans
+  \item state estimation in control and feedback
+\end{itemize}
+The samples are \emph{not} independent and identically distributed: the
+value at one time is informative about the next.  That is the signal.
+
+\medskip
+Sequential need not mean temporal (text, genomes), but our examples are
+time series.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Three tasks (Eq.~11.1)}
+With $x_{1:T}=(\bm{x}_1,\dots,\bm{x}_T)$:
+\[
+  p(x_{1:T}),\qquad p(y_{1:T}\mid x_{1:T}),\qquad p(y\mid x_{1:T})
+\]
+the sequence itself; sequence to sequence (filtering, forecasting);
+sequence to label (classification, regime detection)
+\end{block}
+\begin{block}{The chain rule is exact, and useless (Eq.~11.2)}
+\[
+  p(x_{1:T})=\prod_{t=1}^{T}p\big(\bm{x}_t\mid x_{1:t-1}\big)
+\]
+The conditioning set grows without bound.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The state: a finite summary of the past (Eq.~11.3)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Assume that everything relevant in $x_{1:t-1}$ fits in a
+finite-dimensional \textbf{state} $\bm{h}_t$, updated recursively:
+\begin{block}{A latent state-space model}
+\[
+  \bm{h}_t=f_\theta\big(\bm{h}_{t-1},\bm{x}_t\big),
+  \qquad
+  \hat{\bm{y}}_t=g_\theta\big(\bm{h}_t\big)
+\]
+\end{block}
+\begin{itemize}
+  \item This is the structure of a Markovian dynamical system: $f_\theta$
+        is the update map, $\bm{h}_t$ the state
+  \item $f_\theta$ linear and Gaussian noise: the Kalman filter
+  \item $f_\theta$ and $g_\theta$ neural networks: a \textbf{recurrent
+        neural network}.  The update map is learned, not derived
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{What the recursion buys}
+\begin{itemize}
+  \item One model for sequences of \emph{any} length: the same parameters
+        serve every step
+  \item The number of parameters does not depend on $T$
+  \item A feed-forward network on the flattened sequence needs
+        $\mathcal{O}(Tn_xn_h)$ weights in its first layer, and a new
+        network for every new $T$
+\end{itemize}
+\end{block}
+\begin{block}{What it costs}
+Everything the model will ever know about the past must fit in the $n_h$
+numbers of the state.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The simple recurrent network (Eq.~11.4, Figure 11.1)}
+\begin{columns}[T]
+\begin{column}{0.4\textwidth}
+\small
+At each step $t$, with $\bm{h}^{(0)}=\bm{0}$:
+\begin{align*}
+  \bm{a}^{(t)}&=\bm{U}\bm{x}^{(t)}+\bm{W}\bm{h}^{(t-1)}+\bm{b}\\
+  \bm{h}^{(t)}&=\sigma_h\big(\bm{a}^{(t)}\big)\\
+  \bm{o}^{(t)}&=\bm{V}\bm{h}^{(t)}+\bm{c}\\
+  \hat{\bm{y}}^{(t)}&=\sigma_y\big(\bm{o}^{(t)}\big)
+\end{align*}
+$\bm{U}$: input to state, $n_h\times n_x$\\
+$\bm{W}$: state to state, $n_h\times n_h$\\
+$\bm{V}$: state to output, $n_y\times n_h$\\[4pt]
+$\sigma_h=\tanh$ almost always (next week: why);\\
+$\sigma_y$ the identity or a softmax.
+\end{column}
+\begin{column}{0.6\textwidth}
+\centering
+\includegraphics[width=\textwidth]{rnnunroll}\\[2pt]
+\footnotesize
+\textbf{Folded} (left): how the network is \emph{stored}, one copy of
+$\bm{U},\bm{W},\bm{V}$.\\
+\textbf{Unrolled} (right): how it is \emph{executed}, and how it is
+differentiated.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Three design decisions, and their consequences (Section 11.2)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{enumerate}
+  \item \textbf{The parameters do not depend on $t$.}  Parameter sharing
+        along the time axis: the parameter count is independent of the
+        sequence length, and the model is equivariant to translations in
+        time
+  \item \textbf{The state is a bottleneck.}  This makes the model tractable
+        and limits it
+  \item \textbf{The cost accumulates over the sequence} (Eq.~11.5):
+  \[
+    \mathcal{L}=\frac{1}{T}\sum_{t=1}^{T}L^{(t)},
+    \quad
+    L^{(t)}=\tfrac12\big\|\hat{\bm{y}}^{(t)}-\bm{y}^{(t)}\big\|^{2}
+  \]
+  or the cross-entropy for classification
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Parameter count}
+\[
+  n_h(n_x+n_h+1)+n_y(n_h+1)
+\]
+and $T$ appears nowhere.  With $n_x=n_y=1$: $305$ parameters for
+$n_h=16$, $1121$ for $n_h=32$.
+\end{block}
+\begin{block}{Which steps are supervised (Eq.~11.23)}
+\[
+  \mathcal{L}=\sum_{t=1}^{T}\alpha_t\,L^{(t)},\qquad \alpha_t\ge0
+\]
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+every step & $\alpha_t=1/T$\\
+final step only (to a label) & $\alpha_T=1$, others $0$\\
+partially labelled & $\alpha_t=0$ if no target
+\end{tabular}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[a window instead of a state?]
+\question{Instead of a recurrent network, give a feed-forward network the
+last $k$ positions $(x_n,\dots,x_{n-k+1})$ of the oscillator of week 4 and
+ask for $x_{n+1}$.  (a) How large must $k$ be, and how complicated the
+network?  (b) What does a window cost when the task needs a memory of a
+hundred steps?  (c) What can a state do that no window can?}
+\answer{(a) $k=2$, and a \emph{linear} map.  Every solution of
+$x''+\eta x'+x=0$ on a grid is $c_+\lambda_+^{n}+c_-\lambda_-^{n}$ with
+$\lambda_\pm=e^{(-\eta/2\pm i\omega)\Delta t}$, and therefore obeys
+$x_{n+1}=w_1x_n+w_2x_{n-1}$ with $w_1=2e^{-\eta\Delta t/2}\cos(\omega\Delta t)$
+and $w_2=-e^{-\eta\Delta t}$ (Eq.~11.64).  Fitted by least squares the error
+is $2.0\cdot10^{-16}$.  Keep this number in mind: it is the baseline for
+everything we do with the oscillator.  (b) The first layer grows with $k$,
+and $k$ has to be chosen before the data are seen.  (c) Keep a piece of
+information for an unbounded time with a fixed number of parameters, and
+\emph{choose} what to keep: a window holds everything recent and nothing
+older.}
+\end{insight}
+
+%% ======================================================================
+%% Part 2: the recurrence from a differential equation
+%% ======================================================================
+
+\begin{frame}{Where the recurrence comes from (Section 11.3, Eqs.~11.14--11.17)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Forward Euler for the oscillator
+$\ddot x+\eta\dot x+x=F(t)$, with the state $\bm{s}_i=(x_i,v_i)^{\mathsf{T}}$:
+\[
+  \bm{s}_{i+1}=\bm{A}\bm{s}_i+\bm{B}F_i,
+\]
+\[
+  \bm{A}=\begin{pmatrix}1&\Delta t\\-\Delta t&1-\eta\Delta t\end{pmatrix},
+  \qquad
+  \bm{B}=\begin{pmatrix}0\\ \Delta t\end{pmatrix}
+\]
+Iterating (Eq.~11.16):
+\[
+  \bm{s}_n=\bm{A}^{n}\bm{s}_0+\sum_{i=0}^{n-1}\bm{A}^{\,n-1-i}\bm{B}F_i
+\]
+The force at step $i$ reaches step $n$ through $n-1-i$ powers of $\bm{A}$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{This \emph{is} a recurrent network (Eq.~11.17)}
+Take Eq.~11.4 with the identity for $\sigma_h$, $n_h=2$, and
+\[
+  \bm{W}=\bm{A},\quad\bm{U}=\bm{B},\quad\bm{b}=\bm{0},\quad\bm{V}=(1,\,0)
+\]
+The hidden state is $(x,v)$ and the output is the position.
+\end{block}
+\footnotesize
+\begin{itemize}
+  \item The simple RNN is the non-linear generalisation of a linear
+        state-space model: learned weights for the coefficients of the
+        integrator, $\tanh$ for the identity
+  \item Powers of the recurrent matrix carry information \textbf{forward}
+        in time.  Their transposes will carry gradients \textbf{backward}
+  \item The hidden state of a trained network need not be $(x,v)$: any
+        invertible change of coordinates gives the same input--output map
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What a state must contain; what an integrator can do to it (Section 11.3.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{Why the position alone is not a state}
+Two oscillators pass through the same $x$ at the same instant, one moving
+left and one right.  A moment later they are in different places.  Knowing
+$x_i$ does not determine $x_{i+1}$; the pair $(x_i,v_i)$ does.
+\end{block}
+A state is everything about the past that the future depends on.  A network
+that sees only positions must hold something like a velocity in its hidden
+state (tested at the end of the lecture).
+
+\medskip
+\textbf{Two ways to a differential equation:} week 3, the equation is known
+and gives the cost, and the network is a function of continuous time; today
+the data give the cost, and the network is a discrete update rule.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The integrator itself can amplify errors}
+For $\eta=0$ the eigenvalues of $\bm{A}$ are $1\pm i\Delta t$, of modulus
+$\sqrt{1+\Delta t^{2}}>1$: forward Euler \emph{gains} amplitude,
+\begin{itemize}
+  \item by $1.00125$ per step at $\Delta t=0.05$, a factor $e$ over $800$
+        steps
+  \item with $\eta=0.2$: $0.9962$ per step where the exact solution decays
+        by $0.9950$, so the Euler amplitude is $2.7$ times too large at
+        $t=40$
+\end{itemize}
+\end{block}
+A network that learned the Euler update perfectly would reproduce the
+growth: the training data of Chapter 11 come from fourth-order Runge-Kutta.
+Next week, the other side: what does a network learn when it is
+\emph{trained through} an integrator?
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 3: the network as a dynamical system
+%% ======================================================================
+
+\begin{frame}{No non-linearity at all: the network is a memory kernel (Section 11.9.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+With the identity for $\sigma_h$ and $\bm{h}^{(0)}=\bm{0}$ (Eq.~11.57):
+\[
+  \bm{h}^{(t)}=\sum_{k=0}^{t-1}\bm{W}^{k}\big(\bm{U}\bm{x}^{(t-k)}+\bm{b}\big)
+\]
+A \textbf{convolution in time} with the kernel $\bm{G}_k=\bm{W}^{k}\bm{U}$:
+the response to a unit input $k$ steps back, a discrete Green's function.
+
+\medskip
+Scalar case, $h_t=\alpha h_{t-1}+\beta x_t$ (Eq.~11.58):
+\[
+  h_t=\beta\sum_{k=0}^{t-1}\alpha^{k}x_{t-k}
+\]
+an exponentially weighted moving average.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item An input $k$ steps back has weight $\alpha^{k}=e^{-k/\tau}$,
+        $\tau=-1/\ln\alpha$: a \textbf{memory horizon}.  Mean age of the
+        inputs $\alpha/(1-\alpha)$: nine steps for $\alpha=0.9$
+  \item White noise in, stationary variance out (Eq.~11.59):
+        \[
+          \mathrm{Var}(h)=\frac{\beta^{2}}{1-\alpha^{2}},\qquad|\alpha|<1
+        \]
+        Measured over $2\cdot10^{5}$ steps with $\alpha=0.9$, $\beta=0.1$:
+        $0.05257$ against $0.05263$
+  \item Vector state:
+        $\bm{P}=\bm{W}\bm{P}\bm{W}^{\mathsf{T}}+\bm{U}\bm{U}^{\mathsf{T}}$
+        has a solution if and only if $\rho(\bm{W})<1$
+\end{itemize}
+\begin{block}{}
+A linear network has a stationary response exactly when its memory fades.
+Training fits a memory kernel generated by the powers of one matrix.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A sequence with noise: the best predictor is known (Eq.~11.60)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The first-order autoregressive process
+\[
+  x_{t+1}=a\,x_t+s\,\epsilon_t,\qquad\epsilon_t\sim\mathcal{N}(0,1)
+\]
+is the Euler-Maruyama step of a stochastic differential equation with a
+linear drift: the forward process of the diffusion model of week 4
+(Eq.~9.80).
+
+\medskip
+Least squares returns the conditional mean (Eq.~9.78),
+\[
+  \mathbb{E}\big[x_{t+1}\mid x_{1:t}\big]=a\,x_t ,
+\]
+and the error that remains is $s^{2}$.  \textbf{No model of any kind can do
+better on new data.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+$a=0.9$, $s=0.1$; a recurrent network with $16$ units ($305$ parameters),
+$256$ training sequences of length $50$; mean squared error on $2000$ new
+sequences:\\[3pt]
+\begin{tabular}{@{}lc@{}}
+\toprule
+predict the mean & $0.05220$\\
+persistence, $x_{t+1}=x_t$ & $0.01051$\\
+linear, fitted $a=0.9033$ & $0.00998$\\
+best possible, $a\,x_t$ & $0.00998$\\
+recurrent network & $0.01005$\\
+\midrule
+the network on its \emph{training} data & $0.00985$\\
+noise variance $s^{2}$ & $0.01000$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Persistence is five per cent above the floor: a small error alone
+        says little
+  \item A training cost \emph{below} $s^{2}$ is fitted noise
+  \item The slope of the network's prediction is $0.9027$: three hundred
+        parameters have recovered one number
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The network without input is a dynamical system (Sections 11.2.1 and 11.9.2)}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+Hold the input constant (Eqs.~11.6--11.7):
+\[
+  \bm{h}^{(t)}=F\big(\bm{h}^{(t-1)}\big)=\sigma_h\big(\bm{W}\bm{h}^{(t-1)}+\bm{b}\big)
+\]
+Fixed points $\bm{h}^\star=F(\bm{h}^\star)$, stable if the Jacobian
+\[
+  \bm{J}=\mathrm{diag}\big(\sigma_h'(\bm{a}^\star)\big)\,\bm{W}
+\]
+has spectral radius $\rho(\bm{J})<1$.
+
+\medskip
+\textbf{The scalar map} $h\leftarrow\tanh(wh)$ (Eq.~11.61):\\[3pt]
+\footnotesize
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$w$ & limit $h^\star$ & $w(1-h^{\star2})$ & $\sqrt{3(w-1)/w^{3}}$\\
+\midrule
+0.5 & 0.000000 & 0.500000 & --\\
+0.9 & 0.000000 & 0.900000 & --\\
+1.1 & 0.502941 & 0.821756 & 0.474757\\
+1.2 & 0.658570 & 0.679543 & 0.589256\\
+2.0 & 0.957504 & 0.166372 & 0.612372\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week5_dynamics}
+\footnotesize
+\begin{itemize}
+  \item $|w|<1$: one attractor.  What the unit was told decays as $w^{t}$
+  \item $w>1$: a pitchfork bifurcation, two attractors.  The unit can
+        \textbf{hold one bit}
+  \item In higher dimension also limit cycles, and chaos
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Contraction and fading memory (Proposition 11.5, Figure 11.7 b)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{Proposition}
+Let $\sigma_h$ be $1$-Lipschitz ($\tanh$ is) and
+$\sigma_{\max}(\bm{W})<1$.  Two state sequences that start apart and
+receive the \textbf{same inputs} satisfy (Eq.~11.62)
+\[
+  \big\|\bm{h}^{(t)}-\tilde{\bm{h}}^{(t)}\big\|_2
+  \le\sigma_{\max}(\bm{W})^{t}\,\big\|\bm{h}^{(0)}-\tilde{\bm{h}}^{(0)}\big\|_2 .
+\]
+\end{block}
+\textbf{Proof.}  $|\tanh a-\tanh b|\le|a-b|$, and the input terms cancel:
+\begin{align*}
+  \big\|\bm{h}^{(t)}-\tilde{\bm{h}}^{(t)}\big\|
+  &\le\big\|\bm{W}(\bm{h}^{(t-1)}-\tilde{\bm{h}}^{(t-1)})\big\|\\
+  &\le\sigma_{\max}\big\|\bm{h}^{(t-1)}-\tilde{\bm{h}}^{(t-1)}\big\| .
+\end{align*}
+Induction.\hfill$\square$
+
+The \textbf{echo state property}: after a transient the state is a function
+of the input history alone.
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+$n_h=20$, inputs of unit variance; distance in units of the initial
+distance:\\[3pt]
+\scriptsize\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$\sigma_{\max}$ & $\rho(\bm{W})$ & $t=5$ & $t=20$ & $t=60$ & $\sigma_{\max}^{60}$\\
+\midrule
+0.5 & 0.293 & $2.5\cdot10^{-3}$ & $1.1\cdot10^{-11}$ & $0$ & $8.7\cdot10^{-19}$\\
+0.9 & 0.528 & $4.4\cdot10^{-2}$ & $1.3\cdot10^{-6}$ & $1.5\cdot10^{-17}$ & $1.8\cdot10^{-3}$\\
+1.5 & 0.879 & $4.4\cdot10^{-1}$ & $2.1\cdot10^{-2}$ & $1.8\cdot10^{-6}$ & no bound\\
+3.0 & 1.759 & $1.7$ & $1.7$ & $1.5$ & no bound\\
+\bottomrule
+\end{tabular}
+\footnotesize
+\begin{itemize}
+  \item Rows 1--2: inside the bound, by far ($\rho$ is smaller than
+        $\sigma_{\max}$, and $\tanh'$ contracts too)
+  \item Row 3: outside the hypothesis, still forgets.  The bound is
+        sufficient, not necessary
+  \item Row 4: after sixty identical inputs the two states are as far
+        apart as at the start.  The state is \textbf{not} a function of the
+        input history
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[forgetting and remembering]
+\question{A filter should forget its initial state; a memory should not
+forget its input.  (a) What does the hypothesis $\sigma_{\max}(\bm{W})<1$ of
+Proposition 11.5 imply for the influence of an input $k$ steps back?
+(b) Week 2: the gradient passes one factor
+$(\bm{W}^{l+1})^{\mathsf{T}}\mathrm{diag}(f')$ per layer.  What is the
+``layer'' of a recurrent network, and what do you expect for the gradient
+with respect to an early state?  (c) Can a network be robust to noise in
+early inputs \emph{and} remember an early input?}
+\answer{(a) $\|\partial\bm{h}^{(t)}/\partial\bm{x}^{(t-k)}\|\le
+\sigma_{\max}^{k}\,\sigma_{\max}(\bm{U})$: it decays geometrically.  (b) A
+time step.  The same matrix $\bm{W}^{\mathsf{T}}$ appears $T-t$ times, so the
+gradient from the last loss to the state at step $t$ carries
+$\sigma_{\max}^{T-t}$: a network that provably forgets is a network whose
+gradients provably vanish, at the same rate and for the same reason (next
+week, Theorem 11.1).  (c) Not with one contraction rate for everything.
+Contraction suppresses noise and suppresses the difference between two
+early cues alike (Eq.~11.44).  The way out is to let the network choose,
+component by component, what to contract and what to carry: the gates of
+next week.}
+\end{insight}
+
+%% ======================================================================
+%% Part 4: backpropagation through time
+%% ======================================================================
+
+\begin{frame}{Training: the unrolled network is a deep network with tied weights (Figure 11.2)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=0.95\textwidth]{rnnlosspaths}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item Run for $T$ steps, a recurrent network is a feed-forward network
+        of depth $T$ in which every layer has the \textbf{same} weights
+  \item The folded cell has a loop; the unrolled graph has no directed
+        cycle.  The chain rule applies step by step
+  \item Each state has \textbf{two} outgoing arrows: to its own readout,
+        and to the next state.  This is the whole geometry of the backward
+        pass
+\end{itemize}
+\begin{block}{In the time domain}
+The forward pass builds a stack of the activities at each step.  The
+backward pass peels them off, computing error derivatives at each step.
+Afterwards the derivatives at all steps are added, for each weight.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Backpropagation through time I: the state gradient (Eqs.~11.20, 11.24--11.26)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The error supplied by the readout}, the same form as in weeks 1--2:
+\[
+  \bm{e}^{(t)}=\nabla_{\bm{o}^{(t)}}\mathcal{L}
+  =\alpha_t\big(\bm{o}^{(t)}-\bm{y}^{(t)}\big)
+\]
+for regression, and $\alpha_t(\bm{p}^{(t)}-\bm{y}^{(t)})$ for softmax with
+cross-entropy.
+
+\medskip
+\textbf{One step of the dynamics} has the Jacobian (Eq.~11.25)
+\[
+  \bm{J}^{(t)}=\frac{\partial\bm{h}^{(t)}}{\partial\bm{h}^{(t-1)}}
+  =\bm{D}^{(t)}\bm{W},
+  \quad
+  \bm{D}^{(t)}=\mathrm{diag}\big(1-h_i^{(t)2}\big)
+\]
+for $\sigma_h=\tanh$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Two routes to the cost (Eqs.~11.20, 11.26)}
+With $\bm{g}^{(t)}=\nabla_{\bm{h}^{(t)}}\mathcal{L}$ the \emph{total}
+derivative and $\bm{q}^{(t)}=\bm{V}^{\mathsf{T}}\bm{e}^{(t)}$ the
+\emph{direct} part:
+\[
+  \bm{g}^{(T)}=\bm{q}^{(T)},
+  \qquad
+  \bm{g}^{(t)}=\bm{q}^{(t)}+\bm{J}^{(t+1)\mathsf{T}}\bm{g}^{(t+1)}
+\]
+\end{block}
+\begin{itemize}
+  \item First term: through the output at step $t$
+  \item Second term: through the state at step $t+1$, and from there to
+        every later loss
+  \item Stopping at each step's own loss ($\bm{g}\to\bm{q}$) discards every
+        later loss; for final-time supervision it discards everything
+  \item The backward pass is \textbf{linear} in the incoming gradient.
+        Nothing squashes it
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Backpropagation through time II: the recursion of week 2, with one more term (Eq.~11.27)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+With the pre-activation error
+$\bm{\delta}^{(t)}=\nabla_{\bm{a}^{(t)}}\mathcal{L}=\bm{D}^{(t)}\bm{g}^{(t)}$:
+\begin{block}{The $\delta$-recursion in time}
+\[
+  \bm{\delta}^{(t)}=\Big(\bm{V}^{\mathsf{T}}\bm{e}^{(t)}
+  +\bm{W}^{\mathsf{T}}\bm{\delta}^{(t+1)}\Big)\odot\sigma_h'\big(\bm{a}^{(t)}\big),
+  \ \ \bm{\delta}^{(T+1)}=\bm{0}
+\]
+\end{block}
+Compare week 2 (Eq.~8.64):
+\[
+  \bm{\delta}^{l}=\big(\bm{W}^{l+1}\big)^{\mathsf{T}}\bm{\delta}^{l+1}\odot f'(\bm{z}^{l})
+\]
+``Next layer'' has become ``next time step'', the matrix is the same at
+every step, and each step has its own loss.
+\end{column}
+\begin{column}{0.48\textwidth}
+Written out for $T=3$ (Eq.~11.28):
+\footnotesize
+\begin{align*}
+  \bm{\delta}^{(3)}&=\bm{D}^{(3)}\bm{V}^{\mathsf{T}}\bm{e}^{(3)}\\
+  \bm{\delta}^{(2)}&=\bm{D}^{(2)}\bm{V}^{\mathsf{T}}\bm{e}^{(2)}
+   +\bm{D}^{(2)}\bm{W}^{\mathsf{T}}\bm{D}^{(3)}\bm{V}^{\mathsf{T}}\bm{e}^{(3)}\\
+  \bm{\delta}^{(1)}&=\bm{D}^{(1)}\bm{V}^{\mathsf{T}}\bm{e}^{(1)}
+   +\bm{D}^{(1)}\bm{W}^{\mathsf{T}}\bm{D}^{(2)}\bm{V}^{\mathsf{T}}\bm{e}^{(2)}\\
+  &\quad+\bm{D}^{(1)}\bm{W}^{\mathsf{T}}\bm{D}^{(2)}\bm{W}^{\mathsf{T}}\bm{D}^{(3)}\bm{V}^{\mathsf{T}}\bm{e}^{(3)}
+\end{align*}
+\small
+\begin{itemize}
+  \item If $\alpha_t=0$ only the first term vanishes: an unlabelled step is
+        still trained, through the steps that follow it
+  \item For a final-time loss the last line is the \emph{only} term in
+        $\bm{\delta}^{(1)}$: two factors of $\bm{W}^{\mathsf{T}}$ here,
+        sixty next week
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Backpropagation through time III: sums of outer products (Eqs.~11.29--11.31)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Perturb only the copy of $\bm{W}$ used at step $t$, with $\bm{h}^{(t-1)}$
+fixed: $\mathrm{d}\bm{a}^{(t)}=(\mathrm{d}\bm{W})\bm{h}^{(t-1)}$ and
+\[
+  \mathrm{d}\mathcal{L}=\bm{\delta}^{(t)\mathsf{T}}(\mathrm{d}\bm{W})\bm{h}^{(t-1)}
+  =\sum_{i,j}\delta^{(t)}_ih^{(t-1)}_j\,\mathrm{d}W_{ij} .
+\]
+The parameters are shared, so every copy receives the same perturbation:
+\[
+  \nabla_{\bm{W}}\mathcal{L}=\sum_{t=1}^{T}\bm{\delta}^{(t)}\bm{h}^{(t-1)\mathsf{T}}
+\]
+\textbf{The sum over $t$ is the weight sharing.}  Later losses are already
+inside $\bm{\delta}^{(t)}$, because it was built from the total derivative.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{All the gradients (Eq.~11.31)}
+\footnotesize
+\[
+\begin{array}{r@{\;}c@{\;}l@{\qquad}l}
+  \nabla_{\bm{U}}\mathcal{L}&=&\sum_t\bm{\delta}^{(t)}\bm{x}^{(t)\mathsf{T}}&n_h\times n_x\\[2pt]
+  \nabla_{\bm{W}}\mathcal{L}&=&\sum_t\bm{\delta}^{(t)}\bm{h}^{(t-1)\mathsf{T}}&n_h\times n_h\\[2pt]
+  \nabla_{\bm{b}}\mathcal{L}&=&\sum_t\bm{\delta}^{(t)}&n_h\\[2pt]
+  \nabla_{\bm{V}}\mathcal{L}&=&\sum_t\bm{e}^{(t)}\bm{h}^{(t)\mathsf{T}}&n_y\times n_h\\[2pt]
+  \nabla_{\bm{c}}\mathcal{L}&=&\sum_t\bm{e}^{(t)}&n_y\\[2pt]
+  \nabla_{\bm{x}^{(t)}}\mathcal{L}&=&\bm{U}^{\mathsf{T}}\bm{\delta}^{(t)}&n_x\\[2pt]
+  \nabla_{\bm{h}^{(0)}}\mathcal{L}&=&\bm{W}^{\mathsf{T}}\bm{\delta}^{(1)}&n_h
+\end{array}
+\]
+\end{block}
+The last two are not parameters but are needed: the gradient with respect
+to the input is what a recurrent layer passes to the layer \emph{below} it
+(stacked layers, Section 11.9.5), and the gradient with respect to
+$\bm{h}^{(0)}$ is what an encoder that supplies the initial state receives.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A worked example: two steps and one final target (Section 11.4.5)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Scalar network $h^{(t)}=\tanh(ux^{(t)}+wh^{(t-1)})$, $o^{(t)}=vh^{(t)}$,
+a loss at the last step only, $\mathcal{L}=\tfrac12(o^{(2)}-y)^{2}$:
+\[
+  u=v=1,\ \ w=0.5,\ \ h^{(0)}=0,\ \ x=(1,0),\ \ y=0.5
+\]
+\textbf{Forward:}\\[2pt]
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$t$ & $x^{(t)}$ & $a^{(t)}$ & $h^{(t)}$ & $1-h^{(t)2}$\\
+\midrule
+1 & 1 & 1.000000 & 0.761594 & 0.419974\\
+2 & 0 & 0.380797 & 0.363399 & 0.867941\\
+\bottomrule
+\end{tabular}\\[4pt]
+$e^{(2)}=-0.136601$, $\mathcal{L}=0.00932985$.
+
+\medskip
+\textbf{Backward} (Eq.~11.27, $e^{(1)}=0$):
+\begin{align*}
+  \delta^{(2)}&=(1-h^{(2)2})\,v\,e^{(2)}=-0.118561\\
+  \delta^{(1)}&=(1-h^{(1)2})\,w\,\delta^{(2)}=-0.024896
+\end{align*}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Gradients}, by the formulas and by \texttt{jax.grad}:\\[2pt]
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+ & contributions & by hand & \texttt{jax.grad}\\
+\midrule
+$\partial_u\mathcal{L}$ & $\delta^{(1)}x^{(1)}+\delta^{(2)}x^{(2)}$ & $-0.024896$ & $-0.024896$\\
+$\partial_v\mathcal{L}$ & $e^{(2)}h^{(2)}$ & $-0.049641$ & $-0.049641$\\
+$\partial_w\mathcal{L}$ & $\delta^{(1)}h^{(0)}+\delta^{(2)}h^{(1)}$ & $-0.090295$ & $-0.090295$\\
+\bottomrule
+\end{tabular}
+\small
+\begin{itemize}
+  \item The second input is zero: everything the prediction knows about
+        $x^{(1)}$ has reached it through $w$
+  \item A reverse pass that stopped at $h^{(1)}$ would report
+        $\partial_u\mathcal{L}=0$.  The first-step contribution is the
+        \emph{whole} of that derivative
+  \item A gradient check with $T=1$ and $\bm{h}^{(0)}=\bm{0}$ cannot expose
+        a missing temporal path: test a short sequence, a non-zero
+        $\bm{h}^{(0)}$, every entry
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The recursion in code, and the check (\texttt{bptt\_by\_hand.py})}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6.3}{7.5}\selectfont]
+def bptt(p, x, y, alpha, h0):
+    """Eq. (11.27):
+    delta_t = (V^T e_t + W^T delta_{t+1}) * (1 - h_t^2),
+    and the outer products of Eq. (11.31)."""
+    H, O = (np.asarray(q) for q in forward(p, x, h0))
+    q = {k: np.asarray(v) for k, v in p.items()}
+    T = x.shape[0]
+    g = {k: np.zeros_like(v) for k, v in q.items()}
+    gx = np.zeros_like(np.asarray(x))
+    E = np.asarray(alpha)[:, None] * (O - np.asarray(y))
+    back = np.zeros(q["W"].shape[0])     # W^T delta_{t+1}
+    for t in reversed(range(T)):
+        delta = (q["V"].T @ E[t] + back) * (1 - H[t + 1] ** 2)
+        g["V"] += np.outer(E[t], H[t + 1])
+        g["c"] += E[t]
+        g["U"] += np.outer(delta, np.asarray(x[t]))
+        g["W"] += np.outer(delta, H[t])
+        g["b"] += delta
+        gx[t] = q["U"].T @ delta
+        back = q["W"].T @ delta
+    return g, gx, back                   # back is dL/dh_0
+\end{lstlisting}
+\end{column}
+\begin{column}{0.42\textwidth}
+\footnotesize\setlength{\tabcolsep}{2.5pt}
+One loop running backwards, accumulation with \texttt{+=} into arrays that
+were zeroed once.  \textbf{The accumulation is the weight sharing.}
+
+\medskip
+$n_x=2$, $n_h=6$, $n_y=1$, $T=12$, non-zero $\bm{h}^{(0)}$; largest
+difference from \texttt{jax.grad} of the forward pass:\\[3pt]
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+supervision & parameters & inputs & $\bm{h}^{(0)}$\\
+\midrule
+every step & $1.7\cdot10^{-16}$ & $1.4\cdot10^{-17}$ & $5.6\cdot10^{-17}$\\
+final step only & $4.4\cdot10^{-16}$ & $1.1\cdot10^{-16}$ & $1.1\cdot10^{-16}$\\
+steps 4, 8, 12 & $1.3\cdot10^{-15}$ & $3.3\cdot10^{-16}$ & $5.6\cdot10^{-16}$\\
+\bottomrule
+\end{tabular}
+
+\medskip\footnotesize
+Reverse-mode automatic differentiation of the unrolled loop \emph{is}
+backpropagation through time.  In practice we write the forward pass and
+let the library differentiate; the recursion is what we need in order to
+understand what can go wrong.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Two more views: tied weights, and a sum over paths (Section 11.4.4, Eqs.~11.32--11.34)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{Untie the weights}
+Give the unrolled network of depth $12$ a separate matrix $\bm{W}_t$ in
+every layer, all equal to $\bm{W}$, and differentiate with respect to each:
+\[
+  \Big|\sum_{t}\nabla_{\bm{W}_t}\mathcal{L}-\nabla_{\bm{W}}\mathcal{L}\Big|
+  =1.1\cdot10^{-16}
+\]
+\end{block}
+The size of the twelve contributions:
+\begin{center}\footnotesize
+0.238\ \ 0.317\ \ 0.435\ \ 0.337\ \ 0.269\ \ 0.135\\
+0.144\ \ 0.027\ \ 0.049\ \ 0.030\ \ 0.082\ \ 0.107
+\end{center}
+A recurrent network is a deep network whose layers are forced to agree.
+Everything week 2 said about depth applies to $T$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The path sum (Eq.~11.34)}
+With
+$\bm{P}^{(t:k)}=\partial\bm{h}^{(t)}/\partial\bm{h}^{(k)}
+=\bm{J}^{(t)}\bm{J}^{(t-1)}\cdots\bm{J}^{(k+1)}$
+and $\bm{B}^{(k)}$ the local derivative of $\bm{h}^{(k)}$ with respect to
+a parameter:
+\[
+  \nabla_\theta\mathcal{L}
+  =\sum_{t=1}^{T}\sum_{k=1}^{t}\bm{B}^{(k)\mathsf{T}}\bm{P}^{(t:k)\mathsf{T}}\bm{q}^{(t)}
+  =\sum_{k=1}^{T}\bm{B}^{(k)\mathsf{T}}\bm{g}^{(k)}
+\]
+\end{block}
+\begin{itemize}
+  \item Double sum: every pair (loss at $t$, use of the parameter at
+        $k\le t$), transported over the lag $t-k$ by an ordered product of
+        Jacobians
+  \item Single sum: what the backward recursion evaluates, without
+        enumerating paths
+  \item $T=6$: $21$ pairs, and the double sum agrees with \texttt{jax.grad}
+        to $1.4\cdot10^{-17}$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The algorithm, and what it costs (Section 11.4.6)}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{enumerate}
+  \item Fix $\bm{\theta}$ and $\bm{h}^{(0)}$.  For $t=1,\dots,T$ compute
+        $\bm{a}^{(t)},\bm{h}^{(t)},\bm{o}^{(t)}$, accumulate
+        $\alpha_tL^{(t)}$, and \textbf{store} $\bm{x}^{(t)}$, $\bm{h}^{(t)}$
+  \item Zero the gradient accumulators; $\bm{\delta}^{(T+1)}=\bm{0}$
+  \item For $t=T,\dots,1$: $\bm{e}^{(t)}$, then $\bm{\delta}^{(t)}$
+        (Eq.~11.27)
+  \item At the same step add the outer products (Eq.~11.31)
+  \item After the loop, update the parameters (Adam, with clipping: next
+        week)
+\end{enumerate}
+The parameters must not change inside the reverse loop: that would
+differentiate a different computation from the one that produced the loss.
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{block}{Cost per sequence (Eq.~11.35)}
+\[
+  \mathcal{O}\big(T\,(n_hn_x+n_h^{2}+n_yn_h)\big)
+\]
+operations, and $\mathcal{O}(Tn_h)$ numbers of storage for the reverse
+sweep.
+\end{block}
+\begin{itemize}
+  \item Within a step the matrix products parallelise.  \textbf{Across
+        steps they cannot}: $\bm{h}^{(t)}$ must exist before
+        $\bm{h}^{(t+1)}$.  One motivation for attention (week 10)
+  \item Long sequences: \emph{checkpointing} stores selected states and
+        recomputes the rest (same gradient, more arithmetic);
+        \emph{truncation} cuts the backward pass (cheaper, a different
+        gradient: next week)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 5: the discrete adjoint
+%% ======================================================================
+
+\begin{frame}{The physicist's name for it: the discrete adjoint (Section 11.4.7)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Week 3, on inverse problems: ``for a classical solver, an outer
+optimisation loop around the solver, and an adjoint equation derived by
+hand''.  Here it is.
+
+\medskip
+The Euler oscillator $\bm{s}_{i+1}=\bm{A}(\eta)\bm{s}_i$ with the damping
+$\eta$ \textbf{unknown}, and \textbf{one} observation, the position at the
+last step:
+\[
+  \mathcal{L}=\tfrac12\big(\bm{C}\bm{s}_N-x_N^{\mathrm{obs}}\big)^{2},
+  \qquad\bm{C}=(1,\,0)
+\]
+This is the linear recurrent network of Eq.~11.17 with final-time
+supervision.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The state gradient runs backwards (Eq.~11.36)}
+\[
+  \bm{\lambda}_N=\bm{C}^{\mathsf{T}}\big(\bm{C}\bm{s}_N-x_N^{\mathrm{obs}}\big),
+  \qquad
+  \bm{\lambda}_i=\bm{A}^{\mathsf{T}}\bm{\lambda}_{i+1}
+\]
+\end{block}
+\begin{block}{The sensitivity (Eq.~11.37)}
+$\partial\bm{A}/\partial\eta$ has the single entry $-\Delta t$ at $(2,2)$:
+\[
+  \frac{\partial\mathcal{L}}{\partial\eta}
+  =\sum_{i=0}^{N-1}\bm{\lambda}_{i+1}^{\mathsf{T}}\frac{\partial\bm{A}}{\partial\eta}\bm{s}_i
+  =-\Delta t\sum_{i=0}^{N-1}\lambda_{i+1,v}\,v_i
+\]
+\end{block}
+A residual at the final position trains the damping through \emph{every}
+earlier velocity update.  For a $\tanh$ network: the same method, with
+$\bm{A}^{\mathsf{T}}$ replaced by $\bm{J}^{(t)\mathsf{T}}$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Recovering the damping from one number (\texttt{bptt\_by\_hand.py})}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+$N=100$ Euler steps of $\Delta t=0.05$ from $(x_0,v_0)=(1,0)$; the
+observation $x_N=0.125675$ was generated with $\eta=0.2$.
+
+\smallskip
+$\partial\mathcal{L}/\partial\eta$ at $\eta=0.5$:\\[2pt]
+\begin{tabular}{@{}ll@{}}
+\toprule
+adjoint formula, Eq.~11.37 & $0.0430793474$\\
+\texttt{jax.grad} through the $100$ steps & $0.0430793474$\\
+central difference & $0.0430793474$\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+Gradient descent on $\eta$ with the adjoint gradient:\\[2pt]
+\begin{tabular}{@{}ccc@{}}
+\toprule
+iteration & $\eta$ & cost\\
+\midrule
+0 & 0.50000000 & $1.1\cdot10^{-2}$\\
+1 & 0.41384131 & $7.0\cdot10^{-3}$\\
+2 & 0.32080971 & $2.9\cdot10^{-3}$\\
+5 & 0.19976256 & $1.5\cdot10^{-8}$\\
+10 & 0.20000000 & $3.5\cdot10^{-19}$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item One parameter, one observation: recovered to all digits.  The
+        model class contains the truth, and the gradient is exact
+  \item The inverse problem of week 3 recovered a coefficient to a few
+        per cent: there the solution was unknown as well; here the model
+        \emph{is} the equation
+  \item \textbf{What was recovered} is the damping of the \emph{Euler
+        model} that generated the observation.  With data from the true
+        oscillator the answer is biased by the integrator; next week we
+        compute the bias (Eq.~11.66): $0.247$ instead of $0.2$ at
+        $\Delta t=0.1$
+\end{itemize}
+\begin{block}{}
+Backpropagation through time, the adjoint method of optimal control and
+data assimilation, and reverse-mode automatic differentiation are one
+algorithm.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[one gradient, three names]
+\question{(a) The adjoint recursion stores all $N$ states and then runs
+backwards.  What would the \emph{forward} alternative be, carrying
+$\partial\bm{s}_i/\partial\eta$ along with the state, and when is it
+cheaper?  (b) With observations at every step instead of the last one only,
+what changes in Eq.~11.36?  (c) Why is recovering $\eta$ from a single final
+observation a poorly conditioned problem when $N$ is large and the
+oscillator is damped?}
+\answer{(a) Forward sensitivities:
+$\partial\bm{s}_{i+1}/\partial\eta=\bm{A}\,\partial\bm{s}_i/\partial\eta
++(\partial\bm{A}/\partial\eta)\bm{s}_i$, one extra state per parameter and no
+storage.  Cheaper for a few parameters and many outputs (forward mode);
+the adjoint wins for many parameters and one scalar cost, which is the
+situation of a network.  (b) A source term at every step:
+$\bm{\lambda}_i=\bm{A}^{\mathsf{T}}\bm{\lambda}_{i+1}
++\bm{C}^{\mathsf{T}}(\bm{C}\bm{s}_i-x_i^{\mathrm{obs}})$, which is
+Eq.~11.26 with $\bm{q}^{(t)}\ne\bm{0}$.  (c) The final position has decayed
+as $e^{-\eta N\Delta t/2}$, and with it the residual and the gradient: the
+information about $\eta$ in $x_N$ fades exactly as the memory of the
+recurrence does.  Supervising every step keeps the short lags in the sum.}
+\end{insight}
+
+%% ======================================================================
+%% Part 6: the hidden state
+%% ======================================================================
+
+\begin{frame}{Is the velocity in the hidden state? (Section 11.9.3)}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\centering
+\includegraphics[width=0.88\textwidth]{week5_readout}\\[2pt]
+\footnotesize
+The network of week 4: $16$ hidden units, sees $x_n$ only, trained on $64$
+trajectories to predict $x_{n+1}$.  On $400$ other trajectories: can $v_n$
+be read from $\bm{h}_n$ by a \emph{linear} map?
+\end{column}
+\begin{column}{0.54\textwidth}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}cccc@{}}
+\toprule
+inputs & from $x_n$ alone & $\bm{h}_n$, trained & $\bm{h}_n$, untrained\\
+\midrule
+1 & $-0.0235$ & $-0.076333$ & $-0.042671$\\
+2 & $-0.0181$ & $1.000000$ & $1.000000$\\
+3 & $-0.0119$ & $1.000000$ & $1.000000$\\
+10 & $0.0098$ & $0.999997$ & $0.999999$\\
+40 & $0.0101$ & $1.000000$ & $0.999819$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The \textbf{first prediction cannot be right}: error $0.072$; the
+        best any model can do from $x_0$ alone is $0.057$
+  \item After \textbf{two} inputs the velocity is a linear function of the
+        state.  The position alone explains none of it
+  \item \textbf{The control:} the same holds \emph{before training}.  Here
+        $v_n$ is a linear function of $(x_n,x_{n-1})$, and a generic
+        recurrent map holds both
+  \item Training does not have to put the velocity into the state.  It has
+        to \emph{use} it.  Next week: how well does it?
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Summary of week 5}
+\small
+\begin{itemize}
+  \item \textbf{A state} is a finite summary of the past.  A recurrent
+        network is a learned state-space model: the same weights at every
+        step, a parameter count that does not depend on the length of the
+        sequence
+  \item \textbf{The recurrence is a time step.}  The Euler scheme of the
+        oscillator is a linear recurrent network with $\bm{W}=\bm{A}$; the
+        simple RNN replaces its coefficients by learned weights and the
+        identity by $\tanh$
+  \item \textbf{As a dynamical system:} a linear network is a memory
+        kernel; a unit with $w<1$ forgets, with $w>1$ holds a bit;
+        $\sigma_{\max}(\bm{W})<1$ makes the network forget its initial
+        state geometrically
+  \item \textbf{Backpropagation through time} is the recursion of week 2
+        along the time axis, with one more term per step; the gradients are
+        sums of outer products over time; equivalently a sum over all
+        paths from a loss to a use of a parameter
+  \item \textbf{BPTT is the discrete adjoint}, and automatic
+        differentiation of the unrolled loop computes exactly the same
+        numbers
+  \item \textbf{Baselines:} a noise floor that no model can beat, and a
+        linear recurrence that is exact for the linear oscillator
+\end{itemize}
+\begin{block}{Next week}
+The same factor, sixty times: vanishing and exploding gradients, clipping,
+the LSTM and the GRU, a task that needs memory, and what a network learns
+from an integrator.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday February 26, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} a baseline, one figure and a list of open
+        questions for project 1
+  \item \textbf{Run the notebook of the week} (\texttt{week5.ipynb}): the
+        memory kernel and the noise floor, fixed points and forgetting,
+        the recursion against \texttt{jax.grad}, the adjoint, and the
+        readout of the velocity.  Then
+  \begin{itemize}
+    \item iterate $h\leftarrow\tanh(wh+x_t)$ with one input pulse
+          $x_1=\pm1$ and zeros afterwards, for $w=0.9$ and $w=2$.  How long
+          can the sign of the pulse be read off the state?  Repeat with
+          noise of standard deviation $0.3$ on every input
+    \item find the scaling of $\bm{W}$ at which the distance between two
+          states stops decaying, and compare $\rho(\bm{W})$ there with one
+    \item recover the damping from observations at every step, and then
+          from the final one only with $N=400$.  Compare the size of the
+          gradients
+    \item repeat the readout of the velocity with $4$ hidden units instead
+          of $16$
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 11:} warm-up exercises 12--15 (the
+        linear recurrence unrolled, two steps by hand, weighted
+        supervision, the discrete adjoint) and 18--20 (a moving average, a
+        pitchfork, forgetting)
+  \item \textbf{For those who prefer PyTorch:} the same gradient check with
+        \texttt{torch.nn.RNN} and \texttt{autograd}; mind the two bias
+        vectors (Section 11.8.3)
+  \item \textbf{Read} Sections 11.5--11.7 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning},
+        MIT Press (2016), Chapter 10; S.~Raschka, Y.~Liu and V.~Mirjalili,
+        \emph{Machine Learning with PyTorch and Scikit-Learn}, Packt (2022),
+        Chapter 15
+  \item J.~L.~Elman, \emph{Finding structure in time}, Cognitive Science
+        \textbf{14}, 179 (1990); P.~J.~Werbos, \emph{Backpropagation through
+        time: what it does and how to do it}, Proc.\ IEEE \textbf{78}, 1550
+        (1990)
+  \item Y.~Bengio, P.~Simard and P.~Frasconi, \emph{Learning long-term
+        dependencies with gradient descent is difficult}, IEEE Trans.\
+        Neural Networks \textbf{5}, 157 (1994); R.~Pascanu, T.~Mikolov and
+        Y.~Bengio, \emph{On the difficulty of training recurrent neural
+        networks}, ICML (2013)
+  \item H.~Jaeger, \emph{The ``echo state'' approach to analysing and
+        training recurrent neural networks}, GMD Report 148 (2001);
+        M.~Luko\v{s}evi\v{c}ius and H.~Jaeger, \emph{Reservoir computing
+        approaches to recurrent neural network training}, Computer Science
+        Review \textbf{3}, 127 (2009)
+  \item Lecture notes, Chapter 11, Sections 11.1--11.4 and 11.9.1--11.9.3;
+        the programs \texttt{rnn.py}, \texttt{rnn\_dynamics.py} and
+        \texttt{bptt\_by\_hand.py}
+\end{itemize}
+\end{frame}
+
+\end{document}

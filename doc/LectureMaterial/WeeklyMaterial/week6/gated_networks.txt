@@ -1,0 +1,46 @@
+=== 1. the Jacobian of the last state, by jax.jacobian ===
+  n_h = 20, T = 60, small inputs
+  simple network, recurrent matrix scaled to a spectral radius
+    rho(W)    |dh_T/dh_1|
+     0.50     2.383e-18
+     0.90     2.740e-03
+     1.10     3.679e+01
+     1.50     3.459e+02
+  LSTM with inputs of size one, cell state: product of the
+  forget gates, Eq. (11.53), against the exact Jacobian
+    b_f   mean f   prod of f   |dc_T/dc_1|    ratio
+    0.0   0.4999    1.79e-18     4.10e-11   22843822.6
+    1.0   0.7299    9.49e-09     1.80e-03   189783.3
+    2.0   0.8789    7.13e-04     1.30e+01   18194.4
+    4.0   0.9812    4.25e-01     1.02e+03    2392.1
+
+=== 2. the adding problem ===
+  32 hidden units, 3000 steps of Adam on batches of 64 new
+  sequences, gradient norm clipped at 1; mean squared error on
+  2000 new sequences
+     T   predict    simple     LSTM       LSTM       GRU
+         the mean              b_f = 0    b_f = 1
+    10   0.0429    0.00064    0.00003    0.00002    0.00001
+    30   0.0416    0.00449    0.00014    0.00008    0.00006
+    60   0.0437    0.04277    0.00040    0.00025    0.00035
+  parameters: simple 1153, LSTM 4513, GRU 3393
+
+=== 3. forecasting: one step ahead, and a free run ===
+  64 training trajectories of 100 steps, dt = 0.1; 400 new
+  trajectories for the test.  One step: predictions 31
+  to 100 from the true inputs.  Free run: true inputs for
+  30 steps, then 70 steps on the model's own output.
+  driven oscillator (rms of x: 1.00)
+                                     one step   free run
+    linear recurrence, 2 delays       2.3e-03    5.2e-01
+    linear recurrence, 4 delays       2.5e-15    7.8e-11
+    simple network, 1121 parameters   2.4e-03    2.3e-01
+    LSTM, 4385 parameters             8.5e-04    5.4e-02
+    GRU, 3297 parameters              9.6e-04    1.9e-01
+  pendulum (rms of x: 0.83)
+                                     one step   free run
+    linear recurrence, 2 delays       3.6e-03    1.1e+00
+    linear recurrence, 4 delays       2.3e-05    4.7e-01
+    simple network, 1121 parameters   1.2e-03    1.4e-01
+    LSTM, 4385 parameters             3.7e-04    3.0e-02
+    GRU, 3297 parameters              1.0e-03    1.1e-01
