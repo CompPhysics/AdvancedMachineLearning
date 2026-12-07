@@ -240,7 +240,7 @@ Same network, optimiser, weights and seed (Table 9.2,
 variables & max error & RMSE & $L_{\mathrm{PDE}}$\\
 \midrule
 $(S,t)$ as written & $0.167$ & $0.018$ & $3.6\cdot10^{-3}$\\
-$(s,\tau)$, prices in units of $K$ & $0.318$ & $0.042$ & $4.0\cdot10^{-3}$\\
+$(s,\tau)$, prices in units of $K$ & $0.322$ & $0.044$ & $4.8\cdot10^{-3}$\\
 \bottomrule
 \end{tabular}\\[4pt]
 The JAX version (\texttt{blackscholes\_jax.py}), all prices divided by a
@@ -258,7 +258,7 @@ $S_{\max}=20$ & $1$ & $0.46$ & $0.113$\\
 \end{tabular}
 \\[3pt]
 Inputs of order one are \emph{worse} by a factor of two to three, in two
-independent programs, at equal residual; the other extreme fails
+independent programs, at comparable residual; the other extreme fails
 completely.  \textbf{The scale of the variables is a hyperparameter.  Scan
 it; do not adopt a convention.}
 \end{column}
@@ -273,8 +273,8 @@ it; do not adopt a convention.}
 \footnotesize
 \begin{itemize}
   \item At $t=0$: an option worth $0.71$ at the money is priced to $0.02$;
-        one worth $7.24$ deep in the money also to $0.02$
-  \item The largest error, $0.318$, sits at $S=5.04$, $t=1.000$: the corner
+        one worth $7.24$ deep in the money to $0.03$
+  \item The largest error, $0.322$, sits at $S=5.04$, $t=1.000$: the corner
         where the payoff has its kink.  A smooth network rounds it off, and
         more iterations will not change that
 \end{itemize}
@@ -286,7 +286,7 @@ it; do not adopt a convention.}
         network: accurate to two per cent, although the network was never
         trained on it
   \item \textbf{An honest failure:} at $S=2$ the network gives
-        $\Delta=-0.044$.  A call cannot have a negative $\Delta$
+        $\Delta=-0.042$.  A call cannot have a negative $\Delta$
 \end{itemize}
 \end{column}
 \end{columns}
@@ -985,7 +985,7 @@ $4000$ fields drawn directly & $0.031$\\
         first on a case where the answer is known
   \item Conditioning the score on an input,
         $\bm{\epsilon}_{\bm{\theta}}(\bm{u}_t,t,a)$, gives
-        $p(\bm{u}\,|\,a)$: a probabilistic solution operator (weeks 11--17)
+        $p(\bm{u}\,|\,a)$: a probabilistic solution operator (weeks 12--17)
 \end{itemize}
 \end{column}
 \end{columns}

@@ -105,7 +105,7 @@ The program `blackscholes_jax.py` repeats the scan with three seeds and reports 
    20.00              1       0.458    0.113
 ```
 
-Table 9.2 of the lecture notes shows the same for the NumPy program of the book: maximum error $0.167$ and RMSE $0.018$ as written, $0.318$ and $0.042$ in units of the strike. The scale of the variables is a hyperparameter, and it has to be scanned.'''))
+Table 9.2 of the lecture notes shows the same for the NumPy program of the book: maximum error $0.167$ and RMSE $0.018$ as written, $0.322$ and $0.044$ in units of the strike. The scale of the variables is a hyperparameter, and it has to be scanned.'''))
 C.append(code(r'''price, p = runs[1.0]
 S = jnp.linspace(0.01, BS.S_MAX, 300)
 fig, axs = plt.subplots(1, 3, figsize=(13, 3.5))
