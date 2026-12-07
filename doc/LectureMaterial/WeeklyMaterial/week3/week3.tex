@@ -1,0 +1,1138 @@
+%% FYS5429/9429, spring 2027.  Week 3, Friday February 5, 2027.
+%% Partial differential equations with neural networks and physics-informed
+%% neural networks: the diffusion and wave equations with trial solutions,
+%% soft constraints and the composite cost, the diffusion equation in several
+%% space dimensions, the Poisson equation on a square and on an annulus,
+%% Burgers' equation, an inverse problem, and what a small loss means.
+%% Sources: doc/src/week3/week3.do.txt of the FYS5429 repository (the 2026
+%% lecture) and Chapter 9 of the lecture notes, Sections 9.6-9.10, 9.12 and
+%% the new Section 9.14.
+%% Equation, figure, table and section numbers are those of chapter9.tex as
+%% of 2026-12-07.
+%% Figures come from doc/BookML/BookFigures/chapter09_differential_equations;
+%% the code is in week3.ipynb, soft_and_hard.py and the book program
+%% pinn_multid.py.
+%% Build:  pdflatex week3.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{../../../BookFigures/chapter08_neural_networks/}{../../../BookFigures/chapter09_differential_equations/}{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 3: Partial Differential Equations and Physics-Informed Neural Networks}
+\subtitle{Diffusion and wave equations, soft constraints, more dimensions,
+  another geometry, a non-linear equation, an inverse problem -- and what a
+  small loss does and does not mean\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday February 5, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 3}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Partial differential equations with trial solutions:} the
+        diffusion and the wave equation, conditions that hold exactly, and
+        the honest comparison with finite differences (Sections 9.6--9.9)
+  \item \textbf{Physics-informed neural networks:} the network itself as the
+        solution, the conditions as soft constraints, the composite cost and
+        its weights (Section 9.10)
+  \item \textbf{Other equations:} the diffusion equation in two, three and
+        five space dimensions, the Poisson equation on a square and on an
+        annulus, and the non-linear Burgers equation (Section 9.14)
+  \item \textbf{An inverse problem:} an unknown diffusion coefficient from
+        forty noisy observations (Section 9.10)
+  \item \textbf{What can be proved:} a small residual means a small error,
+        and what the loss does not see (Section 9.12)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} groups and topics for the first
+project, and the notebook of week 2.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 9, Sections 9.6--9.10, 9.12 and
+9.14.  Raissi, Perdikaris and Karniadakis (2019); Karniadakis et al.\ (2021),
+Sections 1--3; Mishra and Molinaro (2023), the introduction.
+\end{frame}
+
+\begin{frame}{Where we were}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\small
+Last week a network solved an ordinary differential equation without any
+data:
+\begin{itemize}
+  \item a \textbf{trial solution} that satisfies the conditions for every
+        value of the parameters $P$,
+        \[
+          g_t(x,P)=h_1(x)+h_2\big(x,N(x,P)\big)
+        \]
+  \item the \textbf{residual} of the equation at collocation points as the
+        cost function (Eq.~9.3)
+  \item derivatives with respect to the \emph{input} by automatic
+        differentiation; a ReLU network has $N''\equiv0$
+  \item for $-g''=f$: error $1.7\times10^{-5}$, but a tridiagonal solve is
+        faster by orders of magnitude
+\end{itemize}
+\end{column}
+\begin{column}{0.43\textwidth}
+\small
+\begin{block}{The questions of today}
+\begin{enumerate}
+  \item What changes when there are several variables?
+  \item What if no trial solution can be written down?
+  \item Where does the method have an advantage over a grid?
+  \item How do we know that a small loss means a good solution?
+\end{enumerate}
+\end{block}
+The spectral bias of last week returns twice: in the front of Burgers'
+equation, and in the difference between the loss and the error.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ====================================================================
+%% Part 1: partial differential equations with trial solutions
+%% ====================================================================
+
+\begin{frame}{Partial differential equations: the strategy is unchanged (Section 9.6)}
+\small
+A function $g(x_1,\dots,x_N)$, an equation
+$f\big(\bm{x},\partial_{x_1}g,\dots,\partial_{x_N}^{n}g\big)=0$
+(Eq.~9.23), and conditions on parts of the boundary.
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{Trial solution (Eq.~9.24)}
+\[
+  g_t(\bm{x},P)=h_1(\bm{x})+h_2\big(\bm{x},N(\bm{x},P)\big)
+\]
+$h_1$ alone satisfies the conditions; $h_2$ vanishes where they are imposed.
+\end{block}
+\begin{block}{Cost (Eq.~9.25)}
+\[
+  C(\bm{X},P)=\frac1M\sum_{i=1}^{M}
+  f\Big(\bm{x}_i,\frac{\partial g_t}{\partial x_1}\Big|_{\bm{x}_i},\dots\Big)^{2}
+\]
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item The input layer has $N$ nodes instead of one.  Architecture,
+        initialisation and optimiser are those of weeks 1 and 2
+  \item The partial derivatives come from automatic differentiation of the
+        \emph{trial solution}: in JAX, \texttt{jax.grad} for the gradient
+        and \texttt{jax.hessian} or a Jacobian-vector product for the
+        second derivatives
+  \item The collocation points $\bm{x}_i$ can be a grid -- or, as we shall
+        see, random points drawn anew at every step
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The diffusion equation (Section 9.7)}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\[
+  \frac{\partial g}{\partial t}=\frac{\partial^{2}g}{\partial x^{2}},
+  \qquad g(0,t)=g(1,t)=0,\qquad g(x,0)=u(x)
+\]
+With $u(x)=\sin\pi x$ the exact solution is
+$g=e^{-\pi^{2}t}\sin\pi x$ (Eqs.~9.26--9.28): a decay by
+$5\times10^{-5}$ over one unit of time.
+\begin{block}{The trial solution (Eq.~9.29)}
+\[
+  g_t(x,t,P)=(1-t)\,u(x)+x(1-x)\,t\,N(x,t,P)
+\]
+\end{block}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{itemize}
+  \item At $t=0$ the second term vanishes and the first is $u(x)$
+  \item At $x=0$ and $x=1$ the factor $x(1-x)$ removes the network, and
+        $u(0)=u(1)=0$ removes the first term
+  \item All three conditions hold \textbf{identically}: before training,
+        during training, and after a bad step of the optimiser
+  \item The optimiser has one job: the residual
+        $\partial_tg_t-\partial_x^{2}g_t$ on $20\times20$ points
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The diffusion equation in JAX (\texttt{soft\_and\_hard.py})}
+\begin{columns}[T]
+\begin{column}{0.63\textwidth}
+\begin{lstlisting}
+u0 = lambda x: jnp.sin(jnp.pi * x)
+
+def pde_residual(u, D=1.0):
+    """Residual u_t - D u_xx of a scalar u(z), z = (x, t)."""
+    def r(z):
+        u_t = jax.grad(u)(z)[1]
+        u_xx = jax.hessian(u)(z)[0, 0]
+        return u_t - D * u_xx
+    return r
+
+def solve_hard(steps=4000, batch=400, seed=1):
+    def u(p, z):                       # the trial solution
+        x, t = z
+        return (1 - t) * u0(x) + x * (1 - x) * t * mlp(p, z)
+
+    key0 = jax.random.PRNGKey(seed)
+
+    def loss(p, i):                    # fresh points at every step
+        key = jax.random.fold_in(key0, i)
+        z = jax.random.uniform(key, (batch, 2))
+        res = pde_residual(lambda z: u(p, z))
+        return jnp.mean(jax.vmap(res)(z) ** 2)
+
+    p = adam(loss, init_mlp([2, 32, 32, 1], seed), steps)
+    return u, p
+\end{lstlisting}
+\end{column}
+\begin{column}{0.34\textwidth}
+\small
+\begin{itemize}
+  \item \texttt{mlp(p, z)} is the network of week 2 with two inputs
+  \item \texttt{pde\_residual} is the only place where the equation appears;
+        another equation is another three lines
+  \item The loss takes the step number: $400$ \emph{new} random points at
+        every step, so that no point is seen twice
+  \item \texttt{adam} minimises with \texttt{jax.grad(loss)}: the
+        backward pass goes through the derivatives with respect to $x$ and
+        $t$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The wave equation: a condition on a derivative (Section 9.8)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\[
+  \frac{\partial^{2}g}{\partial t^{2}}=c^{2}\frac{\partial^{2}g}{\partial x^{2}},
+  \qquad
+  \begin{aligned}
+   &g(0,t)=g(1,t)=0,\\
+   &g(x,0)=u(x),\quad \partial_tg(x,0)=v(x)
+  \end{aligned}
+\]
+(Eqs.~9.30--9.31).  Second order in time: \emph{four} conditions.  With
+$c=1$, $u=\sin\pi x$, $v=0$ the solution is the standing wave
+$\cos\pi t\,\sin\pi x$.
+\begin{block}{The trial solution (Eq.~9.33)}
+\[
+  g_t=(1-t^{2})\,u(x)+x(1-x)\,t^{2}\,N(x,t,P)
+\]
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item The device is $t^{2}$ instead of $t$: every term of
+        $\partial_tg_t$ carries a factor $t$, so the initial velocity is
+        zero for every $P$
+  \item For $v\ne0$ add $t\,v(x)$: it contributes $v$ to the derivative at
+        $t=0$ and nothing to the value
+  \item Maximum error $8.0\times10^{-3}$ after $800$ iterations, on a
+        solution of amplitude one
+  \item The residual needs $\partial_t^{2}$ and $\partial_x^{2}$: with ReLU
+        both sides vanish identically and the residual is zero for a
+        completely wrong solution
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Both equations against the exact solutions (Figure 9.3)}
+\centering
+\includegraphics[width=0.86\textwidth]{pde_solutions}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\footnotesize
+\begin{itemize}
+  \item A $[2,30,30,1]$ network with $\tanh$ units, $400$ collocation
+        points, $800$ iterations: maximum error $1.0\times10^{-2}$ for
+        diffusion
+  \item Error at $t=0$: \textbf{$0$ exactly}, at $t=0.105$:
+        $1.7\times10^{-3}$, at $t=0.316$: $4.5\times10^{-4}$
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The error map (centre) vanishes on the three edges where conditions
+        were imposed: the trial solution doing its work
+  \item It is largest at small non-zero times, where the solution changes
+        fastest
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{When is this worth doing? (Section 9.9)}
+\small
+On textbook problems in one or two dimensions classical numerical analysis
+wins, and it wins comfortably.  \emph{Any presentation that omits the
+comparison is selling something.}  The case for the network rests on four
+situations:
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{block}{High dimension}
+A mesh has a number of points that grows exponentially with the dimension.
+Collocation points can be sampled, and the cost follows the number of
+parameters.
+\end{block}
+\begin{block}{Complicated geometry}
+Collocation points need no mesh: an irregular domain costs nothing beyond
+sampling it.
+\end{block}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{block}{The solution as a function}
+Not values on a grid but a differentiable closed-form function, to be
+evaluated, differentiated and composed.
+\end{block}
+\begin{block}{Inverse problems and data}
+Unknown parameters and measurements: add a data term to the cost and
+optimise over both.  This is the strongest case.
+\end{block}
+\end{column}
+\end{columns}
+\vspace{3pt}
+Each of the four is tested today or next week -- with a finite-difference
+calculation next to it whenever one is possible.
+\end{frame}
+
+\begin{insight}[building a trial solution]
+\question{(a) Write a trial solution for the diffusion equation on
+$0<x<1$ with $g(0,t)=1$, $g(1,t)=0$ and $g(x,0)=1-x$.  (b) The right
+boundary condition is changed to the Neumann condition
+$\partial_xg(1,t)=0$ (an insulated end).  What goes wrong with your
+construction?}
+\answer{(a) $h_1=1-x$ satisfies all three conditions, so
+$g_t=(1-x)+x(1-x)\,t\,N(x,t,P)$ works: the second term vanishes at $t=0$,
+$x=0$ and $x=1$.  (b) Now the network part must have a vanishing
+\emph{derivative} at $x=1$, but not a vanishing value there.  The factor
+$x(1-x)$ forces the value to zero, which nobody asked for and which is
+wrong.  One needs something like
+\[
+  x\,t\,\big[N(x,t)-N(1,t)-(x-1)\,\partial_xN(1,t)\big],
+\]
+and a new $h_1$ as well, since $1-x$ violates the new condition.  It can be
+done, but every new condition is a new piece of algebra.  That is the
+motivation for what comes next.}
+\end{insight}
+
+%% ====================================================================
+%% Part 2: physics-informed neural networks
+%% ====================================================================
+
+\begin{frame}{Physics-informed neural networks: drop the trial solution (Section 9.10)}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+The trial solution is elegant and it is a straitjacket: $h_1$ and $h_2$ must
+be found by hand for every problem.  Easy on a box with Dirichlet
+conditions; tedious to impossible for
+\begin{itemize}
+  \item a domain that is not a box (an L-shape, an annulus)
+  \item Neumann and Robin conditions
+  \item systems of coupled equations
+  \item problems where the conditions are not known at all
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{block}{The network is the solution (Eq.~9.34)}
+\[
+  u(\bm{x})\approx N(\bm{x},P)
+\]
+with no algebraic scaffolding.  Nothing guarantees the conditions, so they
+are \emph{asked of the optimiser}: each condition contributes a
+least-squares penalty.
+\end{block}
+\textbf{Hard} constraints hold identically.  \textbf{Soft} constraints hold
+approximately at the optimum.
+\end{column}
+\end{columns}
+\vspace{4pt}
+{\footnotesize The material of Section 9.10 follows a tutorial written for
+this course by Fredrik Nys\ae ter, Oskar Fausko and Kristian Liodden.}
+\end{frame}
+
+\begin{frame}{The composite cost function (Eqs.~9.35--9.38)}
+\small
+Four sets of points for the diffusion problem: collocation points in the
+interior, points on $t=0$, and points on $x=0$ and on $x=1$.
+\begin{align*}
+  L_{\mathrm{PDE}}(P)&=\frac{1}{N_{\mathrm{pde}}}\sum_i
+   \Big(\frac{\partial N}{\partial t}-\frac{\partial^{2}N}{\partial x^{2}}\Big)^{2}_{(x_i,t_i)},
+  &
+  L_{\mathrm{IC}}(P)&=\frac{1}{N_{\mathrm{ic}}}\sum_i\big(N(x_i,0,P)-u(x_i)\big)^{2},
+  \\
+  L_{\mathrm{BC}}(P)&=\frac{1}{N_{\mathrm{bc}}}\sum_i
+   \Big(N(0,t_i,P)^{2}+N(1,t_i,P)^{2}\Big)
+\end{align*}
+\begin{block}{What is minimised (Eq.~9.38)}
+\[
+  L_{\mathrm{total}}(P)=L_{\mathrm{PDE}}(P)
+  +\lambda_{\mathrm{IC}}\,L_{\mathrm{IC}}(P)+\lambda_{\mathrm{BC}}\,L_{\mathrm{BC}}(P)
+\]
+\end{block}
+\begin{itemize}
+  \item A least-squares problem with several groups of targets; the weights
+        $\lambda$ say how much we care about one group relative to another,
+        like the penalty of Ridge regression
+  \item At the level of code: one point set becomes several, and the cost
+        acquires weights.  Nothing else changes
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Soft constraints in JAX (\texttt{soft\_and\_hard.py})}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\begin{lstlisting}
+def solve_soft(lam, steps=4000, batch=400, n_cond=64, seed=1):
+    u = mlp                            # the network is the solution
+    key0 = jax.random.PRNGKey(seed)
+
+    def terms(p, i):
+        k = jax.random.split(jax.random.fold_in(key0, i), 3)
+        z = jax.random.uniform(k[0], (batch, 2))   # interior
+        x0 = jax.random.uniform(k[1], (n_cond,))   # t = 0
+        tb = jax.random.uniform(k[2], (n_cond,))   # x = 0, 1
+        at = lambda x, t: u(p, jnp.array([x, t]))
+        res = pde_residual(lambda z: u(p, z))
+        ic = jax.vmap(lambda x: at(x, 0.0))(x0) - u0(x0)
+        left = jax.vmap(lambda t: at(0.0, t))(tb)
+        right = jax.vmap(lambda t: at(1.0, t))(tb)
+        l_pde = jnp.mean(jax.vmap(res)(z) ** 2)
+        l_ic = jnp.mean(ic ** 2)
+        l_bc = jnp.mean(left ** 2) + jnp.mean(right ** 2)
+        return l_pde, l_ic, l_bc
+
+    def loss(p, i):
+        l_pde, l_ic, l_bc = terms(p, i)
+        return l_pde + lam * (l_ic + l_bc)
+
+    p = adam(loss, init_mlp([2, 32, 32, 1], seed), steps)
+    return u, p
+\end{lstlisting}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize\setlength{\tabcolsep}{3pt}
+Output of the program, $4000$ Adam steps, errors on a $100\times100$
+grid:\\[2pt]
+\begin{tabular}{lccc}
+\toprule
+ & max & RMSE & at $t=0$\\
+\midrule
+hard & $3.0\cdot10^{-3}$ & $1.3\cdot10^{-3}$ & $0$\\
+$\lambda=1$ & $2.1\cdot10^{-2}$ & $5.5\cdot10^{-3}$ & $1.9\cdot10^{-2}$\\
+$\lambda=10$ & $1.6\cdot10^{-2}$ & $3.0\cdot10^{-3}$ & $1.6\cdot10^{-2}$\\
+$\lambda=100$ & $2.0\cdot10^{-2}$ & $4.4\cdot10^{-3}$ & $2.0\cdot10^{-2}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Same network, same optimiser, same number of steps
+  \item The hard formulation is five to seven times better in the maximum
+        norm
+  \item The largest error of the soft solutions sits on $t=0$ (for
+        $\lambda\ge10$ it \emph{is} the error of the initial condition)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Soft against hard, with the programs of the book (Table 9.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccc}
+\toprule
+Formulation & Iter. & max error & RMSE & at $t=0$\\
+\midrule
+Hard, Eq.~9.29 & $800$ & $1.04\cdot10^{-2}$ & $1.72\cdot10^{-3}$ & $0$\\
+Hard, Eq.~9.29 & $4000$ & $1.09\cdot10^{-2}$ & $1.66\cdot10^{-3}$ & $0$\\
+Soft, $\lambda=1$ & $800$ & $2.62\cdot10^{-2}$ & $6.08\cdot10^{-3}$ & $2.62\cdot10^{-2}$\\
+Soft, $\lambda=10$ & $800$ & $2.98\cdot10^{-2}$ & $5.73\cdot10^{-3}$ & $1.36\cdot10^{-2}$\\
+Soft, $\lambda=100$ & $800$ & $3.00\cdot10^{-2}$ & $1.07\cdot10^{-2}$ & $3.00\cdot10^{-2}$\\
+Soft, $\lambda=10$ & $4000$ & $3.35\cdot10^{-2}$ & $6.77\cdot10^{-3}$ & $7.21\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}\\[3pt]
+{\footnotesize A $[2,30,30,1]$ network on a fixed $20\times20$ grid of
+collocation points, Adam with $\gamma=10^{-2}$.}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{itemize}
+  \item The hard formulation wins on every measure: RMSE three to four times
+        smaller, the initial condition exact
+  \item Five times more training does not close the gap
+  \item Two implementations, two samplings of the points, the same
+        conclusion
+\end{itemize}
+\begin{block}{Stated plainly}
+Where a trial solution can be constructed, constructing it is better.
+Information built into the ansatz is free and exact; information supplied
+through the cost is paid for in optimisation and is never exact.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The weights are a real difficulty (Figure 9.4)}
+\begin{columns}[T]
+\begin{column}{0.64\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 300 0,clip]{pinn_diffusion}
+\end{column}
+\begin{column}{0.35\textwidth}
+\footnotesize
+\begin{itemize}
+  \item $\lambda:1\to10$ halves the error at $t=0$ and leaves the overall
+        error unchanged; $\lambda=100$ makes everything worse:
+        $L_{\mathrm{PDE}}$ rises by nearly a factor of ten
+  \item There is a best $\lambda$, it depends on the problem, and it was
+        found by trying three values
+  \item The reason is conditioning: $L_{\mathrm{PDE}}$ contains second
+        derivatives of the network, $L_{\mathrm{IC}}$ its value.  The
+        gradients differ by orders of magnitude and one learning rate must
+        serve them all
+  \item (a): the terms fall at different rates, and the spikes are the terms
+        trading against each other
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2pt}
+{\footnotesize Choosing the weights automatically, by balancing gradient
+magnitudes or from the neural tangent kernel of week 2 (Wang, Yu and
+Perdikaris 2022), is active research and not a solved problem.}
+\end{frame}
+
+\begin{frame}[fragile]{The wave equation revisited: a derivative condition in one line}
+\small
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+With hard constraints the initial velocity needed the $t^{2}$ device.  As a
+soft constraint it is one more residual (from the listing of Section 9.10):
+\begin{lstlisting}[basicstyle=\ttfamily\tiny]
+def r_pde(P, X): return u_tt(P, X) - c**2 * u_xx(P, X)
+def r_ic(P, X):  return u_net(P, X) - np.sin(np.pi * X[:, 0])
+def r_iv(P, X):  return u_t(P, X)          # dg/dt = 0 at t = 0
+def r_bc(P, X):  return u_net(P, X)
+
+terms = [("pde", 1.0, r_pde, X_col), ("ic", 10.0, r_ic, X_ic),
+         ("iv",  10.0, r_iv,  X_ic),        # the initial velocity
+         ("bcL", 10.0, r_bc,  X_l), ("bcR", 10.0, r_bc, X_r)]
+\end{lstlisting}
+A Neumann condition $\partial_xu=q$ or a Robin condition
+$\alpha u+\beta\,\partial_xu=q$ is added in the same way.
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcc}
+\toprule
+ & max error & RMSE\\
+\midrule
+Soft, $\lambda=10$, $800$ it. & $1.20\cdot10^{-2}$ & $4.44\cdot10^{-3}$\\
+Soft, $\lambda=10$, $4000$ it. & $8.73\cdot10^{-3}$ & $3.34\cdot10^{-3}$\\
+Soft, $\lambda=50$, $4000$ it. & $1.39\cdot10^{-2}$ & $4.99\cdot10^{-3}$\\
+Hard, $800$ it. & $8.07\cdot10^{-3}$ & $2.21\cdot10^{-3}$\\
+Hard, $4000$ it. & $4.81\cdot10^{-4}$ & $1.80\cdot10^{-4}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Convenience: yes.  Accuracy: with the same $4000$ iterations the
+        hard solution is \textbf{eighteen times} better
+  \item The standing wave has amplitude one everywhere: the boundary terms
+        compete with the equation during the whole training.  For diffusion
+        the solution decays and the competition fades
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[the weight of a constraint]
+\question{In Table 9.1 the weight $\lambda=100$ gives a \emph{larger} error
+at $t=0$ ($3.0\times10^{-2}$) than $\lambda=10$ ($1.4\times10^{-2}$),
+although the initial condition is weighted ten times more.  How can a larger
+penalty on a condition make that condition worse?}
+\answer{The number of iterations and the learning rate are fixed.  With
+$\lambda=100$ the cost surface is much more anisotropic: the directions that
+change the boundary and initial values have curvature a hundred times
+larger, and by the stability bound of gradient methods
+($\gamma<2/\lambda_{\max}$ of the Hessian) the step that is safe for them is
+tiny for everything else.  Adam rescales, but imperfectly; the run is simply
+less converged after $800$ steps, and the equation residual is also ten
+times larger.  A weight is a statement about the \emph{optimum}; what we
+get after a finite number of steps is a property of the \emph{path}.  In the
+limit $\lambda\to\infty$ the problem becomes infinitely ill-conditioned --
+the reason why penalties are a poor substitute for exact constraints.}
+\end{insight}
+
+%% ====================================================================
+%% Part 3: more dimensions, another geometry, a non-linear equation
+%% ====================================================================
+
+\begin{frame}{The diffusion equation in $d$ space dimensions (Section 9.14, Eqs.~9.64--9.65)}
+\small
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+On the unit cube $[0,1]^{d}$, with $g=0$ on the boundary, $D=0.1$ and
+$0\le t\le T=1$:
+\[
+  \frac{\partial g}{\partial t}=D\sum_{i=1}^{d}\frac{\partial^{2}g}{\partial x_i^{2}},
+  \qquad g(\bm{x},0)=u(\bm{x})=\prod_{i=1}^{d}\sin\pi x_i
+\]
+Exact solution: $g=e^{-d\pi^{2}Dt}\,u(\bm{x})$.
+\begin{block}{The trial solution generalises directly}
+\[
+  g_t=\Big(1-\frac tT\Big)u(\bm{x})+\frac tT\,B(\bm{x})\,N(\bm{x},t,P)
+\]
+with $B(\bm{x})=\prod_{i=1}^{d}4x_i(1-x_i)$.
+\end{block}
+\end{column}
+\begin{column}{0.43\textwidth}
+Two things change in the code:
+\begin{itemize}
+  \item the Laplacian is a sum of $d$ second derivatives
+  \item the collocation points cannot be a grid: $20$ points per direction
+        are $20^{d+1}$ points.  Instead $1024$ points drawn uniformly in
+        $[0,1]^{d}\times[0,T]$, \emph{anew at every step}
+\end{itemize}
+The factor $4$ in $B$ keeps the prefactor of order one in every dimension:
+scaling, a theme of next week.\\[3pt]
+Network $[d+1,64,64,1]$ with $\tanh$ units, $5000$ Adam steps in every
+dimension, error on $20\,000$ random points.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The Laplacian and the residual in $d$ dimensions (\texttt{pinn\_multid.py})}
+\begin{columns}[T]
+\begin{column}{0.63\textwidth}
+\begin{lstlisting}
+def laplacian(u, d):
+    """Sum of the second derivatives of the scalar function u(z)
+    with respect to z_0, ..., z_{d-1}; z = (x_1, ..., x_d, t)."""
+    def lap(z):
+        gradient = jax.grad(u)
+        e = jnp.eye(z.shape[0])
+
+        def second(i):               # d^2 u / d z_i^2
+            return jax.jvp(gradient, (z,), (e[i],))[1][i]
+        return sum(second(i) for i in range(d))
+    return lap
+
+def u(p, z):                       # z = (x_1, ..., x_d, t)
+    x, t = z[:d], z[d]
+    return ((1 - t / T_END) * u0_diff(x)
+            + (t / T_END) * jnp.prod(4 * x * (1 - x)) * mlp(p, z))
+
+def residual(p, z):
+    return (jax.grad(lambda z: u(p, z))(z)[d]
+            - D_COEFF * laplacian(lambda z: u(p, z), d)(z))
+\end{lstlisting}
+{\footnotesize The loss is the mean of the squared residual over $1024$
+random points, as before.}
+\end{column}
+\begin{column}{0.34\textwidth}
+\small
+\begin{itemize}
+  \item \texttt{jax.jvp} of the gradient in the direction $\bm{e}_i$ gives
+        one row of the Hessian; we keep its $i$th element.  Cost: $d$
+        derivative passes, not $d^{2}$
+  \item The program is the same for every $d$: the dimension is an argument
+  \item The number of parameters grows by $64$ per extra dimension
+\end{itemize}
+\begin{block}{Compare with a grid}
+A finite-difference code in $d$ dimensions has $d$ nested loops or an
+array with $d$ indices, and its memory is $n^{d}$.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Network against finite differences, $d=1,2,3,5$ (Figure 9.9 a)}
+\begin{columns}[T]
+\begin{column}{0.31\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 672 0,clip]{pinn_multid}
+\end{column}
+\begin{column}{0.67\textwidth}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+{\scriptsize
+\begin{tabular}{rrcc@{\hspace{12pt}}rrc}
+\toprule
+ & \multicolumn{3}{c}{network, $5000$ steps} & \multicolumn{3}{c}{finite differences, $h=1/50$}\\
+$d$ & parameters & rel.\ error & max error & unknowns & time steps & rel.\ error\\
+\midrule
+$1$ & $4417$ & $8.9\cdot10^{-4}$ & $9.8\cdot10^{-4}$ & $49$ & $556$ & $5.5\cdot10^{-4}$\\
+$2$ & $4481$ & $4.0\cdot10^{-3}$ & $3.9\cdot10^{-3}$ & $2401$ & $1112$ & $1.1\cdot10^{-3}$\\
+$3$ & $4545$ & $4.6\cdot10^{-3}$ & $3.1\cdot10^{-3}$ & $117\,649$ & $1667$ & $1.7\cdot10^{-3}$\\
+$5$ & $4673$ & $2.6\cdot10^{-2}$ & $1.9\cdot10^{-2}$ & $2.8\cdot10^{8}$ & $2778$ & not run\\
+\bottomrule
+\end{tabular}}
+\begin{itemize}
+  \item Up to $d=3$ the grid method is more accurate \emph{and} faster
+        (seconds or less against a minute): the conclusion of Section 9.9
+        stands
+  \item The trend is the news.  The grid needs $49^{d}$ unknowns and a time
+        step $\Delta t\le h^{2}/(2dD)$; at $d=5$ that is $2.8\times10^{8}$
+        values and $2778$ steps
+  \item The network has $4673$ parameters at $d=5$ against $4417$ at $d=1$;
+        its time grows more slowly than $d$
+  \item Its error grows too, $0.09\%\to2.6\%$ at a fixed budget: $1024$
+        random points cover a five-dimensional cube thinly
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2pt}
+{\small\textbf{The method does not abolish the dimension: it replaces an
+exponential cost by a moderate loss of accuracy.}}
+\end{frame}
+
+\begin{frame}{The Poisson equation on a square and on an annulus (Eqs.~9.66--9.67)}
+\begin{columns}[T]
+\begin{column}{0.35\textwidth}
+\includegraphics[width=\textwidth,trim=318 0 322 0,clip]{pinn_multid}\par
+{\scriptsize Figure 9.9 (b): absolute error on the annulus.}
+\end{column}
+\begin{column}{0.64\textwidth}
+\footnotesize
+\textbf{Unit square}, $-\nabla^{2}g=f$, $g=0$ on the boundary, trial solution
+$g_t=16\,x(1-x)\,y(1-y)\,N$, exact $\sin\pi x\,\sin2\pi y$:
+maximum error $4.3\times10^{-3}$ after $5000$ steps.  The five-point formula
+with $h=1/100$: $2.8\times10^{-4}$ in a millisecond.  Nothing new is learned
+from the square.\\[4pt]
+\textbf{Annulus} $1<r<2$: the first domain for which a grid is not the
+obvious thing to write down.
+\[
+  -\nabla^{2}g=8,\ \ g=0\ \text{on } r=1,2;
+  \quad g(r)=8\Big[\frac{4-r^{2}}{4}+\frac{3}{4\ln2}\ln\frac r2\Big]
+\]
+\begin{itemize}
+  \item Soft constraints: the network $N(x,y,P)$ is the solution, interior
+        points uniform in the annulus, $256$ points on each circle,
+        $\lambda=100$.  The network is not told about the symmetry
+  \item The whole treatment of the geometry is the six lines that sample the
+        points
+  \item Relative error $0.8\%$ after $6000$ steps; the largest error
+        ($1.4\times10^{-2}$) is on the outer circle and equals the largest
+        violation of the boundary condition: Table 9.1 again
+  \item A hard constraint exists here, $(r-1)(2-r)\,N$, and would be
+        better.  For a boundary given as a set of points it does not exist
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A non-linear equation: Burgers (Eqs.~9.68--9.69, Figure 9.9 c)}
+\begin{columns}[T]
+\begin{column}{0.37\textwidth}
+\includegraphics[width=\textwidth,trim=676 0 0 0,clip]{pinn_multid}\par
+{\scriptsize Network solid, exact Cole-Hopf solution dashed.}
+\end{column}
+\begin{column}{0.62\textwidth}
+\footnotesize
+Nothing in the method used linearity.  The standard test (Raissi et al.\
+2019):
+\[
+  \partial_tg+g\,\partial_xg=\nu\,\partial_x^{2}g,
+  \quad g(x,0)=-\sin\pi x,\quad g(\pm1,t)=0,\quad \nu=0.01/\pi
+\]
+The non-linear term steepens the sine into a front at $x=0$ of width set by
+$\nu$.  Trial solution and residual:
+\[
+  g_t=-\sin\pi x+t\,(1-x^{2})\,N(x,t,P),
+  \qquad r=\partial_tg_t+g_t\,\partial_xg_t-\nu\,\partial_x^{2}g_t
+\]
+Four hidden layers of $32$ units, $15\,000$ Adam steps of $2000$ random
+points:\\[2pt]
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccc}
+\toprule
+$t$ & $0.25$ & $0.50$ & $0.75$ & $1.00$\\
+\midrule
+relative error & $1.3\cdot10^{-2}$ & $7.7\cdot10^{-3}$ & $2.5\cdot10^{-2}$ & $3.4\cdot10^{-2}$\\
+maximum error & $3.4\cdot10^{-2}$ & $3.5\cdot10^{-2}$ & $0.17$ & $0.17$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The largest pointwise error sits \emph{in the front}: a feature of
+        high frequency, by the spectral bias the last thing the network
+        learns
+  \item A grid method must resolve the front or add numerical viscosity:
+        here the two approaches are closer than on smooth problems
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ====================================================================
+%% Part 4: an inverse problem
+%% ====================================================================
+
+\begin{frame}{So why use soft constraints? An inverse problem (Eqs.~9.39--9.40)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The diffusion coefficient in $\partial_tu=D\,\partial_x^{2}u$ is
+\textbf{unknown}.  We have forty noisy measurements $(\bm{x}_i,y_i)$ of the
+solution at scattered points -- and no initial or boundary condition.
+\begin{block}{One more term, one more parameter (Eq.~9.40)}
+\begin{align*}
+  L(P,D)={}&\frac{1}{N_{\mathrm{pde}}}\sum_i
+  \big(\partial_tN-D\,\partial_x^{2}N\big)^{2}_i\\
+  &+\frac{\lambda_{\mathrm{data}}}{N_{\mathrm{data}}}\sum_i\big(N(\bm{x}_i,P)-y_i\big)^{2}
+\end{align*}
+minimised over the weights \emph{and} $D$ together.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item For a classical solver: an outer optimisation loop around the
+        solver, and an adjoint equation derived by hand
+  \item Here: $D$ joins the parameter list.  In JAX the parameters are the
+        pair \texttt{(weights, D)}, and \texttt{jax.grad} differentiates
+        with respect to both
+  \item What is \emph{not} in the cost: conditions.  We are not told them;
+        the data replace them
+  \item A trial solution cannot even be written down: the soft formulation
+        is the only one available
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The coefficient is recovered -- and how far to trust it (Figure 9.5)}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\includegraphics[width=\textwidth]{pinn_inverse}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+$D_{\mathrm{true}}=0.5$, noise of standard deviation $0.01$, start at
+$D_0=2$:
+\begin{itemize}
+  \item recovered $D=0.515$, three per cent off; starting values $2$, $1$
+        and $0.1$ lead to the same answer
+  \item network and coefficient are found in one optimisation
+\end{itemize}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{ccc}
+\toprule
+noise & Section 9.10 & \texttt{soft\_and\_hard.py}\\
+\midrule
+$0$ & $0.477$\ \ ($4.6\%$) & $0.488$\ \ ($2.4\%$)\\
+$0.01$ & $0.515$\ \ ($3.1\%$) & $0.485$\ \ ($3.1\%$)\\
+$0.05$ & $0.689$\ \ ($38\%$) & $0.480$\ \ ($4.0\%$)\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Two programs, two draws of the noise and of the points.  At $5\%$
+        noise one draw gives $38\%$ error and another $4\%$
+  \item Inverse problems are ill-posed: the answer is a \emph{random
+        variable}.  One number without an uncertainty is not a result
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2pt}
+{\small The lab: repeat with ten seeds and report the spread.  Next week:
+the Bayesian formulation, which returns the uncertainty with the answer.}
+\end{frame}
+
+\begin{frame}{Soft or hard? Two points on a scale}
+\small
+The question is how much of what we know can be built into the ansatz
+instead of being requested through the cost.
+\begin{itemize}
+  \item \textbf{If a trial solution can be constructed, construct it.}  The
+        conditions hold exactly, the cost has one term, there are no weights
+        to tune
+  \item \textbf{Awkward geometry, derivative or mixed conditions, coupled
+        equations:} soft constraints.  The loss of accuracy is real but
+        bounded, and the alternative may be no method at all
+  \item \textbf{Unknown parameters and data:} soft constraints are the only
+        option, and a very convenient one
+  \item \textbf{Mix them.}  Boundary conditions exactly through a factor,
+        the initial condition through a penalty: often the best of the
+        three
+\end{itemize}
+\begin{block}{A practical remark for both}
+The networks were trained on a few hundred points and evaluated on
+$10^{4}$.  That is not interpolation: the solution is a closed-form function
+valid everywhere -- one thing the method does better than a grid.
+\end{block}
+\end{frame}
+
+%% ====================================================================
+%% Part 5: what can be proved
+%% ====================================================================
+
+\begin{frame}{What can be proved about a physics-informed network? (Section 9.12)}
+\small
+A finite-difference scheme comes with the statement ``the error is
+$\mathcal{O}(\Delta x^{2})$''.  What is the counterpart here?
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The three errors of week 1 take a specific form:
+\begin{itemize}
+  \item \textbf{approximation:} can some network make the residual small?
+        Yes for smooth activations
+  \item \textbf{optimisation:} does training find it?  Open, as before
+  \item \textbf{generalisation:} the loss is a mean over collocation
+        points; what we mean is an integral over the domain
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{And a fourth ingredient: stability}
+Even a residual that is small \emph{everywhere} is only useful if it forces
+the \emph{solution} to be accurate.  That is a property of the differential
+equation, not of the network.
+\end{block}
+Regression has no counterpart of this: there the loss is the error.  Here
+the loss measures how well the equation is satisfied, which is something
+else.
+\end{column}
+\end{columns}
+\vspace{4pt}
+{\footnotesize Mishra and Molinaro (2023); Berner, Grohs, Kutyniok and
+Petersen (2022), Section 8.}
+\end{frame}
+
+\begin{frame}{A small residual means a small error (Proposition 9.1, Eqs.~9.54--9.55)}
+\small
+\begin{block}{An a-posteriori bound for the Poisson equation}
+Let $g$ solve $-g''=f$ on $(0,1)$ with $g(0)=a$, $g(1)=b$, and let
+$\tilde g$ be \emph{any} $C^{2}$ function with residual $r=\tilde g''+f$ and
+boundary errors $e_0$, $e_1$.  Then
+\[
+  \max_x\big|\tilde g(x)-g(x)\big|\;\le\;\frac18\max_x|r(x)|+\max\big(|e_0|,|e_1|\big)
+\]
+\end{block}
+\textbf{Proof.}  The error $e=\tilde g-g$ satisfies $e''=r$.  Split
+$e=\ell+w$ with $\ell=e_0(1-x)+e_1x$, so $|\ell|\le\max(|e_0|,|e_1|)$, and
+\[
+  w(x)=-\int_0^1G(x,s)\,r(s)\,\mathrm{d}s,
+  \qquad G(x,s)=\begin{cases}s(1-x),&s\le x\\ x(1-s),&s\ge x\end{cases}
+\]
+Since $G\ge0$: $|w(x)|\le\max|r|\int_0^1G\,\mathrm{d}s=\tfrac12x(1-x)\max|r|\le\tfrac18\max|r|$.
+\hfill$\square$
+\begin{itemize}
+  \item \emph{A posteriori}: the right-hand side is computable from the
+        network alone, without the exact solution
+  \item It does not ask how $\tilde g$ was obtained.  The constant
+        $\tfrac18$ belongs to the equation
+  \item For equations that transport or amplify, the constant grows with the
+        time interval: long-time integration is hard
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The bound during training (Figure 9.7 a)}
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 648 0,clip]{pinn_theory}
+\end{column}
+\begin{column}{0.66\textwidth}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+A $[1,32,32,1]$ network, soft constraints with $\lambda=10$, $40$
+collocation points; the residual in the bound on $2001$ points:\\[2pt]
+\begin{tabular}{rccccc}
+\toprule
+step & error & bound & rms $r$ (col.) & $\max|r|$ & boundary\\
+\midrule
+$0$ & $5.1\cdot10^{-1}$ & $1.5$ & $4.8$ & $10.9$ & $1.2\cdot10^{-1}$\\
+$500$ & $1.8\cdot10^{-3}$ & $7.0\cdot10^{-2}$ & $1.2\cdot10^{-1}$ & $0.56$ & $2.1\cdot10^{-4}$\\
+$2000$ & $1.7\cdot10^{-4}$ & $1.3\cdot10^{-2}$ & $2.0\cdot10^{-2}$ & $0.11$ & $1.4\cdot10^{-5}$\\
+$4000$ & $3.2\cdot10^{-3}$ & $1.3\cdot10^{-2}$ & $1.4\cdot10^{-2}$ & $0.078$ & $3.2\cdot10^{-3}$\\
+$6000$ & $6.9\cdot10^{-5}$ & $7.2\cdot10^{-3}$ & $8.7\cdot10^{-3}$ & $0.057$ & $2.9\cdot10^{-6}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The bound holds at all $61$ checkpoints and follows the error down
+        over four orders of magnitude
+  \item It is not sharp: a factor $100$ at the end.  The residual of a
+        trained network oscillates around zero and its integral against $G$
+        largely cancels; the bound assumes the worst
+  \item Step $4000$: one bad step of Adam, the boundary error jumps to
+        $3\times10^{-3}$ and the error \emph{is} that.  A monitor of the
+        equation residual alone would have missed it
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What the loss does not see (Section 9.12.2, Figure 9.7 b)}
+\begin{columns}[T]
+\begin{column}{0.36\textwidth}
+\includegraphics[width=\textwidth,trim=322 0 326 0,clip]{pinn_theory}
+\end{column}
+\begin{column}{0.63\textwidth}
+\footnotesize\setlength{\tabcolsep}{5pt}
+The bound contains the largest residual over the \emph{interval}; the loss
+contains the residual at the \emph{collocation points}.  $6000$ steps
+each:\\[2pt]
+\begin{tabular}{rcccc}
+\toprule
+$n_{\mathrm{col}}$ & rms $r$ at the points & $\max|r|$ between them & error & bound\\
+\midrule
+$3$ & $2.1\cdot10^{-4}$ & $3.6$ & $9.8\cdot10^{-3}$ & $0.45$\\
+$5$ & $8.3\cdot10^{-5}$ & $1.0$ & $9.3\cdot10^{-4}$ & $0.13$\\
+$10$ & $8.3\cdot10^{-3}$ & $0.23$ & $1.0\cdot10^{-4}$ & $0.029$\\
+$40$ & $8.7\cdot10^{-3}$ & $0.057$ & $6.9\cdot10^{-5}$ & $0.0072$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item By the standard of the loss, three points is the \emph{best} run of
+        the four.  It is the worst solution by two orders of magnitude
+  \item A thousand parameters and three equations: this is
+        \textbf{overfitting}, with the collocation points as the training
+        set
+  \item The remedy is that of week 1: evaluate the residual on an
+        independent, finer set -- a \emph{test set for the equation}.  Or
+        draw new points at every step, as we did all day
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2pt}
+{\small In general (Mishra and Molinaro): error $\le$ stability constant
+$\times$ (training loss $+$ quadrature error).  No theorem controls the
+training loss itself.}
+\end{frame}
+
+\begin{insight}[which number do you report?]
+\question{A colleague solves a Poisson problem with a physics-informed
+network and reports: ``the loss converged to $10^{-7}$, so the solution is
+accurate to about $3\times10^{-4}$.''  Name three things you would ask
+for before believing the second half of the sentence.}
+\answer{(1) \emph{Where was the residual measured?}  On the training points
+it can be $10^{-4}$ while it is of order one between them (the table with
+three points).  Ask for the residual on an independent, finer set.  (2)
+\emph{What about the conditions?}  The error is bounded by the residual
+\emph{plus} the boundary error; with soft constraints the latter is often
+the larger one (the annulus, step $4000$ of the bound).  (3) \emph{Which
+norm, and which constant?}  The loss is a mean square; the bound needs a
+maximum and a stability constant, $\tfrac18$ here, large for
+transport-dominated problems.  And beyond the three: a comparison with an
+independent method on a coarse problem, and the spread over seeds.}
+\end{insight}
+
+\begin{frame}{Summary of week 3}
+\begin{itemize}
+  \item A partial differential equation is solved as an ordinary one: a
+        trial solution, the residual at collocation points, automatic
+        differentiation.  Conditions built into the trial solution hold
+        \textbf{exactly}
+  \item A \textbf{physics-informed network} drops the trial solution and
+        penalises the conditions.  It is less accurate where both apply
+        (three to eighteen times), its weights must be tuned, and it works
+        where no trial solution exists
+  \item In $d$ dimensions the network keeps its size while a grid grows as
+        $n^{d}$; the price is accuracy.  An annulus costs six lines, a
+        non-linear term one line
+  \item An \textbf{inverse problem} is one more term and one more
+        parameter -- and its answer needs an uncertainty
+  \item A small residual bounds the error only together with the boundary
+        error and a stability constant, and only if it is small
+        \emph{between} the collocation points
+\end{itemize}
+\begin{block}{Next week}
+The Black-Scholes equation and the importance of scaling; Fourier features,
+the deep Ritz method and the Feynman-Kac formula; operator learning; from
+one solution to a distribution of solutions; and why time-dependent
+problems lead to recurrent networks (Sections 9.11, 9.13, 9.15 and 9.16).
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday February 12, 08:15)}
+\begin{enumerate}
+  \item \textbf{Projects:} a one-page plan for the first project: the
+        problem, the data or the equation, the method, and the baseline you
+        will compare with
+  \item \textbf{Run the notebook of the week} (\texttt{week3.ipynb}): hard
+        and soft constraints, the inverse problem, the diffusion equation in
+        several dimensions, the annulus, and the bound of Proposition 9.1.
+        Then
+  \begin{itemize}
+    \item repeat the inverse problem with ten seeds for each noise level and
+          report the mean and the spread of $D$
+    \item replace the soft constraint on the annulus by the factor
+          $(r-1)(2-r)$ and compare the error and where it sits
+    \item run the diffusion equation at $d=5$ with four times as many
+          points, and with four times as many steps.  Which helps more?
+    \item solve Burgers' equation with $\nu=0.1/\pi$.  What happens to the
+          error, and why?
+  \end{itemize}
+  \item \textbf{For those who prefer PyTorch:} write \texttt{pde\_residual}
+        with \texttt{torch.autograd.grad} (two calls with
+        \texttt{create\_graph=True})
+  \item \textbf{Read} Sections 9.11, 9.13, 9.15 and 9.16 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item I.~E.~Lagaris, A.~Likas and D.~I.~Fotiadis, \emph{Artificial neural
+        networks for solving ordinary and partial differential equations},
+        IEEE Trans.\ Neural Networks \textbf{9}, 987 (1998)
+  \item M.~Raissi, P.~Perdikaris and G.~E.~Karniadakis,
+        \emph{Physics-informed neural networks: A deep learning framework for
+        solving forward and inverse problems involving nonlinear partial
+        differential equations}, J.\ Comput.\ Phys.\ \textbf{378}, 686 (2019)
+  \item G.~E.~Karniadakis et al., \emph{Physics-informed machine learning},
+        Nature Reviews Physics \textbf{3}, 422 (2021)
+  \item S.~Cuomo et al., \emph{Scientific machine learning through
+        physics-informed neural networks: where we are and what's next},
+        J.\ Sci.\ Comput.\ \textbf{92}, 88 (2022)
+  \item S.~Mishra and R.~Molinaro, \emph{Estimates on the generalization
+        error of physics-informed neural networks for approximating PDEs},
+        IMA J.\ Numer.\ Anal.\ \textbf{43}, 1 (2023)
+  \item S.~Wang, X.~Yu and P.~Perdikaris, \emph{When and why PINNs fail to
+        train: A neural tangent kernel perspective}, J.\ Comput.\ Phys.\
+        \textbf{449}, 110768 (2022)
+  \item J.~Berner, P.~Grohs, G.~Kutyniok and P.~Petersen, \emph{The Modern
+        Mathematics of Deep Learning}, Cambridge University Press (2022)
+  \item Lecture notes, Chapter 9, Sections 9.6--9.10, 9.12 and 9.14; the
+        programs \texttt{pinn.py}, \texttt{pinn\_inverse.py},
+        \texttt{pinn\_extensions.py} and \texttt{pinn\_multid.py}
+\end{itemize}
+\end{frame}
+
+\end{document}

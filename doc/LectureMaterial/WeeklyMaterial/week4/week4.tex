@@ -1,0 +1,1233 @@
+%% FYS5429/9429, spring 2027.  Week 4, Friday February 12, 2027.
+%% The Black-Scholes equation as a physics-informed network, the extensions
+%% of the basic method (Fourier features, deep Ritz, Feynman-Kac), operator
+%% learning, the links between differential equations and generative models,
+%% and a first motivation for recurrent neural networks.
+%% Sources: Chapter 9 of the lecture notes, Sections 9.11, 9.13 and the new
+%% Sections 9.15 and 9.16; doc/src/week3/week3.do.txt (Black-Scholes) and
+%% doc/src/week6/week6.do.txt (recurrent networks and differential
+%% equations) of the FYS5429 repository; and the two slide sets
+%% BookChapters/np_slides.tex and BookChapters/sciml.tex, from which the
+%% material on operator learning and on the choice between deterministic and
+%% generative models is taken in generic form.
+%% Equation, figure, table and section numbers are those of chapter9.tex as
+%% of 2026-12-07.
+%% Figures come from doc/BookML/BookFigures/chapter09_differential_equations
+%% and from rnn_motivation.py in this folder; the code is in week4.ipynb.
+%% Build:  pdflatex week4.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{../../../BookFigures/chapter08_neural_networks/}{../../../BookFigures/chapter09_differential_equations/}{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\pipebox}[1]{\fcolorbox{structure.fg}{structure.fg!8}{\parbox[c][2.6em][c]{0.185\textwidth}{\centering\footnotesize #1}}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 4: From One Equation to Many -- Black-Scholes, Operator Learning, Generative Models and the Road to Recurrent Networks}
+\subtitle{A stochastic equation and the importance of scaling, extensions of
+  the physics-informed network, learning the solution operator, from one
+  solution to a distribution of solutions, and why time leads to recurrent
+  networks\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday February 12, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 4}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The Black-Scholes equation:} from a stochastic process to a
+        deterministic equation, how the scale of the variables matters,
+        derivatives for free, and an honest failure (Section 9.11)
+  \item \textbf{Beyond the basic method:} Fourier features, the deep Ritz
+        method, and the Feynman-Kac formula in one hundred dimensions
+        (Section 9.13)
+  \item \textbf{Operator learning:} one network for a whole family of
+        equations -- principal components as a baseline, DeepONet, the
+        Fourier neural operator, and what has to be tested (Section 9.15)
+  \item \textbf{From one solution to a distribution:} when a generative
+        model is the right tool, Bayesian inverse problems, and a diffusion
+        model as a differential equation (Section 9.16)
+  \item \textbf{Towards recurrent networks:} time stepping is a recurrence,
+        and a network that feeds on its own output (Section 9.16.5)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} the plan for the first project, and
+the notebook of week 3.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 9, Sections 9.11, 9.13, 9.15 and
+9.16.  Lu et al.\ (2021); Li et al.\ (2021); Kovachki et al.\ (2023),
+Sections 1--3; Song et al.\ (2021), Sections 1--3.
+\end{frame}
+
+\begin{frame}{Where we were}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\small
+Three weeks, one network, one idea: the differential equation is the cost
+function.
+\begin{itemize}
+  \item \textbf{Hard constraints} (trial solution): conditions exact, more
+        accurate where they can be built
+  \item \textbf{Soft constraints} (physics-informed network): any geometry,
+        any condition, unknown parameters
+  \item In $d$ dimensions the network keeps its size; an annulus costs six
+        lines, a non-linear term one line
+  \item A small loss is a small error only together with the boundary error,
+        a stability constant, and a residual measured \emph{between} the
+        collocation points
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+\begin{block}{What every calculation so far had in common}
+One equation, one set of data, one solution.  A new right-hand side meant
+training again.  And the answer was a single function.
+\end{block}
+Today both restrictions go:
+\begin{enumerate}
+  \item the map from the data of a problem to its solution -- an
+        \textbf{operator}
+  \item a \textbf{probability distribution} of solutions -- the bridge to
+        the second half of the course
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ====================================================================
+%% Part 1: Black-Scholes
+%% ====================================================================
+
+\begin{frame}{From a stochastic process to a deterministic equation (Eqs.~9.41--9.45)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The price of an asset follows geometric Brownian motion,
+\[
+  \mathrm{d}S_t=\mu S_t\,\mathrm{d}t+\sigma S_t\,\mathrm{d}W_t ,
+\]
+with drift $\mu$, volatility $\sigma$ and a Wiener process $W_t$.  For a
+derivative $C(S,t)$ written on the asset, It\^o's lemma gives
+\[
+  \mathrm{d}C=\Big(\partial_tC+\mu S\,\partial_SC
+  +\tfrac12\sigma^{2}S^{2}\partial_S^{2}C\Big)\mathrm{d}t
+  +\sigma S\,\partial_SC\,\mathrm{d}W_t .
+\]
+The extra second derivative is there because
+$(\mathrm{d}W_t)^{2}=\mathrm{d}t$.
+\end{column}
+\begin{column}{0.48\textwidth}
+The portfolio $\Pi=C-\Delta\,S$ with
+$\Delta=\partial_SC$ has no $\mathrm{d}W_t$ term: it is riskless and must
+earn the risk-free rate $r$.
+\begin{block}{The Black-Scholes equation (Eq.~9.45)}
+\[
+  \frac{\partial C}{\partial t}
+  +\frac12\sigma^{2}S^{2}\frac{\partial^{2}C}{\partial S^{2}}
+  +rS\frac{\partial C}{\partial S}-rC=0
+\]
+\end{block}
+\begin{itemize}
+  \item The drift $\mu$ has \emph{disappeared}
+  \item The equation is deterministic: the randomness has been hedged away
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Conditions, and why a trial solution will not do (Eqs.~9.46--9.51)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A European call with strike $K$ and maturity $T$:
+\begin{align*}
+  C(S,T)&=\max(S-K,0) &&\text{terminal condition}\\
+  C(0,t)&=0\\
+  C(S,t)&\to S-Ke^{-r(T-t)} &&S\to\infty
+\end{align*}
+\begin{itemize}
+  \item A \emph{backward} parabolic equation: $\tau=T-t$ turns it into a
+        diffusion equation running forwards
+  \item With $x=\ln(S/K)$ it \emph{is} the diffusion equation: geometric
+        Brownian motion is Brownian motion in $\ln S$
+  \item A closed form exists, the Black-Scholes formula (Eq.~9.49): we can
+        check the answer
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+The programme of week 3 fails at the first step:
+\begin{itemize}
+  \item the far boundary condition is inhomogeneous and time-dependent
+  \item the payoff has a kink at $S=K$
+  \item the domain is a truncated half-line
+\end{itemize}
+\begin{block}{The soft formulation asks for none of it (Eq.~9.51)}
+\[
+  L_{\mathrm{total}}=L_{\mathrm{PDE}}
+  +\lambda\big(L_{\mathrm{term}}+L_{\mathrm{low}}+L_{\mathrm{high}}\big)
+\]
+\end{block}
+Here the physics-informed network is not a convenience but a necessity --
+and it carries over unchanged to two assets or to a volatility that is not
+constant.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The scale of the variables: a rule of thumb, tested (Section 9.11.4)}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\small
+The network gets $S\in[0,20]$ and must return values in $[0,15]$.  The
+standard advice: make everything of order one.
+\begin{block}{In units of the strike (Eqs.~9.52--9.53)}
+\[
+  s=\frac SK,\qquad \tau=T-t,\qquad c(s,\tau)=\frac{C(S,t)}{K}
+\]
+\[
+  -\partial_\tau c+\tfrac12\sigma^{2}s^{2}\partial_s^{2}c+rs\,\partial_sc-rc=0
+\]
+\end{block}
+{\footnotesize The equation is unchanged in form: the \emph{same}
+optimisation problem; only the numbers that the network sees and returns
+differ.\\[3pt]
+The input scale sets the steepness of the features the network starts
+with.  Inputs in $[0,1]$ give a smooth network, which is what cannot
+represent the corner of the payoff: the scale $s$ of the Fourier features
+again.\par}
+\end{column}
+\begin{column}{0.53\textwidth}
+\footnotesize\setlength{\tabcolsep}{4pt}
+Same network, optimiser, weights and seed (Table 9.2,
+\texttt{blackscholes.py}):\\[1pt]
+\begin{tabular}{lccc}
+\toprule
+variables & max error & RMSE & $L_{\mathrm{PDE}}$\\
+\midrule
+$(S,t)$ as written & $0.167$ & $0.018$ & $3.6\cdot10^{-3}$\\
+$(s,\tau)$, prices in units of $K$ & $0.318$ & $0.042$ & $4.0\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}\\[4pt]
+The JAX version (\texttt{blackscholes\_jax.py}), all prices divided by a
+unit, medians of three seeds:\\[1pt]
+\begin{tabular}{rrcc}
+\toprule
+unit & inputs up to & max error & RMSE\\
+\midrule
+$0.01$ (cents) & $2000$ & $8.2$ & $5.0$\\
+$0.25$ & $80$ & $0.18$ & $0.039$\\
+$1$ & $20$ & $0.24$ & $0.037$\\
+$K=5$ & $4$ & $0.34$ & $0.080$\\
+$S_{\max}=20$ & $1$ & $0.46$ & $0.113$\\
+\bottomrule
+\end{tabular}
+\\[3pt]
+Inputs of order one are \emph{worse} by a factor of two to three, in two
+independent programs, at equal residual; the other extreme fails
+completely.  \textbf{The scale of the variables is a hyperparameter.  Scan
+it; do not adopt a convention.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Prices, the kink, and derivatives for free (Figure 9.6)}
+\centering
+\includegraphics[width=0.84\textwidth]{blackscholes}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item At $t=0$: an option worth $0.71$ at the money is priced to $0.02$;
+        one worth $7.24$ deep in the money also to $0.02$
+  \item The largest error, $0.318$, sits at $S=5.04$, $t=1.000$: the corner
+        where the payoff has its kink.  A smooth network rounds it off, and
+        more iterations will not change that
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The hedge ratio $\Delta=\partial_SC$ is one derivative of the
+        network: accurate to two per cent, although the network was never
+        trained on it
+  \item \textbf{An honest failure:} at $S=2$ the network gives
+        $\Delta=-0.044$.  A call cannot have a negative $\Delta$
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{1pt}
+{\small The soft formulation enforces the equation and the conditions in
+the mean square and \emph{nothing else}: not monotonicity, not convexity,
+not the no-arbitrage bounds.}
+\end{frame}
+
+\begin{insight}[structure that is not in the loss]
+\question{The trained network violates $\Delta=\partial_SC\ge0$ deep out
+of the money.  (a) Why is the loss insensitive there?  (b) Give two ways of
+repairing it, one soft and one hard.  (c) There is a closed form for this
+problem.  Why solve it with a network at all?}
+\answer{(a) For $S\ll K$ the option is nearly worthless: $C$ and all its
+derivatives are tiny, so a small wiggle with the wrong sign changes the
+residual by almost nothing.  (b) Soft: add a penalty
+$\lambda\,\mathrm{mean}\big(\max(0,-\partial_SC)^{2}\big)$ on the
+collocation points, one more term of the composite cost.  Hard: build the
+property into the ansatz, for instance write $C$ as the integral of a
+positive function of $S$, or make the network monotone in $S$ by
+construction.  As in week 3, what is built in holds exactly and what is
+penalised holds approximately.  (c) We do not, for this one.  The case
+starts where the closed form ends: a basket of $d$ correlated assets (a
+grid needs $n^{d}$ points), early exercise, stochastic volatility, and
+calibration -- the inverse problem of week 3 with $\sigma$ in the place of
+$D$.  The one-dimensional call is the test case, not the application.}
+\end{insight}
+
+%% ====================================================================
+%% Part 2: extensions
+%% ====================================================================
+
+\begin{frame}{Beyond the basic method I: several scales and Fourier features (Eqs.~9.56--9.58)}
+\begin{columns}[T]
+\begin{column}{0.36\textwidth}
+\includegraphics[width=\textwidth,trim=322 0 326 0,clip]{pinn_extensions}\par
+{\scriptsize Figure 9.8 (b): pointwise error for three feature scales.}
+\end{column}
+\begin{column}{0.63\textwidth}
+\footnotesize
+Week 2: for $g=\sin2\pi x+\tfrac1{10}\sin40\pi x$ the plain network fails.
+The loss weighs an error of frequency $k$ by $k^{4}$ (Eq.~9.57), and the
+network learns high frequencies last.  The repair: give the network the
+features
+\[
+  \bm{\gamma}(x)=\big(\sin2\pi b_jx,\ \cos2\pi b_jx\big)_{j=1}^{m},
+  \qquad b_j\sim\mathcal{N}(0,s^{2}),
+\]
+drawn once and kept fixed.  The tangent kernel inherits their
+frequencies.\\[3pt]
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+network & rel.\ error & missing, $k=1$ & missing, $k=20$ & loss\\
+\midrule
+plain $\tanh$ & $3.4$ & $1.5$ & $0.43$ & $4.3\cdot10^{-1}$\\
+Fourier, $s=1$ & $2.7\cdot10^{-3}$ & $2.4\cdot10^{-3}$ & $6.8\cdot10^{-5}$ & $1.3\cdot10^{-5}$\\
+Fourier, $s=5$ & $6.8\cdot10^{-3}$ & $6.6\cdot10^{-3}$ & $4.6\cdot10^{-6}$ & $2.4\cdot10^{-5}$\\
+Fourier, $s=20$ & $2.0$ & $0.95$ & $1.1\cdot10^{-2}$ & $2.4\cdot10^{-4}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Three orders of magnitude with the same budget
+  \item The last row: a loss a thousand times smaller than the plain
+        network's and a solution wrong by a factor of two.  The error is
+        smooth, and $k^{4}$ makes it invisible.  \textbf{A small loss is
+        not a small error}
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Beyond the basic method II: the deep Ritz method (Eqs.~9.59--9.60)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Many equations of physics make a functional stationary.  For $-g''=f$,
+$g(0)=g(1)=0$, it is the energy
+\[
+  E[v]=\int_0^1\Big(\tfrac12v'(x)^{2}-f(x)v(x)\Big)\mathrm{d}x .
+\]
+\begin{block}{Proposition 9.2: the excess energy is the error}
+\[
+  E[v]-E[g]=\frac12\int_0^1\big(v'-g'\big)^{2}\mathrm{d}x
+\]
+\end{block}
+Take $v=x(1-x)N(x,P)$, estimate the integral on sampled points, minimise.
+\begin{itemize}
+  \item Only \emph{first} derivatives: cheaper, and ReLU becomes usable
+  \item The loss \emph{is} the error (up to $E[g]$): an identity, where
+        week 3 had an inequality
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llccc}
+\toprule
+method & units & max error & $E-E[g]$ & $\tfrac12\|e'\|^{2}$\\
+\midrule
+Ritz & $\tanh$ & $8.3\cdot10^{-4}$ & $2.9\cdot10^{-5}$ & $2.8\cdot10^{-5}$\\
+Ritz & ReLU & $1.1\cdot10^{-2}$ & $2.0\cdot10^{-3}$ & $2.0\cdot10^{-3}$\\
+residual & $\tanh$ & $3.0\cdot10^{-5}$ & $2.5\cdot10^{-8}$ & $9.4\cdot10^{-9}$\\
+residual & ReLU & $5.3\cdot10^{-2}$ & $6.8\cdot10^{-3}$ & $6.8\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item With ReLU the Ritz method works where the residual method is five
+        times worse
+  \item On this smooth problem the residual with $\tanh$ wins by a factor
+        of thirty: it penalises fine scales with $k^{4}$, the energy with
+        $k^{2}$
+  \item Limits: a variational principle must exist; the energy has no
+        natural zero
+\end{itemize}
+\begin{block}{Physics connection}
+With the Hamiltonian as functional and Monte Carlo for the integral this is
+the neural-network quantum state: a deep Ritz method for the Schr\"odinger
+equation in $3N$ dimensions.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Beyond the basic method III: high dimensions by the Feynman-Kac formula (Eqs.~9.61--9.63)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\small
+Black-Scholes went from a stochastic process to an equation.  Feynman-Kac
+is the way back: for $\partial_tg=\nabla^{2}g$, $g(\bm{x},0)=\varphi(\bm{x})$
+in $\mathbb{R}^{d}$,
+\[
+  g(\bm{x},t)=\mathbb{E}\big[\varphi\big(\bm{x}+\sqrt{2t}\,\bm{Z}\big)\big],
+  \qquad \bm{Z}\sim\mathcal{N}(\bm{0},\bm{I}_d).
+\]
+An expectation at one point.  To get a \emph{function}: least squares
+finds the conditional mean.  Draw $\bm{X}$ uniformly, draw $\bm{Z}$, set
+$Y=\varphi(\bm{X}+\sqrt{2T}\bm{Z})$:
+\begin{block}{Solving the equation is regression (Eq.~9.63)}
+\[
+  \arg\min_N\mathbb{E}\big[(N(\bm{X})-Y)^{2}\big]
+  =\mathbb{E}[Y\,|\,\bm{X}=\bm{x}]=g(\bm{x},T)
+\]
+\end{block}
+Labels that are individually very wrong and correct on average.  No
+derivatives of the network, no mesh, unlimited data.
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize\setlength{\tabcolsep}{3pt}
+$\varphi=\|\bm{x}\|^{2}$, exact $g=\|\bm{x}\|^{2}+2dt$; a $[d,128,128,1]$
+network, $3000$ steps of $1024$ fresh samples in every dimension:\\[2pt]
+\begin{tabular}{rrccr}
+\toprule
+$d$ & parameters & rel.\ error & one sample & grid points\\
+\midrule
+$1$ & $16\,897$ & $1.1\cdot10^{-2}$ & $1.4$ & $10^{1}$\\
+$5$ & $17\,409$ & $1.8\cdot10^{-2}$ & $0.64$ & $10^{5}$\\
+$20$ & $19\,329$ & $1.4\cdot10^{-2}$ & $0.32$ & $10^{20}$\\
+$100$ & $29\,569$ & $7.1\cdot10^{-3}$ & $0.14$ & $10^{100}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item One to two per cent from one dimension to one hundred, with the
+        same budget
+  \item Not to be oversold: this solution is a sum of functions of one
+        variable; the accuracy is that of Monte Carlo; the formula exists
+        for linear equations
+  \item \textbf{Remember Eq.~9.63.}  It returns twice today
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ====================================================================
+%% Part 3: operator learning
+%% ====================================================================
+
+\begin{frame}{One equation or all of them: the solution operator (Section 9.15, Eqs.~9.70--9.71)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A parametric problem and its \textbf{solution operator}:
+\[
+  \mathcal{L}_a\,u=f\ \ \text{with conditions},
+  \qquad \mathcal{G}:\ a\longmapsto u
+\]
+$a$ is whatever is varied: a coefficient field, a forcing, an initial
+state.  \textbf{Operator learning} trains a network to represent
+$\mathcal{G}$, so that the cost of training is spread over all later
+evaluations.
+\begin{block}{Empirical risk, with functions as data points}
+\[
+  \widehat R(\bm{\theta})=\frac1N\sum_{i=1}^{N}
+  \big\|u_i-\mathcal{G}_{\bm{\theta}}(a_i)\big\|^{2}
+\]
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+The data $u_i$ come from a numerical solver with mesh width $h$:
+\[
+  \|u-\widehat u\|\le
+  \underbrace{\|u-u_h\|}_{\text{solver}}
+  +\underbrace{\|u_h-\widehat u\|}_{\text{learning}}
+\]
+\begin{itemize}
+  \item A surrogate approximates the \emph{numerical} map it was shown, not
+        the continuum solution.  No training reduces the first term
+  \item The data points are whole functions and must be split as such:
+        snapshots of one simulation, divided at random between training and
+        test, measure interpolation within a trajectory
+  \item What is learned is a map between functions: consequences for the
+        architecture, the data, and the tests
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A test problem with an exact operator (Eqs.~9.72--9.74)}
+\begin{columns}[T]
+\begin{column}{0.62\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 326 0,clip]{operator_learning}\par
+{\scriptsize Figure 9.10 (a), (b): three test coefficients; their solutions
+(solid) with the DeepONet (dashed) and the Fourier neural operator
+(dotted).}
+\end{column}
+\begin{column}{0.37\textwidth}
+\footnotesize
+Stationary diffusion with a variable coefficient (heat conduction in an
+inhomogeneous material, flow in a porous medium):
+\[
+  -\frac{\mathrm{d}}{\mathrm{d}x}\Big(a(x)\frac{\mathrm{d}u}{\mathrm{d}x}\Big)=1,
+  \quad u(0)=u(1)=0
+\]
+\begin{itemize}
+  \item $\mathcal{G}:a\mapsto u$ is non-linear: doubling $a$ halves $u$
+  \item In one dimension it is explicit, two quadratures (Eq.~9.73): data
+        are free and exact
+  \item $a=e^{g}$ with a random Fourier series $g$ of amplitude
+        $\sigma=0.5$ (Eq.~9.74): $\max a/\min a$ has median $4.7$ and
+        reaches $80$
+  \item $1000$ training and $200$ test functions on $64$ points
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Three ways of learning an operator (Eqs.~9.75--9.77)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.325\textwidth}
+\begin{block}{Baseline: POD and regression}
+Singular value decomposition of the snapshot matrix
+$\bm{U}=\bm{W}\bm{\Sigma}\bm{V}^{T}$.  The first $r$ columns of $\bm{W}$ are
+the best basis (Eckart-Young):
+\[
+  \min\|\bm{U}-\bm{W}_r\bm{W}_r^{T}\bm{U}\|_F^{2}=\sum_{j>r}\sigma_j^{2}
+\]
+Principal component analysis of solutions.  Then regress the $r$
+coefficients on the sampled input: linearly, or with a network.
+\end{block}
+\end{column}
+\begin{column}{0.325\textwidth}
+\begin{block}{DeepONet}
+Learn the basis as well:
+\[
+  \mathcal{G}_{\bm{\theta}}(a)(x)=\sum_{j=1}^{r}b_j(\bm{a})\,t_j(x),
+\]
+$\bm{a}=(a(x_1),\dots,a(x_m))$.
+\textbf{Branch} net: the input at $m$ sensors $\to$ $r$ coefficients.
+\textbf{Trunk} net: a point $x$ $\to$ $r$ basis functions.  The output can
+be evaluated anywhere.  A universal approximation theorem for operators
+(Chen and Chen 1995) stands behind the form.
+\end{block}
+\end{column}
+\begin{column}{0.325\textwidth}
+\begin{block}{Fourier neural operator}
+Lift to $w$ channels, then layers
+\begin{align*}
+  v_{\ell+1}=\sigma\big(&\bm{W}_\ell v_\ell\\
+  &+\mathcal{F}^{-1}[\bm{R}_\ell(k)\,\mathcal{F}v_\ell]\big)
+\end{align*}
+A convolution with a learned kernel that extends over the whole domain,
+written in Fourier space; only the lowest $k_{\max}$ modes are kept.  The
+parameters live on wave numbers, not on grid points.
+\end{block}
+\end{column}
+\end{columns}
+\vspace{3pt}
+\begin{itemize}
+  \item A solution operator is \emph{non-local}: $u$ at one point depends on
+        $a$ everywhere (the Green's function of week 3).  A convolutional
+        layer with a small kernel sees a neighbourhood; the Fourier layer
+        sees the domain
+  \item The trunk net is a network of a coordinate: the spectral bias of
+        week 2 applies to it
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The DeepONet in JAX, and the first results (\texttt{operator\_learning.py})}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\tiny]
+def deeponet(p, G, x):
+    """G: (n, m) sampled inputs, x: (q,) output points.  Returns (n, q):
+    sum_j b_j(a) t_j(x), times 4x(1-x) for the boundary conditions."""
+    fourier = p["trunk"][0][0].shape[0] > 1
+    b = dense(p["branch"], G)                              # (n, r)
+    t = dense(p["trunk"], trunk_features(x, fourier))      # (q, r)
+    return (b @ t.T) * (4 * x * (1 - x))
+
+def loss(p, i):
+    idx = minibatch(key0, i, len(Gj), min(100, len(Gj)))
+    return jnp.mean((deeponet(p, Gj[idx], x) - Uj[idx]) ** 2)
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item Branch $[64,128,128,32]$, trunk of the same width, $r=32$
+  \item The factor $4x(1-x)$: a hard constraint, as in week 3
+  \item \texttt{trunk\_features}: $x$ together with $\sin2\pi kx$,
+        $\cos2\pi kx$, $k\le4$
+\end{itemize}
+\end{column}
+\begin{column}{0.41\textwidth}
+\footnotesize\setlength{\tabcolsep}{3pt}
+Mean relative error on the $200$ test functions:\\[2pt]
+\begin{tabular}{lc}
+\toprule
+best possible in $16$ POD modes & $7.0\cdot10^{-4}$\\
+\midrule
+POD $+$ linear regression & $9.0\cdot10^{-2}$\\
+POD $+$ network & $6.7\cdot10^{-3}$\\
+DeepONet, trunk sees $x$ only & $2.7\cdot10^{-2}$\\
+DeepONet, Fourier-feature trunk & $7.4\cdot10^{-3}$\\
+Fourier neural operator & $5.0\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The basis is not the problem; the \emph{linear} map into it is:
+        nine per cent
+  \item \textbf{POD $+$ network is the line to beat}, and it belongs in
+        every operator-learning study
+  \item The plain trunk is stuck at $2.7\%$ with training error equal to
+        test error: an \emph{optimisation} error, repaired by Fourier
+        features
+  \item Parameters: DeepONet $50\,880$, FNO $103\,713$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What has to be tested I: other resolutions, other inputs (Figure 9.10 c)}
+\begin{columns}[T]
+\begin{column}{0.36\textwidth}
+\includegraphics[width=\textwidth,trim=648 0 0 0,clip]{operator_learning}
+\end{column}
+\begin{column}{0.63\textwidth}
+\footnotesize\setlength{\tabcolsep}{5pt}
+\textbf{Other resolutions} (trained on $64$ points):\\[1pt]
+\begin{tabular}{rcc}
+\toprule
+points & DeepONet (output) & FNO (input and output)\\
+\midrule
+$64$ & $7.41\cdot10^{-3}$ & $4.98\cdot10^{-3}$\\
+$128$ & $7.41\cdot10^{-3}$ & $5.08\cdot10^{-3}$\\
+$256$ & $7.41\cdot10^{-3}$ & $5.12\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}\\[3pt]
+Both pass.  It works because the coefficients have no structure above
+$k_{\max}$; it has to be tested and not assumed.\\[4pt]
+\textbf{Other inputs} (trained at $\sigma=0.5$):\\[1pt]
+\begin{tabular}{cccc}
+\toprule
+$\sigma$ & POD $+$ linear & DeepONet & FNO\\
+\midrule
+$0.25$ & $6.3\cdot10^{-2}$ & $3.7\cdot10^{-3}$ & $2.1\cdot10^{-3}$\\
+$0.50$ & $9.8\cdot10^{-2}$ & $7.8\cdot10^{-3}$ & $5.1\cdot10^{-3}$\\
+$0.75$ & $1.8\cdot10^{-1}$ & $3.1\cdot10^{-2}$ & $1.9\cdot10^{-2}$\\
+$1.00$ & $2.9\cdot10^{-1}$ & $8.9\cdot10^{-2}$ & $6.9\cdot10^{-2}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Rougher coefficients than in training: seven to nine per cent at
+        $\sigma=1$.  \emph{Nothing in the networks signals this}
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2pt}
+{\small\textbf{A classical solver given an unusual input returns the right
+answer more slowly.  A surrogate returns a wrong answer at the usual
+speed.}}
+\end{frame}
+
+\begin{frame}{What has to be tested II: the amount of data, and the cost}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{The amount of data} (each function is one solve):\\[2pt]
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{rccc}
+\toprule
+functions & POD $+$ linear & DeepONet & FNO\\
+\midrule
+$30$ & $8.7\cdot10^{-2}$ & $9.8\cdot10^{-2}$ & $5.8\cdot10^{-2}$\\
+$100$ & $8.5\cdot10^{-2}$ & $6.0\cdot10^{-2}$ & $1.7\cdot10^{-2}$\\
+$300$ & $8.5\cdot10^{-2}$ & $1.3\cdot10^{-2}$ & $7.6\cdot10^{-3}$\\
+$1000$ & $9.0\cdot10^{-2}$ & $7.4\cdot10^{-3}$ & $5.0\cdot10^{-3}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The linear model is at its limit with $30$ functions: an
+        approximation error, which no data removes
+  \item With $30$ solutions the DeepONet is \emph{worse} than linear
+        regression; hundreds are needed for one per cent
+  \item The Fourier operator is ahead at every size: it treats every point
+        alike, a prior the DeepONet must learn (as for convolutional
+        networks and images)
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{The cost} of one solution, $5000$ new coefficients:\\[2pt]
+\begin{tabular}{lr}
+\toprule
+exact quadrature on $4097$ points & $191$ $\mu$s\\
+DeepONet (error $0.8\%$) & $43$ $\mu$s\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item A factor of four to five -- and against it $39$ seconds of training
+        and $1000$ solves for the training set.  Break-even after some
+        $3\times10^{5}$ evaluations
+  \item \textbf{A learned operator is not automatically faster in any
+        useful sense}
+  \item It pays when one solution costs minutes or hours and very many are
+        needed: design optimisation, real-time control, sampling
+\end{itemize}
+\begin{block}{The accounting of week 3, one level up}
+The training cost is paid once per \emph{family} of equations, and must be
+recovered from the number of queries.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[a linear operator]
+\question{Consider the map from the initial condition $u_0$ of the
+diffusion equation $\partial_tu=D\,\partial_x^{2}u$ with periodic boundary
+conditions to the solution at time $T$.  (a) What is this operator in the
+Fourier basis?  (b) Which of the three methods of the previous frames would
+you use, and what error do you expect?  (c) What does the answer say about
+benchmarks?}
+\answer{(a) Each Fourier mode evolves on its own:
+$\hat u_k(T)=e^{-4\pi^{2}k^{2}DT}\,\hat u_k(0)$.  The operator is
+\emph{linear} and diagonal.  (b) Linear regression: POD $+$ linear
+regression is exact up to the truncation of the basis, and a single Fourier
+layer without a non-linearity represents the map exactly with
+$\bm{R}(k)=e^{-4\pi^{2}k^{2}DT}$.  A deep network adds nothing and has to
+\emph{learn} to be linear.  (c) A neural operator that reaches $1\%$ on such
+a problem has demonstrated nothing; the linear baseline reaches machine
+precision.  Before reading an operator-learning result, ask what the linear
+baseline gives.  In our problem it gave $9\%$, which is why the networks
+had something to do.}
+\end{insight}
+
+%% ====================================================================
+%% Part 4: from one solution to a distribution
+%% ====================================================================
+
+\begin{frame}{When is a distribution the right target? (Section 9.16, Eq.~9.78)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A network trained by least squares on pairs $(\bm{x},y)$ learns a map
+$f(\bm{x})$.  With $m(\bm{x})=\mathbb{E}[y\,|\,\bm{x}]$:
+\[
+  \mathbb{E}\big[(y-f)^{2}\big]
+  =\underbrace{\mathbb{E}\big[\mathrm{Var}(y\,|\,\bm{x})\big]}_{\text{no map removes this}}
+  +\mathbb{E}\big[(m-f)^{2}\big]
+\]
+The best deterministic map is the conditional mean (the fact behind
+Feynman-Kac regression).\\[4pt]
+A \textbf{conditional generative model} represents the whole distribution
+$p_{\bm{\theta}}(y\,|\,\bm{x})$: mean, spread, correlations and alternative
+realisations.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Where does the spread come from?  Four honest sources}
+\begin{enumerate}
+  \item \textbf{uncertain inputs:} a coefficient known within a tolerance
+  \item \textbf{noisy, incomplete observations:} the inverse problem of
+        week 3
+  \item \textbf{unresolved variables:} a turbulent flow of which only the
+        large scales are modelled
+  \item \textbf{the model itself}, fitted to finite data
+\end{enumerate}
+\end{block}
+If none applies -- the input determines the output uniquely -- the ideal
+conditional distribution is a point mass.  A generative model applied to
+such a problem learns, expensively, that the answer is unique.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Which method for which question? (Table 9.3)}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{p{0.37\textwidth}p{0.57\textwidth}}
+\toprule
+If the question is \dots & the method is \dots\\
+\midrule
+One solution of one equation & a classical solver; a physics-informed
+network when dimension, geometry or missing data defeat it\\
+The solution for many inputs, fast & an operator surrogate (Section 9.15)\\
+The effect of uncertain inputs & sampling through a solver or a surrogate\\
+A field or parameter from sparse, noisy data & Bayesian inference; flows
+and diffusion models for the posterior\\
+Realistic samples of a field & generative models (variational
+autoencoders, diffusion models, adversarial networks)\\
+A low-dimensional description & principal components, autoencoders\\
+Evolution in time & recurrent networks, transformers, operators applied
+repeatedly\\
+A sequence of decisions, control & reinforcement learning: a
+\emph{different mathematical problem}\\
+\bottomrule
+\end{tabular}
+\vspace{4pt}
+\begin{itemize}
+  \item This table is the map of the rest of the course, seen from the
+        differential equations
+  \item Reinforcement learning optimises decisions that interact with a
+        system; it is not a way of simulating the physics.  It needs a
+        simulator or a surrogate, which is where the rows above come in
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Neural operators meet generative models (Section 9.16.2, Figure 9.11 a)}
+\centering
+\pipebox{inputs:\\ coefficients, forcing}%
+$\,\to\,$%
+\pipebox{neural operator\\ $\mathcal{G}_{\bm{\theta}}:a\mapsto u$}%
+$\,\to\,$%
+\pipebox{generative model\\ $p_{\bm{\theta}}(u\,|\,a)$}%
+$\,\to\,$%
+\pipebox{predictions with uncertainties}\par
+\vspace{8pt}
+\begin{columns}[T]
+\begin{column}{0.35\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 648 0,clip]{generative_links}
+\end{column}
+\begin{column}{0.63\textwidth}
+\footnotesize\setlength{\tabcolsep}{5pt}
+The simplest case needs no new method.  If $a$ is known only as a
+distribution, draw coefficients and solve for each: the many-queries
+situation where a surrogate pays.  $5000$ coefficients ($u$ in units of
+$1/8$):\\[2pt]
+\begin{tabular}{lcc}
+\toprule
+ & exact solver & DeepONet\\
+\midrule
+mean of $u(1/2)$ & $1.0491$ & $1.0509$\\
+standard deviation of $u(1/2)$ & $0.2432$ & $0.2426$\\
+$95\%$ quantile of $\max u$ & $1.5322$ & $1.5335$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Statistics to three parts in a thousand: better than the single
+        solutions ($0.8\%$), since errors of both signs average out
+  \item A sampler of inputs composed with the operator is already a
+        generative model of solutions:
+        $p(u)=\int\delta\big(u-\mathcal{G}(a)\big)p(a)\,\mathrm{d}a$
+  \item The warning returns: the tails come from the rare, extreme
+        coefficients, on which the surrogate was trained least
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Inverse problems with noise: Bayesian inference (Eq.~9.79, Figure 9.11 b)}
+\begin{columns}[T]
+\begin{column}{0.35\textwidth}
+\includegraphics[width=\textwidth,trim=322 0 326 0,clip]{generative_links}\par
+{\scriptsize A field from five noisy observations: exact posterior and the
+likelihood network.}
+\end{column}
+\begin{column}{0.64\textwidth}
+\footnotesize
+Week 3 returned one number, $D=0.515$, and a warning.  The Bayesian
+formulation returns the uncertainty.  Prior
+$\bm{u}\sim\mathcal{N}(\bm{0},\bm{C})$, data
+$\bm{y}=\bm{H}\bm{u}+\bm{\eta}$,
+$\bm{\eta}\sim\mathcal{N}(\bm{0},\bm{\Gamma})$: the posterior is Gaussian
+with
+\[
+  \bm{m}_p=\bm{C}\bm{H}^{T}\big(\bm{H}\bm{C}\bm{H}^{T}+\bm{\Gamma}\big)^{-1}\bm{y},
+  \quad
+  \bm{C}_p=\bm{C}-\bm{C}\bm{H}^{T}\big(\bm{H}\bm{C}\bm{H}^{T}+\bm{\Gamma}\big)^{-1}\bm{H}\bm{C}
+\]
+An exact reference.  Two networks on fresh pairs $(\bm{u},\bm{y})$; fields
+on $32$ points, five sensors, noise $0.1$:
+\begin{itemize}
+  \item \textbf{Least squares:} finds $\bm{m}_p$ to $3\%$ without being
+        shown it.  Its mean squared error, $0.1149$, is the mean posterior
+        variance $\mathrm{tr}\,\bm{C}_p/32=0.1152$: the first term of
+        Eq.~9.78, not a failure of training.  As good as a deterministic
+        map can be -- and silent about how good that is
+  \item \textbf{Gaussian likelihood} (mean and variance as outputs):
+        standard deviations to $4\%$ of the exact ones; its $90\%$ intervals
+        contain the truth in $90.1\%$ of the cases.  That is
+        \textbf{calibration}, the first thing to check of any probabilistic
+        prediction
+  \item It cannot produce a \emph{sample} (no correlations), and for a
+        non-linear forward map the posterior is not Gaussian: the job of
+        normalizing flows and diffusion models
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A diffusion model is a differential equation (Section 9.16.4, Eqs.~9.80--9.84)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Forward:} a stochastic differential equation turns data into noise,
+\[
+  \mathrm{d}\bm{u}=-\tfrac12\beta(t)\,\bm{u}\,\mathrm{d}t+\sqrt{\beta(t)}\,\mathrm{d}\bm{W}_t ,
+\]
+and the density $p_t$ obeys a Fokker-Planck equation -- a diffusion
+equation with drift, of the family of the heat and Black-Scholes
+equations:
+\[
+  \partial_tp_t=\nabla\cdot\big(\tfrac12\beta\,\bm{u}\,p_t\big)+\tfrac12\beta\,\nabla^{2}p_t .
+\]
+\textbf{Backward:} the reversed process is again such an equation
+(Anderson 1982),
+\[
+  \mathrm{d}\bm{u}=\big[-\tfrac12\beta\,\bm{u}
+  -\beta\,\nabla_{\bm{u}}\ln p_t(\bm{u})\big]\mathrm{d}t
+  +\sqrt\beta\,\mathrm{d}\overline{\bm{W}}_t .
+\]
+Its only unknown is the \textbf{score} $\nabla\ln p_t$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The score is a conditional expectation (Eq.~9.83)}
+\[
+  \nabla_{\bm{u}}\ln p_t(\bm{u})
+  =-\frac{\mathbb{E}\big[\bm{\epsilon}\,\big|\,\bm{u}_t=\bm{u}\big]}{\sqrt{1-\bar\alpha_t}}
+\]
+\end{block}
+and a conditional expectation is what least squares finds.  Train a network
+to predict the noise that was added (Eq.~9.84):
+\[
+  \min_{\bm{\theta}}\ \mathbb{E}\Big[\big\|\bm{\epsilon}
+  -\bm{\epsilon}_{\bm{\theta}}\big(\sqrt{\bar\alpha_t}\bm{u}_0
+  +\sqrt{1-\bar\alpha_t}\bm{\epsilon},t\big)\big\|^{2}\Big]
+\]
+\begin{itemize}
+  \item Each label $\bm{\epsilon}$ is useless as an estimate of the score
+        and correct on average: \textbf{Eq.~9.63 once more}
+  \item A vector field in very high dimension: the kind of object for which
+        week 3 recommended a network
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Testing the claim where everything is known (Figure 9.11 c)}
+\begin{columns}[T]
+\begin{column}{0.36\textwidth}
+\includegraphics[width=\textwidth,trim=648 0 0 0,clip]{generative_links}\par
+{\scriptsize Variance of each Fourier mode of the generated fields; two
+generated fields in the inset.}
+\end{column}
+\begin{column}{0.63\textwidth}
+\footnotesize\setlength{\tabcolsep}{5pt}
+For Gaussian data the exact score is known,
+$\nabla\ln p_t=-\bm{C}_t^{-1}\bm{u}$ with
+$\bm{C}_t=\bar\alpha_t\bm{C}+(1-\bar\alpha_t)\bm{I}$.  A $[41,256,256,32]$
+network, then $4000$ fields from the reverse equation with $500$
+Euler-Maruyama steps:\\[2pt]
+\begin{tabular}{lc}
+\toprule
+covariance of $4000$ generated fields & relative error\\
+\midrule
+reverse equation with the learned score & $0.052$\\
+reverse equation with the exact score & $0.042$\\
+$4000$ fields drawn directly & $0.031$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The learned noise predictor agrees with the exact one to $5$--$13\%$
+  \item Of the $5.2\%$: three fifths are the sampling noise of $4000$
+        fields, one fifth the time discretisation, the rest the learned
+        score.  Without the two reference lines the number would have been
+        uninterpretable
+  \item \textbf{A generated field that looks plausible proves nothing.}
+        Means, covariances, spectra and coverage against a reference -- and
+        first on a case where the answer is known
+  \item Conditioning the score on an input,
+        $\bm{\epsilon}_{\bm{\theta}}(\bm{u}_t,t,a)$, gives
+        $p(\bm{u}\,|\,a)$: a probabilistic solution operator (weeks 11--17)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ====================================================================
+%% Part 5: towards recurrent networks
+%% ====================================================================
+
+\begin{frame}{Evolution in time: a network applied to its own output (Section 9.16.5, Eqs.~9.85--9.86)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Every network so far was a map from an input to an output, with no memory.
+For a time-dependent problem one can instead learn the \textbf{step}:
+\[
+  \bm{z}_{n+1}=F_{\bm{\psi}}(\bm{z}_n),
+  \qquad \widehat{\bm{u}}_n=D_{\bm{\theta}}(\bm{z}_n)
+\]
+with $\bm{z}$ the state, or a compressed version of it (principal
+components, an autoencoder).  The one-step error can be made small by
+ordinary regression.
+\begin{block}{What matters is the error after many steps (Eq.~9.86)}
+\[
+  e_{n+1}\le L\,e_n+\varepsilon
+  \quad\Longrightarrow\quad
+  e_n\le\varepsilon\,\frac{L^{n}-1}{L-1}
+\]
+for a step that is Lipschitz with constant $L$ and wrong by at most
+$\varepsilon$.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item $L>1$: geometric growth.  A map that is accurate over one step can
+        be useless over a hundred
+  \item The stability of the learned dynamics has to be designed or trained
+        for; it does not follow from a small one-step loss
+  \item This is the stability constant of week 3 again, now for the
+        learned model instead of the equation
+\end{itemize}
+\begin{block}{A network that feeds on its own output is a recurrent network}
+Weeks 5 and 6: the same weights applied at every step, a hidden state
+carried from step to step, and training through the whole sequence.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A differential equation is a recurrence}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The damped, driven oscillator in dimensionless form,
+\[
+  \frac{\mathrm{d}^{2}x}{\mathrm{d}t^{2}}+\eta\,\frac{\mathrm{d}x}{\mathrm{d}t}+x=F(t),
+\]
+as two first-order equations,
+\[
+  \frac{\mathrm{d}x}{\mathrm{d}t}=v,
+  \qquad \frac{\mathrm{d}v}{\mathrm{d}t}=F(t)-\eta v-x .
+\]
+Euler's method with $t_i=i\,\Delta t$:
+\begin{align*}
+  x_{i+1}&=x_i+\Delta t\,v_i\\
+  v_{i+1}&=v_i+\Delta t\,(F_i-\eta v_i-x_i)
+\end{align*}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Read it as a network}
+\[
+  \bm{h}_{i}=f\big(\bm{h}_{i-1},F_i\big),
+  \qquad \bm{h}_i=(x_i,v_i)
+\]
+\begin{itemize}
+  \item a \textbf{state} $\bm{h}$ carried from step to step
+  \item an \textbf{input} $F_i$ at every step
+  \item the \textbf{same} function $f$ at every step
+\end{itemize}
+\end{block}
+A recurrent network is this with a learned $f$:
+\[
+  \bm{h}_t=\sigma\big(\bm{W}\bm{h}_{t-1}+\bm{U}\bm{x}_t+\bm{b}\big),
+  \qquad \bm{y}_t=\bm{V}\bm{h}_t+\bm{c}
+\]
+Every explicit time-stepping scheme is a recurrent network with fixed
+weights.  Without input it is an autonomous dynamical system.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Why memory? Three networks for the oscillator (\texttt{rnn\_motivation.py})}
+\centering
+\includegraphics[width=0.58\textwidth]{week4_rnn_motivation}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\footnotesize\setlength{\tabcolsep}{4pt}
+$x''+0.2\,x'+x=0$, $\Delta t=0.1$, $64$ training trajectories; test on a new
+one (rms of $x$: $0.26$):\\[2pt]
+\begin{tabular}{lc}
+\toprule
+one step ahead & rms error\\
+\midrule
+feed-forward, sees $x_n$ only & $2.6\cdot10^{-2}$\\
+recurrent, sees $x_n$ only & $7.8\cdot10^{-4}$\\
+learned Euler step on $(x_n,v_n)$ & $3.5\cdot10^{-4}$\\
+\midrule
+many steps ahead\\
+\midrule
+learned Euler step, $300$ steps & $1.3\cdot10^{-2}$\\
+recurrent, free run of $270$ steps & $3.3\cdot10^{-2}$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.51\textwidth}
+\footnotesize
+\begin{itemize}
+  \item With the full state $(x,v)$ a feed-forward network learns the step
+  \item With $x$ alone no map $x_n\mapsto x_{n+1}$ exists: the same $x$
+        occurs on the way up and on the way down.  The feed-forward network
+        is thirty times worse than the recurrent one, whatever the training
+  \item The recurrent network builds the missing velocity in its
+        \textbf{hidden state}: memory is a state that is not observed
+  \item Fed on its own output, the error grows from $10^{-3}$ per step to
+        a few times $10^{-2}$ after $300$ steps: Eq.~9.86 at work
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what does the hidden state hold?]
+\question{The recurrent network above has $16$ hidden units and sees only
+the position $x_n$.  (a) How many numbers would an ideal hidden state need
+for this oscillator, and what are they?  (b) The oscillator is now driven
+by a force $F(t)$ that we do not observe.  Can a recurrent network that sees
+$x_n$ still predict $x_{n+1}$?  (c) What plays the role of the weight
+$\lambda$ of week 3 if we add the residual of the differential equation to
+the loss of the recurrent network?}
+\answer{(a) Two: the position and the velocity, or any invertible function
+of them, for instance $(x_n,x_{n-1})$.  The equation is of second order, so
+its state has two components; the other fourteen units are redundancy that
+makes the optimisation easier.  (b) Only as far as the past of $x$
+determines $F$: a periodic force can be inferred from the sequence and
+stored in the hidden state, a random force cannot, and the best prediction
+is then a conditional mean with a spread -- the situation of Eq.~9.78.
+(c) Exactly the same: the loss becomes data misfit plus $\lambda$ times the
+mean squared residual of the equation along the sequence, a
+physics-informed recurrent network, with the same question of balance
+between the two terms and the same need to measure the residual on points
+that were not used in training.}
+\end{insight}
+
+\begin{frame}{Summary of week 4, and of the first four weeks}
+\begin{itemize}
+  \item \textbf{Black-Scholes:} the scale of the variables is a
+        hyperparameter, and ``order one'' is not automatically right;
+        derivatives of the solution come for free; structure that is not in
+        the loss is not in the solution
+  \item \textbf{Extensions:} Fourier features against the spectral bias, the
+        energy instead of the residual, and regression on samples of a
+        stochastic process for one hundred dimensions
+  \item \textbf{Operator learning:} one network for a family of equations.
+        Compare with the linear and the POD baselines; test other
+        resolutions, other inputs, less data; count the cost of training
+  \item \textbf{Distributions:} least squares returns a conditional mean; a
+        generative model returns the distribution, and is the right tool
+        when the spread has a source.  A diffusion model is a differential
+        equation whose unknown coefficient, the score, is learned by
+        regression
+  \item \textbf{Time:} a time-stepping scheme is a recurrence; a network
+        that carries a hidden state can learn it from incomplete
+        observations; the error of a rollout is not the error of a step
+\end{itemize}
+\begin{block}{Next week}
+Recurrent neural networks: the architecture, backpropagation through time,
+vanishing and exploding gradients once more, and the oscillator as the
+first application.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday February 19, 08:15)}
+\begin{enumerate}
+  \item \textbf{Projects:} the first results of project 1 -- a baseline and
+        one figure
+  \item \textbf{Run the notebook of the week} (\texttt{week4.ipynb}): the
+        Black-Scholes network in different units, Feynman-Kac
+        regression, the operator baselines and the DeepONet, the Bayesian
+        inverse problem, and the three networks for the oscillator.  Then
+  \begin{itemize}
+    \item add the penalty $\max(0,-\partial_sc)^{2}$ to the Black-Scholes
+          loss.  Does the negative $\Delta$ disappear, and what does it cost
+          in the price?
+    \item train the DeepONet with $16$ and with $32$ sensors instead of
+          $64$
+    \item multiply the standard deviations of the likelihood network by
+          $\tfrac12$ and by $2$ and measure the coverage of the $90\%$
+          intervals
+    \item feed the recurrent network on its own output from $t=0$, without
+          warm-up.  What happens, and why?
+  \end{itemize}
+  \item \textbf{For those who prefer PyTorch:} write the simple recurrent
+        network with \texttt{torch.nn.RNN} and compare with the
+        hand-written one
+  \item \textbf{Read} Section 9.16.5 and Sections 11.1--11.4 of the lecture
+        notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item F.~Black and M.~Scholes, \emph{The pricing of options and corporate
+        liabilities}, J.\ Political Economy \textbf{81}, 637 (1973)
+  \item M.~Tancik et al., \emph{Fourier features let networks learn high
+        frequency functions in low dimensional domains}, NeurIPS (2020);
+        W.~E and B.~Yu, \emph{The deep Ritz method}, Commun.\ Math.\ Stat.\
+        \textbf{6}, 1 (2018); C.~Beck et al., \emph{Solving the Kolmogorov
+        PDE by means of deep learning}, J.\ Sci.\ Comput.\ \textbf{88}, 73
+        (2021)
+  \item L.~Lu et al., \emph{Learning nonlinear operators via DeepONet},
+        Nature Machine Intelligence \textbf{3}, 218 (2021); Z.~Li et al.,
+        \emph{Fourier neural operator for parametric partial differential
+        equations}, ICLR (2021)
+  \item N.~Kovachki et al., \emph{Neural operator: learning maps between
+        function spaces}, J.\ Mach.\ Learn.\ Res.\ \textbf{24}(89), 1
+        (2023); K.~Azizzadenesheli et al., \emph{Neural operators for
+        accelerating scientific simulations and design}, Nature Reviews
+        Physics \textbf{6}, 320 (2024)
+  \item A.~M.~Stuart, \emph{Inverse problems: a Bayesian perspective}, Acta
+        Numerica \textbf{19}, 451 (2010); T.~Gneiting and A.~E.~Raftery,
+        \emph{Strictly proper scoring rules, prediction, and estimation},
+        J.\ Amer.\ Statist.\ Assoc.\ \textbf{102}, 359 (2007)
+  \item Y.~Song et al., \emph{Score-based generative modeling through
+        stochastic differential equations}, ICLR (2021); J.~Ho, A.~Jain and
+        P.~Abbeel, \emph{Denoising diffusion probabilistic models}, NeurIPS
+        (2020); G.~Papamakarios et al., \emph{Normalizing flows for
+        probabilistic modeling and inference}, J.\ Mach.\ Learn.\ Res.\
+        \textbf{22}(57), 1 (2021)
+  \item Lecture notes, Chapter 9, Sections 9.11, 9.13, 9.15 and 9.16; the
+        programs \texttt{blackscholes.py}, \texttt{pinn\_extensions.py},
+        \texttt{operator\_learning.py} and \texttt{generative\_links.py}
+\end{itemize}
+\end{frame}
+
+\end{document}

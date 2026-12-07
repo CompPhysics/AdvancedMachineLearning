@@ -90,28 +90,29 @@ on your own projects related to for example your thesis or research.
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week2/week2.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week2/week2.ipynb)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 8, sections 8.6, 8.8-8.10, 8.12 and 8.15.3-8.15.4, and chapter 9, sections 9.1-9.5. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapter 11. For PyTorch see Raschka et al chapter 12
 
-## Week 3, Friday February 5, 2027. Neural Networks for Partial Differential Equations and Physics-Informed Neural Networks
-  - Partial differential equations with neural networks: the diffusion and the wave equations
+## Week 3, Friday February 5, 2027. Partial Differential Equations and Physics-Informed Neural Networks
+  - Partial differential equations with neural networks: the diffusion and the wave equations with trial solutions
   - Physics-informed neural networks (PINNs): the conditions as soft constraints and the weights of the composite cost function
+  - PINNs for other equations: the diffusion equation in two, three and five space dimensions, the Poisson equation on a square and on an annulus, and the non-linear Burgers equation
   - Inverse problems: recovering parameters of an equation from data
-  - The Black-Scholes equation as an example of a PINN with non-trivial conditions
-  - Lab/exercise session: work on the first project
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.6-9.11. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapters 11 and 12
-
-## Week 4, Friday February 12, 2027. Beyond the Basic PINN: Error Estimates and Extensions
   - What can be proved about a PINN: stability, a-posteriori error bounds and the role of the collocation points
-  - Solutions with several scales: the spectral bias and Fourier features
-  - The deep Ritz method and the link to variational principles in physics
-  - High-dimensional equations and the Feynman-Kac formula
-  - Operator learning, a short overview
-  - Lab/exercise session: work on the first project
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.12 and 9.13, and chapter 8, section 8.15. See also Berner et al, The Modern Mathematics of Deep Learning, sections 1.4 and 1.8
+  - Lab/exercise session: groups and topics for the first project, and the notebook of week 2
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week3/week3.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week3/week3.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.6-9.10, 9.12 and 9.14. See also Raissi, Perdikaris and Karniadakis, Journal of Computational Physics 378, 686 (2019), and Karniadakis et al, Nature Reviews Physics 3, 422 (2021)
+
+## Week 4, Friday February 12, 2027. Black-Scholes, Operator Learning, Links to Generative Models and the Road to Recurrent Neural Networks
+  - The Black-Scholes equation as a PINN with non-trivial conditions, and the role of the scale of the variables
+  - Extensions of the basic PINN: Fourier features, the deep Ritz method and high-dimensional equations with the Feynman-Kac formula
+  - Operator learning: the solution operator, principal components as a baseline, DeepONet and the Fourier neural operator, and how to test a learned operator
+  - From one solution to a distribution of solutions: when to use a generative model, Bayesian inverse problems, and diffusion models as differential equations
+  - Motivation for recurrent neural networks: time stepping as a recurrence, and the damped oscillator
+  - Lab/exercise session: the plan for the first project, and the notebook of week 3
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week4/week4.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week4/week4.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.11, 9.13, 9.15 and 9.16. See also Lu et al, Nature Machine Intelligence 3, 218 (2021), Kovachki et al, Journal of Machine Learning Research 24 (89), 1 (2023), and Song et al, Score-based generative modeling through stochastic differential equations, ICLR (2021)
 
 ## Week 5, Friday February 19, 2027. Recurrent Neural Networks
   - Recurrent neural networks (RNNs), basic mathematics
-  - RNNs for time-dependent problems and differential equations
+  - RNNs for time-dependent problems and differential equations, continued from week 4
   - Backpropagation through time
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapter 10 and Raschka et al chapter 15
