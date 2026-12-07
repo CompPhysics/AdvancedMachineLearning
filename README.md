@@ -4,18 +4,22 @@ This repository contains information about the course FYS5429/9429,
 Advanced Machine Learning and Data Analysis for the Physical Sciences,
 spanning from weekly plans to lecture material and various reading
 assignments.  The emphasis is on deep learning algorithms, starting
-with the mathematics of neural networks (NNs), moving on to
-convolutional NNs (CNNs) and recurrent NNs (RNNs), autoencoders,
-transformers and other dimensionality reduction methods, to finally
-discuss generative methods. These include Boltzmann machines,
-variational autoencoders, diffusion models, normalizing flows and
-generative adversarial networks.
+with the mathematics of neural networks (NNs) and of deep learning.
+New in 2027 is a stronger focus on the solution of differential
+equations with neural networks, in particular physics-informed neural
+networks (PINNs) and their extensions, which occupy the first weeks of
+the semester.  We move then on to recurrent NNs (RNNs), convolutional
+NNs (CNNs), autoencoders and transformers, to finally discuss
+generative methods. These include Boltzmann machines, variational
+autoencoders, diffusion models, normalizing flows and generative
+adversarial networks.
 
-The schedule is adaptive and the lecture plan for the spring 2027
-(see below) follows the plan from the spring 2026. The course can also
-be used as a self-study course and besides the lectures, many of you
-may wish to independently work on your own projects related to for
-example your thesis or research.
+The schedule is adaptive. The lecture plan for the spring 2027 (see
+below) builds on the plan from the spring 2026, with more time for
+differential equations and with recurrent networks before
+convolutional ones. The course can also be used as a self-study course
+and besides the lectures, many of you may wish to independently work
+on your own projects related to for example your thesis or research.
 
 ![alt text](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/images/image001.jpg?raw=true)
 
@@ -23,13 +27,14 @@ example your thesis or research.
 - [Lecture notes in PDF format](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf) (Machine Learning and the Physical Sciences; chapters 8-17 cover the topics of this course)
 - [Lecture notes as Jupyter-book](https://educationalmaterialuio.github.io/MachineLearningUiO/doc/LectureNotes/_build/html/intro.html) (notebooks for each chapter)
 - [Programs for each chapter of the lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/tree/main/doc/BookML/BookPrograms)
-- Weekly material (slides and Jupyter notebook for each week), links to be added, see also schedule below
+- [Weekly material](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial) (slides and Jupyter notebook for each week), see also schedule below
 
 ### Other textbooks used:
 - Goodfellow, Bengio and Courville, Deep Learning, see https://www.deeplearningbook.org/
 - Sebastian Raschka, Yuxi Liu and Vahid Mirjalili, Machine Learning with PyTorch and Scikit-Learn, see https://www.packtpub.com/product/machine-learning-with-pytorch-and-scikit-learn/9781801819312 and https://sebastianraschka.com/blog/2022/ml-pytorch-book.html
 - David Foster, Generative Deep Learning, see https://www.oreilly.com/library/view/generative-deep-learning/9781098134174/
 - Babcock and Bali, Generative AI with Python and TensorFlow 2, see https://github.com/PacktPublishing/Hands-On-Generative-AI-with-Python-and-TensorFlow-2
+- Berner, Grohs, Kutyniok and Petersen, The Modern Mathematics of Deep Learning, see https://arxiv.org/abs/2105.04026
 
 ### Time: Lab and exercise sessions each Friday at 815am-10am CET and lectures Fridays at 215pm-4pm CET (The lecture sessions will be recorded)
 - Lab and exercise sessions in room FØ434 and lectures in Kristian Birkelands auditorium, both in the Physics building, Department of Physics
@@ -46,10 +51,10 @@ example your thesis or research.
 ## Deep learning methods covered (tentative plan)
 
 ### Deep learning, classics
-- Feed forward neural networks and their mathematics (NNs)
-- Neural networks for differential equations and physics-informed neural networks (PINNs)
-- Convolutional neural networks (CNNs)
+- Feed forward neural networks (NNs) and the mathematics of deep learning
+- Neural networks for differential equations: physics-informed neural networks (PINNs) and their extensions (error estimates, Fourier features, the deep Ritz method, high-dimensional equations, operator learning)
 - Recurrent neural networks (RNNs)
+- Convolutional neural networks (CNNs)
 - Autoencoders and principal component analysis
 - Transformers
 
@@ -66,60 +71,74 @@ example your thesis or research.
 - For AI agents for science, these lectures are excellent, see https://agents4science.github.io/Class/curriculum.html
 - For reinforcement learning, see Sutton and Barto, Reinforcement Learning: An Introduction, https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf
 
-## Week 1, Friday January 22, 2027. Presentation of the Course, Review of Neural Networks and Deep Learning, and Discussion of Possible Projects
-  - Presentation of the course and overview
-  - Discussion of possible projects
-  - Deep learning and neural networks, basic equations
-  - Mathematics of deep learning, basics of neural networks and writing a neural network code
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 8. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapter 11
+## Week 1, Friday January 22, 2027. Presentation of the Course, and the Mathematics of Deep Learning
+  - Presentation of the course, overview and discussion of possible projects
+  - Reminder on the basic ingredients of machine learning, and why neural networks in the physical sciences
+  - Mathematics of deep learning, part I: the universal approximation theorem, width, depth and the curse of dimensionality
+  - The three errors of a trained network (approximation, optimization, generalization), the double descent and the implicit bias of gradient descent
+  - The equations of a neural network: notation, the feed-forward pass and the cost function
+  - Lab/exercise session: getting started, project ideas
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week1/week1.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week1/week1.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 8, sections 8.1-8.5, 8.7 and 8.15.1-8.15.2. See also Goodfellow et al chapters 6 and 7, Raschka et al chapter 11, and Berner et al, The Modern Mathematics of Deep Learning, sections 1.1 and 1.2
 
-## Week 2, Friday January 29, 2027. Mathematics of Deep Learning and Neural Networks for Differential Equations
-  - Mathematics of deep learning, basics of neural networks and writing a neural network code
-  - Automatic differentiation and PyTorch
-  - Solving differential equations with neural networks
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapters 8 and 9. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapter 11. For PyTorch see Raschka et al chapter 12
+## Week 2, Friday January 29, 2027. Backpropagation, Why Gradient Descent Works, and the First Differential Equations
+  - Backpropagation: the four equations, the algorithm and its cost, and writing a neural network code
+  - Activation functions, vanishing gradients, initialization, batch normalization, dropout and the hyperparameters
+  - Mathematics of deep learning, part II: the neural tangent kernel, lazy training and the spectral bias
+  - The first differential equations solved with a neural network: trial solutions, the residual as cost function and derivatives with respect to the input
+  - Lab/exercise session: presentations of project proposals
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week2/week2.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week2/week2.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 8, sections 8.6, 8.8-8.10, 8.12 and 8.15.3-8.15.4, and chapter 9, sections 9.1-9.5. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapter 11. For PyTorch see Raschka et al chapter 12
 
-## Week 3, Friday February 5, 2027. Neural Networks and Physics-Informed Neural Networks
-  - Neural networks for ordinary and partial differential equations
-  - Basic setup of physics-informed neural networks (PINNs), with a discussion of projects
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapter 11. For PyTorch see Raschka et al chapter 12
+## Week 3, Friday February 5, 2027. Neural Networks for Partial Differential Equations and Physics-Informed Neural Networks
+  - Partial differential equations with neural networks: the diffusion and the wave equations
+  - Physics-informed neural networks (PINNs): the conditions as soft constraints and the weights of the composite cost function
+  - Inverse problems: recovering parameters of an equation from data
+  - The Black-Scholes equation as an example of a PINN with non-trivial conditions
+  - Lab/exercise session: work on the first project
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.6-9.11. See also Goodfellow et al chapters 6 and 7 and Raschka et al chapters 11 and 12
 
-## Week 4, Friday February 12, 2027. Mathematics of Convolutional Neural Networks
+## Week 4, Friday February 12, 2027. Beyond the Basic PINN: Error Estimates and Extensions
+  - What can be proved about a PINN: stability, a-posteriori error bounds and the role of the collocation points
+  - Solutions with several scales: the spectral bias and Fourier features
+  - The deep Ritz method and the link to variational principles in physics
+  - High-dimensional equations and the Feynman-Kac formula
+  - Operator learning, a short overview
+  - Lab/exercise session: work on the first project
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 9, sections 9.12 and 9.13, and chapter 8, section 8.15. See also Berner et al, The Modern Mathematics of Deep Learning, sections 1.4 and 1.8
+
+## Week 5, Friday February 19, 2027. Recurrent Neural Networks
+  - Recurrent neural networks (RNNs), basic mathematics
+  - RNNs for time-dependent problems and differential equations
+  - Backpropagation through time
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapter 10 and Raschka et al chapter 15
+
+## Week 6, Friday February 26, 2027. Recurrent Neural Networks with Codes and Long Short-Term Memory
+  - Recurrent neural networks, mathematics and codes
+  - Vanishing and exploding gradients, long short-term memory (LSTM) and gated recurrent units
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapter 10 and Raschka et al chapter 15
+
+## Week 7, Friday March 5, 2027. Mathematics of Convolutional Neural Networks
   - Mathematics of convolutional neural networks (CNNs)
   - Convolutions, filters, pooling and the architecture of a CNN
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10. See also Goodfellow et al chapter 9 and Raschka et al chapter 13
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10. See also Goodfellow et al chapter 9 and Raschka et al chapter 14
 
-## Week 5, Friday February 19, 2027. Convolutional Neural Networks with Codes and Start of Recurrent Neural Networks
+## Week 8, Friday March 12, 2027. Convolutional Neural Networks with Codes
   - Mathematics of CNNs and discussion of codes
-  - Recurrent neural networks (RNNs), first encounter
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapters 10 and 11. See also Goodfellow et al chapters 9 and 10 and Raschka et al chapter 13
+  - Fourier transforms, convolutions and filters
+  - Lab/exercise session: work on finalizing the first project
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10. See also Goodfellow et al chapter 9 and Raschka et al chapter 14
 
-## Week 6, Friday February 26, 2027. Mathematics of Recurrent Neural Networks
-  - Mathematics of recurrent neural networks
-  - Backpropagation through time
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapters 9 and 10 and Raschka et al chapters 14 and 15
-
-## Week 7, Friday March 5, 2027. Recurrent Neural Networks and Long Short-Term Memory
-  - Recurrent neural networks, mathematics and codes
-  - Long short-term memory (LSTM) and RNNs
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11. See also Goodfellow et al chapter 10 and Raschka et al chapters 15 and 18
-
-## Week 8, Friday March 12, 2027. Autoencoders and Principal Component Analysis
-  - Autoencoders (AEs) and principal component analysis (PCA)
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 12. See also Goodfellow et al chapter 14 and Raschka et al chapter 18
-
-## Week 9, Friday March 19, 2027. Autoencoders, Links with PCA and Implementations
-  - Autoencoders and links with principal component analysis
+## Week 9, Friday March 19, 2027. Autoencoders and Principal Component Analysis
+  - Autoencoders (AEs) and links with principal component analysis (PCA)
   - Discussion of implementations of autoencoders
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 12. See also Goodfellow et al chapter 14
 
 ## Friday March 26, 2027. Good Friday (Easter break), public holiday in Norway, no classes
@@ -128,7 +147,7 @@ example your thesis or research.
   - Summary of autoencoders
   - Attention and the mathematics of transformers
   - Discussion of codes
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 13. See also Raschka et al chapter 16
 
 ## Week 11, Friday April 9, 2027. Deep Generative Models and Boltzmann Machines
@@ -136,48 +155,48 @@ example your thesis or research.
   - Restricted Boltzmann machines
   - Reminder on Markov chain Monte Carlo and Gibbs sampling
   - Discussion of various Boltzmann machines
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 14. See also Goodfellow et al chapters 16, 17 and 18
 
 ## Week 12, Friday April 16, 2027. Energy-based Models and Boltzmann Machines with Codes
   - Reminder from the previous week on energy-based models
   - Discussion of codes for Boltzmann machines
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 14. See also Goodfellow et al sections 18.1-18.2 and 20.1-20.7, Foster chapter 7 on energy-based models, and Babcock and Bali chapter 4 for Boltzmann machines with Keras
 
 ## Week 13, Friday April 23, 2027. Variational Autoencoders
   - From autoencoders to variational autoencoders (VAEs)
   - The evidence lower bound and the training of VAEs, with codes
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 15. See also Goodfellow et al sections 20.10-20.14
 
 ## Week 14, Friday April 30, 2027. Diffusion Models
   - Diffusion models, basic mathematics
-  - The forward and the reverse process
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - The forward and the reverse process, and the link to stochastic differential equations
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 16. See also Foster chapter 8
 
 ## Week 15, Friday May 7, 2027. Diffusion Models with Codes and Normalizing Flows
   - Reminder from last week on diffusion models and discussion of codes
   - Normalizing flows
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 16. See also Foster chapters 6 and 8
 
 ## Week 16, Friday May 14, 2027. Generative Adversarial Networks
   - Generative adversarial networks (GANs), basic mathematics
   - Training of GANs and discussion of codes
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17. See also Goodfellow et al section 20.10.4 and Foster chapter 4
 
 ## Week 17, Friday May 21, 2027. Generative Adversarial Networks with Codes and Summary of Deep Generative Models
   - GANs, discussion of codes and reminder from last week
   - Summary and comparison of the generative methods of the course
   - Lab/exercise session: work on the second project
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17. See also Foster chapter 4
 
 ## Week 18, Friday May 28, 2027. Summary of the Course and Discussion of Projects
   - Summary of the course and perspectives
   - Discussion of and work on the projects
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, links to be added
+  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapters 8-17 and the concluding chapter

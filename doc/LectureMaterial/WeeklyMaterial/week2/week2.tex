@@ -1,0 +1,991 @@
+%% FYS5429/9429, spring 2027.  Week 2, Friday January 29, 2027.
+%% Backpropagation and the ingredients that make training work, the second
+%% part of the mathematics of deep learning (the neural tangent kernel, lazy
+%% training and the spectral bias), and the first differential equations
+%% solved with a neural network.
+%% Sources: doc/src/week2/week2.do.txt of the FYS5429 repository (the 2026
+%% lecture), Chapter 8 of the lecture notes (Sections 8.6, 8.8-8.10, 8.12 and
+%% the new Section 8.15.3-8.15.4) and Chapter 9 (Sections 9.1-9.5 and the new
+%% Section 9.13.1).  Section 8.15 follows Berner, Grohs, Kutyniok and
+%% Petersen, "The Modern Mathematics of Deep Learning".
+%% Equation, figure, theorem and section numbers are those of chapter8.tex and
+%% chapter9.tex as of 2026-12-06.
+%% Figures come from doc/BookML/BookFigures/chapter08_neural_networks and
+%% chapter09_differential_equations; the code is in week2.ipynb and
+%% first_equations.py.
+%% Build:  pdflatex week2.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{../../../BookFigures/chapter08_neural_networks/}{../../../BookFigures/chapter09_differential_equations/}{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 2: Backpropagation, Why Gradient Descent Works, and the First Differential Equations}
+\subtitle{The gradient of a network by the chain rule, the neural tangent
+  kernel and the spectral bias, and a network that solves an equation
+  without any data\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday January 29, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 2}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Backpropagation:} the gradient of the cost with respect to
+        every weight and bias by the chain rule, the four equations, the
+        algorithm and its cost (Sections 8.8.3--8.8.5)
+  \item \textbf{What makes training work in practice:} activation functions
+        and vanishing gradients, initialisation, batch normalisation, dropout
+        and gradient clipping, the hyperparameters (Sections 8.6, 8.9, 8.10,
+        8.12)
+  \item \textbf{The mathematics of deep learning, part II:} why gradient
+        descent succeeds on a non-convex cost -- the neural tangent kernel
+        and lazy training -- and in which order a network learns -- the
+        spectral bias (Section 8.15.3)
+  \item \textbf{The first differential equations:} the trial solution, the
+        residual as cost function, derivatives with respect to the input,
+        and the Poisson equation in a few lines of JAX (Sections 9.1--9.5)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} presentations of the project proposals,
+and the notebook of the week.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 8, Sections 8.6, 8.8--8.10, 8.12 and
+8.15.3--8.15.4; Chapter 9, Sections 9.1--9.5.  Goodfellow et al.\ Chapters 6
+and 7; Raschka et al.\ Chapter 11, and Chapter 12 for PyTorch; Berner et
+al.\ Sections 1.2 and 1.5.
+\end{frame}
+
+\begin{frame}{Where we were}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{The network (Section 8.5)}
+\[
+  \bm{z}^{l}=\big(\bm{W}^{l}\big)^{T}\bm{a}^{l-1}+\bm{b}^{l},
+  \qquad \bm{a}^{l}=f\big(\bm{z}^{l}\big),
+\]
+for $l=1,\dots,L$, with $\bm{a}^{0}=\bm{x}$ and the output
+$\tilde{\bm{y}}=\bm{a}^{L}$.  $w_{ij}^{l}$ goes from node $i$ of layer $l-1$ to
+node $j$ of layer $l$.
+\end{block}
+\begin{block}{The cost (Section 8.7)}
+\[
+  C(\bm{\Theta})=\frac{1}{2n}\sum_{i=1}^{n}\big(a_i^{L}-y_i\big)^{2},
+\]
+not convex in $\bm{\Theta}$; minimised by a gradient method.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The three errors (Section 8.15.1)}
+\[
+  R(\widehat{f})-R(f^{\star})\le
+  \epsilon_{\rm opt}+2\epsilon_{\rm gen}+\epsilon_{\rm approx}
+\]
+\begin{itemize}
+  \item $\epsilon_{\rm approx}$: universal approximation, width, depth,
+        dimension
+  \item $\epsilon_{\rm gen}$: counting parameters fails; the double descent;
+        gradient descent selects the interpolant closest to its start
+  \item $\epsilon_{\rm opt}$: \textbf{today}
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\vspace{4pt}
+Two things are missing: how to \emph{compute} the gradient of $C$, and why
+following it leads anywhere.
+\end{frame}
+
+%% ====================================================================
+%% Part 1: backpropagation
+%% ====================================================================
+
+\begin{frame}{What we need, and the two derivatives it rests on (Eq.~8.57)}
+We need $\partial C/\partial w_{ij}^{l}$ and $\partial C/\partial b_j^{l}$ for
+\emph{every} weight and bias.  Everything follows from the chain rule and
+from
+\[
+  z_j^{l}=\sum_{i}w_{ij}^{l}a_i^{l-1}+b_j^{l}
+  \quad\Longrightarrow\quad
+  \frac{\partial z_j^{l}}{\partial w_{ij}^{l}}=a_i^{l-1},
+  \qquad
+  \frac{\partial z_j^{l}}{\partial a_i^{l-1}}=w_{ij}^{l},
+  \qquad
+  \frac{\partial z_j^{l}}{\partial b_j^{l}}=1,
+\]
+together with the derivative of the activation,
+$\partial a_j^{l}/\partial z_j^{l}=f'(z_j^{l})$; for the sigmoid this is
+$a_j^{l}(1-a_j^{l})$.
+\begin{block}{The idea}
+Define the \textbf{error} of node $j$ in layer $l$ as the sensitivity of the
+cost to its activation,
+\[
+  \delta_j^{l}=\frac{\partial C}{\partial z_j^{l}} .
+\]
+If we know all the $\delta_j^{l}$, the gradients follow at once from the two
+derivatives above.  The work is to find the $\delta$'s -- and they are found
+\emph{backwards}, from the output towards the input.
+\end{block}
+\end{frame}
+
+\begin{frame}{The output layer (Eqs.~8.58--8.62)}
+Take the squared error and a weight of the last layer:
+\[
+  \frac{\partial C}{\partial w_{ij}^{L}}
+  =\big(a_j^{L}-y_j\big)\frac{\partial a_j^{L}}{\partial z_j^{L}}
+   \frac{\partial z_j^{L}}{\partial w_{ij}^{L}}
+  =\big(a_j^{L}-y_j\big)f'\big(z_j^{L}\big)\,a_i^{L-1}.
+\]
+The structure invites the definition
+\[
+  \delta_j^{L}=f'\big(z_j^{L}\big)\frac{\partial C}{\partial a_j^{L}}
+  =\frac{\partial C}{\partial z_j^{L}},
+  \qquad\text{so that}\qquad
+  \frac{\partial C}{\partial w_{ij}^{L}}=\delta_j^{L}a_i^{L-1},
+  \qquad
+  \frac{\partial C}{\partial b_j^{L}}=\delta_j^{L}.
+\]
+\begin{itemize}
+  \item The second factor of $\delta_j^{L}$: how fast the cost changes with
+        output $j$
+  \item The first factor: how fast the activation changes at the value
+        attained.  A \textbf{saturated} unit, $f'\approx0$, contributes almost
+        nothing however wrong it is -- the seed of the vanishing-gradient
+        problem
+  \item The error of a node \emph{is} the gradient with respect to its bias
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pulling the error backwards (Eqs.~8.63--8.64, Figure 8.13)}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+The cost depends on $z_j^{l}$ only through the activations $z_k^{l+1}$ of the
+next layer.  The chain rule, summed over all $k$:
+\[
+  \delta_j^{l}=\sum_k\frac{\partial C}{\partial z_k^{l+1}}
+     \frac{\partial z_k^{l+1}}{\partial z_j^{l}}
+  =\sum_k\delta_k^{l+1}\frac{\partial z_k^{l+1}}{\partial z_j^{l}} .
+\]
+From $z_k^{l+1}=\sum_iw_{ik}^{l+1}f(z_i^{l})+b_k^{l+1}$,
+\[
+  \frac{\partial z_k^{l+1}}{\partial z_j^{l}}=w_{jk}^{l+1}f'\big(z_j^{l}\big),
+\]
+and therefore
+\[
+  \boxed{\;\delta_j^{l}=\Big(\sum_k\delta_k^{l+1}w_{jk}^{l+1}\Big)f'\big(z_j^{l}\big)\;}
+\]
+\end{column}
+\begin{column}{0.43\textwidth}
+\includegraphics[width=\textwidth]{8-backprop}\par
+\vspace{2pt}
+{\footnotesize The same graph as the forward pass, the same weights, the
+arrows reversed: the error is pulled back through the \emph{transpose} of the
+weight matrix and modulated by the local derivative.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The four equations of backpropagation (Eqs.~8.65--8.68)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{align*}
+  \bm{\delta}^{L}&=f'\big(\bm{z}^{L}\big)\circ\frac{\partial C}{\partial\bm{a}^{L}}
+     &&\text{(BP1)}\\[3pt]
+  \bm{\delta}^{l}&=\big(\bm{W}^{l+1}\bm{\delta}^{l+1}\big)\circ f'\big(\bm{z}^{l}\big)
+     &&\text{(BP2)}\\[3pt]
+  \frac{\partial C}{\partial b_j^{l}}&=\delta_j^{l}
+     &&\text{(BP3)}\\[3pt]
+  \frac{\partial C}{\partial w_{ij}^{l}}&=\delta_j^{l}\,a_i^{l-1}
+     &&\text{(BP4)}
+\end{align*}
+In matrix form (BP4) is the outer product
+$\partial C/\partial\bm{W}^{l}=\bm{a}^{l-1}(\bm{\delta}^{l})^{T}$.
+\end{column}
+\begin{column}{0.51\textwidth}
+\begin{itemize}
+  \item (BP1) starts the recursion at the output, (BP2) carries it
+        backwards, (BP3) and (BP4) turn errors into gradients
+  \item Everything on the right-hand sides was computed in the forward pass
+        and only needs to be stored
+\end{itemize}
+\begin{block}{A simplification worth knowing}
+For a linear output with the squared error, and for a softmax output with
+the cross entropy,
+\[
+  \bm{\delta}^{L}=\bm{a}^{L}-\bm{y}:
+\]
+prediction minus target, with no factor $f'$ to shrink it.  This is the
+reason for pairing the softmax with the cross entropy.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The algorithm, and what it costs (Section 8.8.5)}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\textbf{Each iteration, for a minibatch:}
+\begin{enumerate}
+  \item \emph{Forward pass:} $\bm{a}^{0}=\bm{x}$; compute and \emph{store}
+        $\bm{z}^{l}$ and $\bm{a}^{l}$ for $l=1,\dots,L$
+  \item \emph{Output error:} $\bm{\delta}^{L}$ from (BP1)
+  \item \emph{Backward pass:} $\bm{\delta}^{l}$ from (BP2) for
+        $l=L-1,\dots,1$
+  \item \emph{Gradients:} (BP3) and (BP4)
+  \item \emph{Update:}
+        $w_{ij}^{l}\leftarrow w_{ij}^{l}-\gamma\,\delta_j^{l}a_i^{l-1}$,
+        $b_j^{l}\leftarrow b_j^{l}-\gamma\,\delta_j^{l}$, or any of the
+        optimisers of Chapter 4
+\end{enumerate}
+One pass over all minibatches is an epoch.
+\end{column}
+\begin{column}{0.43\textwidth}
+\begin{block}{Cost}
+(BP2) is one matrix-vector product per layer, as the forward pass is.  The
+gradient with respect to \textbf{all} parameters costs about two forward
+passes, whatever their number.
+\end{block}
+\begin{block}{What it is}
+Reverse-mode automatic differentiation, specialised to a layered graph and
+written out by hand.  With finite differences: one forward pass \emph{per
+parameter}.
+\end{block}
+\end{column}
+\end{columns}
+\vspace{3pt}
+Always check a hand-written backward pass against finite differences or
+against automatic differentiation before trusting it.
+\end{frame}
+
+\begin{frame}[fragile]{The four equations in code, checked against \texttt{jax.grad}}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\begin{lstlisting}
+def forward(P, X, f):
+    """Store every z and a; the output layer is linear."""
+    a, zs, As = X, [], [X]
+    for l, (W, b) in enumerate(P):
+        z = a @ W + b                     # z = W^T a + b, row-wise
+        a = z if l == len(P) - 1 else f(z)
+        zs.append(z); As.append(a)
+    return zs, As
+
+def backward(P, X, y, f, df):
+    zs, As = forward(P, X, f)
+    n = len(y)
+    delta = (As[-1] - y) / n              # BP1, linear output
+    grads = []
+    for l in range(len(P) - 1, -1, -1):
+        grads.append((As[l].T @ delta,    # BP4: a^{l-1} delta^T
+                      delta.sum(axis=0))) # BP3
+        if l > 0:
+            delta = (delta @ P[l][0].T) * df(zs[l - 1])   # BP2
+    return grads[::-1]
+\end{lstlisting}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+  \item A minibatch is a matrix $\bm{X}$ with one sample per row; the sum
+        over samples is the matrix product in (BP4)
+  \item Twenty lines; the stored $\bm{z}^{l}$ and $\bm{a}^{l}$ are all the
+        backward pass needs
+  \item In the notebook: a $[2,8,8,1]$ network with $\tanh$ units; the
+        largest difference between these gradients and \texttt{jax.grad} of
+        the same cost is of the order of $10^{-16}$, i.e. rounding
+\end{itemize}
+\begin{block}{In the rest of the course}
+We let automatic differentiation do this.  You should have written it once.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[shapes and saturation]
+\question{A network has layers of sizes $[3,5,4,2]$ and a minibatch of ten
+samples.  (a) What are the shapes of $\bm{W}^{2}$, of $\bm{\delta}^{2}$ for
+the minibatch, and of $\partial C/\partial\bm{W}^{2}$?  (b) All hidden units
+are sigmoids and the weights were initialised with standard deviation ten.
+What do you expect for the gradient of the first layer, and which of the four
+equations tells you?}
+\answer{(a) $\bm{W}^{2}$ is $5\times4$; $\bm{\delta}^{2}$ is $10\times4$,
+one row per sample; the gradient has the shape of $\bm{W}^{2}$, $5\times4$,
+and is $(\bm{A}^{1})^{T}\bm{\delta}^{2}$ with $\bm{A}^{1}$ of shape
+$10\times5$.  (b) With such weights $|z|$ is large, the sigmoids are
+saturated and $f'(z)\approx0$.  By (BP2) every $\bm{\delta}^{l}$ carries a
+factor $f'(\bm{z}^{l})$, and the error reaching the first layer is a product
+of them: the gradient is essentially zero and the network does not train.
+This is the subject of the next frames.}
+\end{insight}
+
+%% ====================================================================
+%% Part 2: what makes training work
+%% ====================================================================
+
+\begin{frame}{Activation functions: what matters is the derivative (Section 8.6, Figure 8.7)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\includegraphics[width=\textwidth]{activation_comparison}
+\end{column}
+\begin{column}{0.49\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Sigmoid} $\sigma(z)=1/(1+e^{-z})$:
+        $\sigma'=\sigma(1-\sigma)\le\tfrac14$, outputs not centred, saturates
+        on both sides
+  \item \textbf{tanh:} centred, $f'\le1$, still saturates
+  \item \textbf{ReLU} $\max(0,z)$: $f'=1$ for $z>0$, no saturation, cheap;
+        but $f'=0$ for $z<0$ (dead units) and $f''\equiv0$
+  \item \textbf{Leaky ReLU, ELU:} a non-zero slope for $z<0$
+  \item \textbf{GELU} $z\,\Phi(z)$ and its relatives (Swish, Mish): smooth,
+        non-monotone gates; the default in transformers
+\end{itemize}
+\end{column}
+\end{columns}
+\begin{block}{For differential equations}
+We need the second derivative of the network with respect to its input.  A
+ReLU network is piecewise linear: its second derivative is \emph{identically
+zero}.  Use $\tanh$ or GELU.  The output layer is chosen by the task: linear
+for regression, sigmoid or softmax for classification.
+\end{block}
+\end{frame}
+
+\begin{frame}{Vanishing and exploding gradients (Section 8.9, Eq.~8.71, Figure 8.14)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Unrolling (BP2), the error reaching layer $l$ is a product of $L-l$ factors,
+\[
+  \bm{\delta}^{l}\sim\prod_{m=l}^{L-1}\bm{W}^{m+1}\,
+  \mathrm{diag}\big(f'(\bm{z}^{m})\big)\;\bm{\delta}^{L},
+\]
+which shrinks or grows geometrically with the depth.
+\begin{itemize}
+  \item Sigmoid: $\sigma'\le\tfrac14$, so ten layers attenuate the gradient
+        by $4^{-10}\approx10^{-6}$
+  \item Glorot and Bengio (2010): with sigmoids and the initialisation then
+        in use, the top layer saturates early and the lower layers hardly
+        learn
+  \item The repairs: activations that do not saturate, and an
+        initialisation that preserves the variance
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\includegraphics[width=\textwidth]{vanishing_gradients}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Initialisation, normalisation, dropout, clipping (Sections 8.10, 8.12)}
+\small
+\begin{block}{Initialisation (Eqs.~8.73--8.74)}
+Choose the variance of the weights so that the variance of the activations is
+the same in every layer:
+\[
+  \mathrm{Var}(w^{l})=\frac{2}{M_{l-1}+M_l}\ \ \text{(Glorot/Xavier, for tanh and sigmoid)},
+  \qquad
+  \mathrm{Var}(w^{l})=\frac{2}{M_{l-1}}\ \ \text{(He, for ReLU)}.
+\]
+\end{block}
+\begin{itemize}
+  \item \textbf{Batch normalisation:} standardise the inputs of a layer over
+        the minibatch, then rescale with two learned parameters; keeps the
+        activations out of saturation and allows larger learning rates
+  \item \textbf{Dropout:} switch off each hidden unit with probability $p$
+        during training; the network cannot rely on any single unit, which
+        acts as a regulariser
+  \item \textbf{Gradient clipping:} rescale the gradient when its norm
+        exceeds a threshold; the standard cure for exploding gradients,
+        essential for the recurrent networks of weeks 5 and 6
+  \item \textbf{Weight decay and early stopping:} the explicit and the
+        implicit regularisation of last week
+\end{itemize}
+\begin{block}{Remember from last week}
+The initialisation is not only a technicality: gradient descent returns the
+solution closest to where it started.
+\end{block}
+\end{frame}
+
+\begin{frame}{The hyperparameters, and a top-down view (Sections 8.12, 8.16)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{What has to be chosen}
+\begin{itemize}
+  \item \textbf{Depth and width:} one hidden layer suffices in principle;
+        depth represents hierarchical structure with far fewer units (last
+        week).  Start small and increase until the network overfits, then
+        regularise
+  \item \textbf{Activation:} ReLU or GELU for the hidden layers by default;
+        smooth ones for differential equations
+  \item \textbf{Learning rate} -- the most important one -- and its
+        schedule; the batch size; the optimiser (Adam is the default)
+  \item \textbf{Regularisation:} $\lambda$, dropout rate, the stopping time
+\end{itemize}
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Limitations}
+\begin{itemize}
+  \item Networks need much labelled data, and are expensive to train
+  \item On homogeneous, tabular data, gradient-boosted trees are often as
+        good or better
+  \item They extrapolate unpredictably outside the training data, and are
+        hard to interpret
+  \item The optimisation is non-convex: the result depends on the
+        initialisation and the seed, which must be reported
+\end{itemize}
+\end{block}
+Choose all hyperparameters on a validation set, never on the test set.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ====================================================================
+%% Part 3: the mathematics of deep learning, part II
+%% ====================================================================
+
+\begin{frame}{The puzzle of the optimisation}
+\begin{itemize}
+  \item The cost $C(\bm{\Theta})$ of a network is not convex.  Nothing in
+        Chapter 4 guarantees that gradient descent finds a global minimum
+  \item Last week, in one dimension: at equal width, training missed the
+        network we could write down by a factor of up to five
+  \item And yet: large networks are routinely trained to a training error of
+        \emph{zero}, from random initial values, by plain (stochastic)
+        gradient descent
+\end{itemize}
+\begin{block}{The question}
+Why does gradient descent succeed on a non-convex problem -- and, when it
+does, \emph{which} function does it find, and in what order does it learn it?
+\end{block}
+\begin{block}{The plan}
+Follow the \emph{output} of the network during training instead of its
+parameters.  For a wide network the dynamics of the output turns out to be
+linear, and everything can be computed.  Lecture notes Section 8.15.3;
+Jacot, Gabriel and Hongler (2018).
+\end{block}
+\end{frame}
+
+\begin{frame}{The neural tangent kernel (Eqs.~8.83--8.84)}
+A scalar network $f(\bm{x};\bm{\Theta})$, the cost
+$C=\tfrac12\sum_i\big(f(\bm{x}_i;\bm{\Theta})-y_i\big)^{2}$, and gradient
+descent with a small learning rate, i.e.\ gradient flow
+$\mathrm{d}\bm{\Theta}/\mathrm{d}t=-\nabla_{\bm{\Theta}}C$.  By the chain rule
+the output at any point $\bm{x}$ changes as
+\[
+  \frac{\mathrm{d}}{\mathrm{d}t}f(\bm{x};\bm{\Theta}_t)
+  =\nabla_{\bm{\Theta}}f(\bm{x})^{T}\frac{\mathrm{d}\bm{\Theta}}{\mathrm{d}t}
+  =-\sum_{i=1}^{n}
+  \underbrace{\nabla_{\bm{\Theta}}f(\bm{x};\bm{\Theta}_t)^{T}\nabla_{\bm{\Theta}}f(\bm{x}_i;\bm{\Theta}_t)}_{K_t(\bm{x},\bm{x}_i)}
+  \big(f(\bm{x}_i;\bm{\Theta}_t)-y_i\big).
+\]
+\begin{itemize}
+  \item $K_t$ is the \textbf{neural tangent kernel} (NTK).  On the training
+        points it is the $n\times n$ matrix $\bm{K}_t=\bm{J}_t\bm{J}_t^{T}$,
+        with $\bm{J}_t$ the Jacobian of the $n$ outputs with respect to the
+        parameters: symmetric and positive semi-definite
+  \item The residual $\bm{r}=(f(\bm{x}_i)-y_i)_i$ obeys
+\[
+  \boxed{\;\frac{\mathrm{d}\bm{r}}{\mathrm{d}t}=-\bm{K}_t\,\bm{r}\;}
+\]
+  \item Nothing has been approximated.  The non-convexity of $C$ in
+        $\bm{\Theta}$ has moved into the \emph{time dependence} of a positive
+        semi-definite matrix
+\end{itemize}
+\end{frame}
+
+\begin{frame}{If the kernel did not move (Eq.~8.85)}
+Suppose $\bm{K}_t=\bm{K}_0$ for all $t$.  Then the equation is linear, with
+the solution
+\[
+  \bm{r}(t)=e^{-\bm{K}_0t}\,\bm{r}(0)
+  =\sum_{i=1}^{n}e^{-\lambda_it}\,\big(\bm{v}_i^{T}\bm{r}(0)\big)\,\bm{v}_i,
+\]
+in terms of the eigenvalues $\lambda_i$ and eigenvectors $\bm{v}_i$ of
+$\bm{K}_0$.
+\begin{itemize}
+  \item If $\bm{K}_0$ is positive definite, the training error goes to zero
+        exponentially: a \textbf{global} minimum is reached
+  \item Each eigen-direction of the residual decays at its own rate
+        $\lambda_i$
+  \item With a finite learning rate, $e^{-\lambda_it}$ becomes
+        $(1-\gamma\lambda_i)^{k}$: the recursion
+        $\bm{r}_{k+1}=(\bm{I}-\gamma\bm{K}_0)\bm{r}_k$ of last week's
+        Proposition 8.7, with $\bm{K}_0$ in the place of
+        $\bm{\Phi}\bm{\Phi}^{T}$
+\end{itemize}
+\begin{block}{This is last week's random-feature model}
+There only the output weights were trained, the model was linear in its
+parameters, and the kernel $\bm{\Phi}\bm{\Phi}^{T}$ was constant exactly.
+The question is whether a network in which \emph{all} weights are trained
+behaves the same way.
+\end{block}
+\end{frame}
+
+\begin{frame}{Lazy training: for wide networks the kernel freezes (Eq.~8.86)}
+\small
+\begin{block}{The result (Jacot, Gabriel and Hongler 2018)}
+With standard normal parameters and the output scaled as
+\[
+  f(x;\bm{\Theta})=\frac{1}{\sqrt{N}}\sum_{j=1}^{N}a_j\,\sigma(w_jx+b_j)
+\]
+(and correspondingly for deeper networks), the kernel at initialisation
+converges to a deterministic limit as $N\to\infty$ and does not move during
+training in that limit.  At finite width its change is bounded by a term of
+order $N^{-1/2}$.
+\end{block}
+\begin{block}{The mechanism is elementary}
+\begin{itemize}
+  \item The output is a sum of $N$ terms of size $N^{-1/2}$.  To change it
+        by $\mathcal{O}(1)$, each of the $3N$ parameters needs to move only
+        by $\mathcal{O}(N^{-1/2})$
+  \item Then the features $\sigma(w_jx+b_j)$ hardly change, and neither does
+        the kernel, which is built from them
+  \item The network fits the data without leaving its tangent plane at
+        $\bm{\Theta}_0$: \textbf{lazy training}
+\end{itemize}
+\end{block}
+\end{frame}
+
+\begin{frame}{The experiment (Figure 8.17 a, b)}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 331 0,clip]{ntk_lazy}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize\setlength{\tabcolsep}{3pt}
+A $\tanh$ network, $n=10$ points of $\sin\pi x$, $2000$ steps of gradient
+descent with $\gamma=1/\lambda_{\max}(\bm{K}_0)$.  Relative change of the
+kernel matrix and of the parameters, and the distance to the frozen-kernel
+prediction:\\[3pt]
+\begin{tabular}{rccc}
+\toprule
+$N$ & kernel & parameters & $\max|f-f^{\rm lin}|$\\
+\midrule
+$10$ & $1.3$ & $1.3$ & $0.20$\\
+$10^{2}$ & $0.15$ & $0.44$ & $0.039$\\
+$10^{3}$ & $0.017$ & $0.12$ & $0.0075$\\
+$10^{4}$ & $0.0018$ & $0.037$ & $0.0011$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item The parameters move as $N^{-1/2}$, as the argument says
+  \item The kernel changes by $130\%$ at $N=10$ and by $0.18\%$ at
+        $N=10^{4}$
+  \item $f^{\rm lin}$ is the prediction of the kernel \emph{frozen at
+        initialisation}; at $N=10^{4}$ it coincides with the trained network
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Two conclusions and a warning}
+\begin{enumerate}
+  \item \textbf{Optimisation.}  For a wide network gradient descent reaches
+        a global minimum of a non-convex cost, for a reason that fits in one
+        line: $\bm{r}(t)=e^{-\bm{K}_0t}\bm{r}(0)$
+  \item \textbf{Generalisation.}  The function it converges to is the one a
+        \emph{kernel method} with the kernel $K_0$ would give: the
+        interpolant closest to the initial function.  The generalisation of
+        a wide network is the benign overfitting of last week
+\end{enumerate}
+\begin{block}{The warning: the explanation proves too much}
+\begin{itemize}
+  \item In the lazy regime the hidden features do not change.  The network
+        learns \textbf{no representation}; a kernel fixed in advance would do
+        the same job
+  \item Networks of practical width are not in this regime -- the first row
+        of the table is one of them
+  \item That their features \emph{do} move is generally taken to be the
+        reason why they outperform kernel methods on images and text.  The
+        theory of that regime is much less complete
+\end{itemize}
+\end{block}
+The honest summary of the field: the experiments are ahead of the theorems.
+\end{frame}
+
+\begin{frame}{The spectral bias: low frequencies are learned first (Figure 8.17 c)}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\includegraphics[width=\textwidth,trim=634 0 0 0,clip]{ntk_lazy}
+\end{column}
+\begin{column}{0.57\textwidth}
+\footnotesize
+The solution $\bm{r}(t)=\sum_ie^{-\lambda_it}(\bm{v}_i^{T}\bm{r}_0)\bm{v}_i$
+also says in which \emph{order} things are learned: a component with
+eigenvalue $\lambda_i$ needs about $1/(\gamma\lambda_i)$ steps.
+\begin{itemize}
+  \item For smooth activations and low-dimensional inputs the eigenvectors
+        are ordered by smoothness; the eigenvalues fall quickly with the
+        frequency.  Width $4000$, $64$ points of $[0,1]$:
+        $1,\ 0.12,\ 0.020,\ 0.0068,\ 0.0022,\dots$
+  \item Target $\sum_{k=1}^{3}\sin2\pi kx$; fraction of each frequency left
+        in the residual:
+\end{itemize}
+\vspace{-4pt}
+\begin{center}
+\begin{tabular}{rccc}
+\toprule
+step & $k=1$ & $k=2$ & $k=3$\\
+\midrule
+$10$ & $0.17$ & $0.63$ & $0.77$\\
+$1000$ & $0.027$ & $0.16$ & $0.55$\\
+$10000$ & $0.012$ & $0.032$ & $0.35$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A blessing and a curse}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{block}{A blessing for noisy data}
+\begin{itemize}
+  \item A smooth signal plus noise: the noise lives in the high frequencies
+  \item They are learned last; stopping early leaves them out
+  \item The same mechanism as early stopping at the interpolation threshold
+        last week; one reason why overparametrised networks generalise
+\end{itemize}
+\end{block}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{block}{A curse when the solution has fine structure}
+\begin{itemize}
+  \item Then the fine structure is exactly what the optimiser postpones
+  \item This is a differential equation with more than one length scale:
+        boundary layers, turbulence, fast waves
+  \item We meet it at the end of today and repair it in week 4
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\begin{block}{What to take from the mathematics of deep learning (Section 8.15)}
+(1) Three errors, and the universal approximation theorem speaks about one.
+(2) Counting parameters does not predict generalisation.  (3) Gradient
+descent selects the solution, depending on where it starts and when it
+stops.  (4) A wide network trains like a linear model with a fixed kernel,
+smooth components first.  (5) None of this is yet a theory of the networks
+used in practice.
+\end{block}
+\end{frame}
+
+\begin{insight}[reading a training curve]
+\question{You train a wide network on a smooth target with a little noise,
+and the training error falls quickly at first, then very slowly for a long
+time, while the validation error starts to rise.  Explain both phases with
+the eigenvalues of the tangent kernel.  What would change if you multiplied
+the standard deviation of the hidden weights by eight?}
+\answer{Fast phase: the components of the residual along eigenvectors with
+large $\lambda_i$ -- the smooth part of the target -- decay as
+$e^{-\lambda_it}$.  Slow phase: what is left lies along eigenvectors with
+small $\lambda_i$, oscillating functions, and that is where the noise is;
+fitting it lowers the training error and raises the validation error, so
+this is the place to stop.  Larger hidden weights make the units vary faster
+with $x$; the eigenvalues then fall off more slowly with frequency, so high
+frequencies are learned sooner -- good if the target has fine structure, bad
+if it is noise.  (An exercise in Chapter 8, and one line to change in the
+notebook.)}
+\end{insight}
+
+%% ====================================================================
+%% Part 4: the first differential equations
+%% ====================================================================
+
+\begin{frame}{A network with no data: the equation is the cost (Section 9.1)}
+\small
+An ordinary differential equation
+$\;f\big(x,g(x),g'(x),\dots,g^{(n)}(x)\big)=0\;$ with initial or boundary
+conditions.
+\begin{block}{The trial solution (Eq.~9.2; Lagaris, Likas and Fotiadis 1998)}
+\[
+  g_t(x,P)=h_1(x)+h_2\big(x,N(x,P)\big)
+\]
+with $N(x,P)$ a neural network with parameters $P$; $h_1$ alone satisfies
+the conditions, and $h_2$ makes the contribution of the network
+\emph{vanish} where they are imposed.  The conditions hold \textbf{exactly},
+for any $P$, including the random initial values.
+\end{block}
+\begin{block}{The cost function (Eq.~9.3)}
+The mean squared residual on $N$ collocation points $x_i$,
+\[
+  C(P)=\frac1N\sum_{i=1}^{N}
+  \Big(f\big(x_i,g_t(x_i),g_t'(x_i),\dots,g_t^{(n)}(x_i)\big)\Big)^{2}.
+\]
+\end{block}
+\begin{itemize}
+  \item No labelled data: the $x_i$ are points where we enforce the
+        equation, not measurements
+  \item Driving the residual to zero \emph{is} training; the converged
+        network \emph{is} the solution
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Two examples of trial solutions, and the new derivative (Sections 9.2--9.5)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{Exponential decay (Section 9.3)}
+$g'(x)=-\kappa\,g(x)$, $g(0)=g_0$:
+\[
+  g_t(x,P)=g_0+x\,N(x,P),
+\]
+residual $r=g_t'+\kappa g_t$.
+\end{block}
+\begin{block}{The Poisson equation (Section 9.5)}
+$-g''(x)=f(x)$, $g(0)=g(1)=0$:
+\[
+  g_t(x,P)=x(1-x)\,N(x,P),
+\]
+residual $r=-g_t''-f$.  With $f=(3x+x^{2})e^{x}$ the exact solution is
+$g=x(1-x)e^{x}$.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{What is new}
+The cost contains derivatives of the network with respect to its
+\textbf{input} $x$, and we then differentiate the cost with respect to the
+\textbf{parameters} $P$.
+\end{block}
+\begin{itemize}
+  \item By hand: forward-mode recursions through the layers (Section 9.2,
+        Eqs.~9.5--9.6), as the lecture notes do with their own NumPy network
+  \item With automatic differentiation: \texttt{jax.grad} with respect to
+        $x$, inside a cost that is then differentiated with respect to $P$
+  \item The second derivative of the network needs $f''$: for ReLU it
+        vanishes identically (Figure 9.1)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The Poisson equation in JAX (\texttt{first\_equations.py})}
+\begin{columns}[T]
+\begin{column}{0.62\textwidth}
+\begin{lstlisting}
+import jax, jax.numpy as jnp
+
+def network(P, x, act=jnp.tanh):
+    """N(x, P) for a scalar x; the output layer is linear."""
+    a = jnp.array([x])
+    for W, b in P[:-1]:
+        a = act(a @ W + b)
+    W, b = P[-1]
+    return (a @ W + b)[0]
+
+f = lambda x: (3 * x + x**2) * jnp.exp(x)
+x = jnp.linspace(0.0, 1.0, 60)            # collocation points
+
+# the trial solution: g_t(0) = g_t(1) = 0 for every P
+trial = lambda P, x: x * (1 - x) * network(P, x)
+d2trial = jax.grad(jax.grad(trial, argnums=1), argnums=1)
+
+def cost(P):                              # mean squared residual
+    r = jax.vmap(lambda x: -d2trial(P, x) - f(x))(x)
+    return jnp.mean(r**2)
+
+# Adam uses jax.grad(cost)
+P = adam(cost, init([1, 20, 20, 1]), steps=3000)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.36\textwidth}
+\small
+\begin{itemize}
+  \item \texttt{argnums=1}: differentiate with respect to $x$, twice
+  \item \texttt{jax.vmap}: the residual at all collocation points
+  \item \texttt{adam} and \texttt{init} are fifteen lines, in the notebook
+  \item The network of the first hour, unchanged; only the cost is new
+\end{itemize}
+\begin{block}{Compare}
+The backward pass we wrote by hand an hour ago is what
+\texttt{jax.grad(cost)} does here -- through the two derivatives with respect
+to $x$ as well.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What comes out, and the honest comparison (Figure 9.2)}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\includegraphics[width=\textwidth]{ode_solutions}\par
+{\scriptsize Lecture notes Figure 9.2 (the NumPy network of Chapter 9):
+exponential decay, logistic growth and the Poisson equation against the
+exact solutions.}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+The JAX code of the previous frame, a $[1,20,20,1]$ network, $3000$ Adam
+steps:\\[2pt]
+\begin{tabular}{lc}
+\toprule
+ & max error\\
+\midrule
+decay (relative) & $1.7\times10^{-3}$\\
+Poisson, $\tanh$ & $1.7\times10^{-5}$\\
+Poisson, GELU & $1.2\times10^{-4}$\\
+Poisson, ReLU & $5.6\times10^{-2}$\\
+\midrule
+finite differences, $h=10^{-2}$ & $2.2\times10^{-5}$\\
+finite differences, $h=10^{-3}$ & $2.2\times10^{-7}$\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item ReLU: $\max|N''|=0$ exactly; the network cannot solve a second-order
+        equation
+  \item In one dimension the tridiagonal solve wins, by orders of magnitude
+        in time.  The value of the example is \emph{verification}
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{1pt}
+{\footnotesize The last digits depend on the platform and the JAX version:
+these are long Adam descents on non-convex costs.}
+\end{frame}
+
+\begin{frame}{The spectral bias in action: a solution with two scales (Figure 9.8 a)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 649 0,clip]{pinn_extensions}
+\end{column}
+\begin{column}{0.52\textwidth}
+\footnotesize
+The same Poisson equation, with a right-hand side such that
+\[
+  g(x)=\sin2\pi x+\tfrac{1}{10}\sin40\pi x .
+\]
+\begin{itemize}
+  \item The plain network fails completely: after $20\,000$ Adam steps the
+        relative error is $3.4$ -- worse than the zero function
+  \item Two facts conspire.  The network learns the fast wave \emph{last}
+        (spectral bias); the residual weighs an error of frequency $k$ with
+        $k^{4}$, so the loss asks for the fast wave \emph{first}
+  \item Giving the network random Fourier features of $x$ instead of $x$
+        changes its tangent kernel: relative error $2.7\times10^{-3}$ with the
+        same budget
+\end{itemize}
+\begin{block}{Week 4}
+Why this works, what it costs, and the other extensions of the basic method
+(lecture notes Sections 9.12 and 9.13).
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Summary of week 2}
+\begin{itemize}
+  \item \textbf{Backpropagation} is the chain rule applied backwards through
+        the layers: four equations, the cost of two forward passes, and
+        identical to reverse-mode automatic differentiation
+  \item The error reaching a layer is a product of weight matrices and
+        activation derivatives: hence vanishing and exploding gradients, and
+        hence ReLU-like activations, variance-preserving initialisation,
+        normalisation and clipping
+  \item For a wide network the output follows a \textbf{linear} equation
+        with a fixed positive kernel: gradient descent reaches a global
+        minimum, and the result is a kernel interpolant
+  \item The eigenvalues of that kernel fall with frequency: smooth
+        components are learned first -- good against noise, bad for
+        multi-scale solutions
+  \item A differential equation is solved by a network without data: a trial
+        solution that satisfies the conditions, the residual as cost, and
+        derivatives with respect to the input by automatic differentiation
+\end{itemize}
+\begin{block}{Next week}
+Partial differential equations -- the diffusion and wave equations -- and
+physics-informed neural networks: the conditions as soft constraints, the
+weights of the composite cost, inverse problems, and the Black-Scholes
+equation (lecture notes Sections 9.6--9.11).
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday February 5, 08:15)}
+\begin{enumerate}
+  \item \textbf{Projects:} form groups and settle the topic of the first
+        project
+  \item \textbf{Run the notebook of the week} (\texttt{week2.ipynb}): the
+        backward pass against \texttt{jax.grad}, the tangent kernel of wide
+        networks, the spectral bias, and the first differential equations.
+        Then
+  \begin{itemize}
+    \item extend the hand-written backward pass to a sigmoid output with
+          the cross entropy and verify $\bm{\delta}^{L}=\bm{a}^{L}-\bm{y}$
+    \item compute the Jacobian of the one-hidden-layer network with
+          \texttt{jax.jacobian} and compare with the formula used in the
+          notebook
+    \item vary the scale of the hidden weights in the spectral-bias
+          experiment between $1$ and $16$
+    \item solve the logistic equation $g'=\alpha g(A-g)$, $g(0)=g_0$, with
+          a trial solution of your own, and compare with forward Euler
+  \end{itemize}
+  \item \textbf{For those who prefer PyTorch or TensorFlow:} the notebook
+        ends with the MNIST classifier in PyTorch; rewrite the Poisson solver
+        with \texttt{torch.autograd.grad}
+  \item \textbf{Read} Sections 9.6--9.11 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item J.~Berner, P.~Grohs, G.~Kutyniok and P.~Petersen, \emph{The Modern
+        Mathematics of Deep Learning}, in \emph{Mathematical Aspects of Deep
+        Learning}, Cambridge University Press (2022)
+  \item A.~Jacot, F.~Gabriel and C.~Hongler, \emph{Neural tangent kernel:
+        Convergence and generalization in neural networks}, NeurIPS (2018)
+  \item L.~Chizat, E.~Oyallon and F.~Bach, \emph{On lazy training in
+        differentiable programming}, NeurIPS (2019)
+  \item N.~Rahaman et al., \emph{On the spectral bias of neural networks},
+        ICML (2019)
+  \item X.~Glorot and Y.~Bengio, \emph{Understanding the difficulty of
+        training deep feedforward neural networks}, AISTATS (2010)
+  \item I.~E.~Lagaris, A.~Likas and D.~I.~Fotiadis, \emph{Artificial neural
+        networks for solving ordinary and partial differential equations},
+        IEEE Trans.\ Neural Networks \textbf{9}, 987 (1998)
+  \item M.~Tancik et al., \emph{Fourier features let networks learn high
+        frequency functions in low dimensional domains}, NeurIPS (2020)
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning}, MIT
+        Press (2016), Chapters 6--8; S.~Raschka, Y.~Liu and V.~Mirjalili,
+        \emph{Machine Learning with PyTorch and Scikit-Learn}, Packt (2022),
+        Chapters 11 and 12
+\end{itemize}
+\end{frame}
+
+\end{document}

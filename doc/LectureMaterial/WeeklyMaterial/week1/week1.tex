@@ -1,0 +1,1023 @@
+%% FYS5429/9429, spring 2027.  Week 1, Friday January 22, 2027.
+%% Presentation of the course and the projects, a reminder of the basic
+%% ingredients of machine learning, and the first part of the mathematics of
+%% deep learning: what a network can represent, the three errors, the double
+%% descent and the implicit bias of gradient descent.  The lecture ends with
+%% the notation and the feed-forward equations needed for week 2.
+%% Sources: doc/src/week1/week1.do.txt of the FYS5429 repository (the 2026
+%% lecture), Chapter 8 of the lecture notes (doc/BookML/chapter8.tex),
+%% Sections 8.3-8.5, 8.7 and the new Section 8.15, which follows Berner,
+%% Grohs, Kutyniok and Petersen, "The Modern Mathematics of Deep Learning".
+%% Equation, figure, theorem and section numbers are those of chapter8.tex as
+%% of 2026-12-06 (after Section 8.15 was added).
+%% Figures come from doc/BookML/BookFigures/chapter08_neural_networks; the
+%% code behind them is in week1.ipynb.
+%% Build:  pdflatex week1.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{../../../BookFigures/chapter08_neural_networks/}{../../../BookFigures/chapter09_differential_equations/}{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 1: Presentation of the Course, and the Mathematics of Deep Learning}
+\subtitle{The plan for the semester and the projects, a reminder of the basic
+  ingredients of machine learning, and what can be said mathematically about
+  why neural networks work\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday January 22, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 1}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The course:} practicalities, what we cover in 2027, the
+        lecture notes, and the projects that define the course
+  \item \textbf{A reminder:} types of machine learning, and the four
+        ingredients of any method -- data, model, cost function, optimiser
+  \item \textbf{Why neural networks in the physical sciences:} the
+        variational principle of quantum mechanics as a learning problem
+  \item \textbf{The mathematics of deep learning, part I:} what a network
+        can represent (universal approximation, width, depth, dimension), the
+        three errors of a trained network, the double descent and the
+        implicit bias of gradient descent
+  \item \textbf{The equations of a neural network:} notation, the
+        feed-forward pass and the cost function, as preparation for
+        backpropagation next week
+\end{itemize}
+\textbf{Lab session:} Fridays 08:15--10:00.  For next week: a short project
+proposal, see the last frames.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 8, Sections 8.1--8.5, 8.7 and
+8.15.1--8.15.2.  Goodfellow et al.\ Chapters 6 and 7; Raschka et al.\ Chapter
+11; Berner et al., \emph{The Modern Mathematics of Deep Learning}, Sections
+1.1 and 1.2.
+\end{frame}
+
+%% ====================================================================
+%% Part 1: the course
+%% ====================================================================
+
+\begin{frame}{Practicalities}
+\begin{itemize}
+  \item \textbf{Lectures:} Fridays 14:15--16:00, Kristian Birkelands
+        auditorium, the Physics building
+  \item \textbf{Lab and exercise sessions:} Fridays 08:15--10:00, room
+        F{\O}434, the Physics building
+  \item \textbf{No exam.}  Two projects, each counting 50\% of the final
+        grade, or alternatively one long project counting 100\%
+  \item The projects define the content of the course; the format can be
+        agreed upon by the participants.  Groups of two to three are ideal
+  \item The lab sessions are largely devoted to work on the projects
+  \item All information at
+        \url{https://github.com/CompPhysics/AdvancedMachineLearning}
+  \item Permanent Zoom link for the whole semester:
+        \url{https://uio.zoom.us/my/mortenhj}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What the course covers in 2027}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{block}{Deep learning}
+\begin{enumerate}
+  \item Feed-forward neural networks and their mathematics
+  \item \textbf{Neural networks for differential equations:
+        physics-informed neural networks (PINNs) and their extensions}
+  \item Recurrent neural networks (RNNs)
+  \item Convolutional neural networks (CNNs)
+  \item Autoencoders and principal component analysis
+  \item Transformers
+\end{enumerate}
+\end{block}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{block}{Generative methods}
+\begin{enumerate}
+  \item Basics of generative models
+  \item Boltzmann machines and energy-based methods
+  \item Variational autoencoders (VAEs)
+  \item Diffusion models and normalizing flows
+  \item Generative adversarial networks (GANs)
+\end{enumerate}
+\end{block}
+\footnotesize
+\textbf{Not covered here:} reinforcement learning and AI agents for science
+-- these are the topics of the new course FYS4425.  For AI agents see also
+\url{https://agents4science.github.io/Class/curriculum.html}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{New this year: differential equations as a red thread}
+\begin{itemize}
+  \item A differential equation is a learning problem \emph{without labels}:
+        the residual of the equation is the cost function, and the converged
+        network is the solution
+  \item We spend the first weeks on this: networks for ordinary and partial
+        differential equations, PINNs, and what comes after the basic PINN --
+        error estimates, multi-scale problems and Fourier features, the deep
+        Ritz method, and equations in very high dimension
+  \item It is also where the \textbf{mathematics of deep learning} becomes
+        concrete: why a network learns smooth functions first is the same
+        question as why a PINN fails on a solution with two length scales
+  \item The differential equations return later in the course:
+        recurrent networks for time-dependent problems, and diffusion models,
+        which are built on a stochastic differential equation
+\end{itemize}
+\begin{block}{This week and the next}
+The mathematics of neural networks (lecture notes Chapter 8); the first
+differential equations appear at the end of week 2 (Chapter 9).
+\end{block}
+\end{frame}
+
+\begin{frame}{Lecture notes and textbooks}
+\small
+\begin{block}{Lecture notes}
+\emph{Machine Learning and the Physical Sciences}: Chapters 8--17 cover this
+course.  PDF, Jupyter-book and the programs of every chapter are linked from
+the course page.  Each week comes with slides and a Jupyter notebook with the
+code behind every figure.
+\end{block}
+\begin{block}{Other texts, all with code on GitHub}
+\begin{itemize}
+  \item Goodfellow, Bengio and Courville, \emph{Deep Learning},
+        \url{https://www.deeplearningbook.org/}
+  \item Raschka, Liu and Mirjalili, \emph{Machine Learning with PyTorch and
+        Scikit-Learn}
+  \item Foster, \emph{Generative Deep Learning} (second edition)
+  \item Babcock and Bali, \emph{Generative AI with Python and TensorFlow 2}
+\end{itemize}
+\end{block}
+\begin{block}{For the mathematics}
+Berner, Grohs, Kutyniok and Petersen, \emph{The Modern Mathematics of Deep
+Learning}, in \emph{Mathematical Aspects of Deep Learning}, Cambridge
+University Press (2022); also at \url{https://arxiv.org/abs/2105.04026}
+\end{block}
+\end{frame}
+
+\begin{frame}{The projects: an overarching view}
+The course can be used as a self-study course, and many of you will want to
+work on a project related to your thesis or research.  We have usually
+followed a handful of paths.
+\begin{block}{Paths linked to the first part of the lectures}
+\begin{itemize}
+  \item \textbf{PINNs:} selected partial differential equations solved with
+        neural networks, extended to recurrent networks or autoencoders; one
+        project, or a semester-long one
+  \item \textbf{Classification:} your own data, or data suggested by us,
+        with NNs, CNNs and autoencoders (RNNs if the data have a time
+        dependence); can be extended with generative methods
+  \item \textbf{Mathematics of deep learning:} networks for regression and
+        classification developed so that every practical behaviour --
+        convergence, generalisation -- is tied to its mathematical
+        explanation
+  \item \textbf{High-performance computing:} feed-forward networks as
+        numerical algorithms, their linear algebra and numerical stability,
+        and performance modelling on CPUs and GPUs
+\end{itemize}
+\end{block}
+\end{frame}
+
+\begin{frame}{The projects: more paths}
+\begin{itemize}
+  \item \textbf{Write your own CNN or RNN (or a light language model) from
+        scratch:} object-oriented, flexible code with several cost
+        functions, compared with PyTorch or TensorFlow/Keras
+  \item \textbf{Generative modelling:} discriminative models learn decision
+        boundaries, generative models learn probability distributions; a
+        unified mathematical and computational study of VAEs, Boltzmann
+        machines and diffusion models
+  \item \textbf{Reinforcement learning and generative models as PDE
+        problems:} Hamilton--Jacobi--Bellman equations for control,
+        Fokker--Planck equations and stochastic differential equations for
+        diffusion models
+  \item \textbf{New methods:} the parametric matrix model (PMM), see
+        \url{https://www.nature.com/articles/s41467-025-61362-4}, compared
+        with PINNs on differential equations or on classification problems
+  \item \textbf{Your own data and your own hobby horses:} the most relevant
+        method applied to data from your thesis or research
+\end{itemize}
+\vspace{2pt}
+For the coding you decide yourselves: your own code, or libraries such as
+PyTorch, TensorFlow/Keras or JAX.  \textbf{Feel free to propose other themes.}
+\end{frame}
+
+\begin{frame}{Projects and the final grade, and the first homework}
+\begin{block}{The grade}
+\begin{enumerate}
+  \item Two projects which count 50\% each, or
+  \item one project which counts 100\%; then we need a short status report
+        (one to two pages) at the deadline of the first project
+\end{enumerate}
+The deadlines will be announced on the course page.  Examples of earlier
+projects are in the \texttt{doc/Projects/ProjectExamples} folder of the course
+repository, and the rules for the use of large language models are in
+\texttt{LLM\_Usage\_Declaration\_Guidelines.md}.
+\end{block}
+\begin{block}{First homework, for the lab session next week}
+\begin{itemize}
+  \item Take some time to identify the topic you find most interesting
+  \item If possible, prepare a short proposal of three to five slides
+        outlining your idea; you will be able to present it briefly during
+        the lab session
+  \item This is also the best opportunity to find project partners
+\end{itemize}
+\end{block}
+\end{frame}
+
+\begin{frame}{Test yourself: what we assume you have seen}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{block}{Deep learning}
+\begin{enumerate}
+  \item Describe the architecture of a feed-forward neural network
+  \item What is an activation function?  Name and explain three
+  \item Your network overfits the training set.  What can you do?
+  \item What is the vanishing-gradient problem, and how do you know that
+        gradients explode?
+  \item How do $L_1$ and $L_2$ regularisation affect a network?
+  \item Describe the architecture of a convolutional network
+\end{enumerate}
+\end{block}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{block}{Optimisation and analysis of results}
+\begin{enumerate}
+  \item Which root-finding method is behind all gradient methods, and why
+        do we introduce a learning rate instead of using it?
+  \item What happens with a momentum parameter too close to one?
+  \item Why stochastic gradient descent, and which parameters must be tuned?
+  \item How do you assess overfitting and underfitting?
+  \item Why training, validation and test sets?  Why resampling?
+\end{enumerate}
+\end{block}
+\end{column}
+\end{columns}
+\vspace{3pt}
+If several of these are unfamiliar: Chapters 3, 4 and 8 of the lecture notes
+are the place to start.
+\end{frame}
+
+%% ====================================================================
+%% Part 2: a reminder
+%% ====================================================================
+
+\begin{frame}{Types of machine learning}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{itemize}
+  \item \textbf{Supervised learning:} data with labels; learn the map from
+        input to label (regression, classification)
+  \item \textbf{Unsupervised learning:} data without labels; find structure
+        (clustering, dimensionality reduction, density estimation)
+  \item \textbf{Reinforcement learning:} an agent learns from the rewards of
+        its own actions
+\end{itemize}
+A second, independent division is the one that organises this course:
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{block}{Discriminative}
+models $p(y\,|\,\bm{x})$: given an input, what is the label?
+\end{block}
+\begin{block}{Generative}
+models $p(\bm{x})$ or $p(\bm{x},y)$: what do the data look like, and how do
+we draw new samples?
+\end{block}
+\end{column}
+\end{columns}
+\vspace{4pt}
+\begin{itemize}
+  \item A discriminative model needs labels and cannot produce new data; a
+        generative model must be \emph{probabilistic}, since it has to
+        reproduce the randomness of the data
+  \item The first half of the course is discriminative (NNs, RNNs, CNNs),
+        the second half generative (Boltzmann machines, VAEs, diffusion
+        models, GANs); differential equations belong to both
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The four ingredients, on the simplest example}
+Every method in this course is the same four choices.  For ordinary least
+squares:
+\begin{enumerate}
+  \item \textbf{Data} $\{(\bm{x}_i,y_i)\}_{i=1}^{n}$, collected in a design
+        matrix $\bm{X}\in\mathbb{R}^{n\times p}$ and a vector $\bm{y}$
+  \item \textbf{Model} $\tilde{\bm{y}}=\bm{X}\bm{\theta}$, linear in the
+        parameters $\bm{\theta}$
+  \item \textbf{Cost function}
+        \[
+          C(\bm{\theta})=\frac1n\left\|\bm{y}-\bm{X}\bm{\theta}\right\|_2^2
+        \]
+  \item \textbf{Optimiser:} here the minimum is known in closed form,
+        \[
+          \hat{\bm{\theta}}_{\rm OLS}=\left(\bm{X}^{T}\bm{X}\right)^{-1}\bm{X}^{T}\bm{y}
+        \]
+\end{enumerate}
+\begin{block}{What changes for a neural network}
+The model becomes non-linear in $\bm{\theta}$.  Then the cost is no longer
+convex, there is no closed form, and the optimiser becomes part of the
+method -- and, as we shall see today, part of the \emph{model}.
+\end{block}
+\end{frame}
+
+\begin{frame}{From ordinary least squares to Ridge and Lasso}
+Adding a penalty to the cost function controls the size of the parameters:
+\[
+  C_{\rm Ridge}(\bm{\theta})=\frac1n\left\|\bm{y}-\bm{X}\bm{\theta}\right\|_2^2
+     +\lambda\left\|\bm{\theta}\right\|_2^2,
+  \qquad
+  C_{\rm Lasso}(\bm{\theta})=\frac1n\left\|\bm{y}-\bm{X}\bm{\theta}\right\|_2^2
+     +\lambda\left\|\bm{\theta}\right\|_1 .
+\]
+\begin{itemize}
+  \item Ridge has the closed form
+        $\hat{\bm{\theta}}_{\rm Ridge}=(\bm{X}^{T}\bm{X}+n\lambda\bm{I})^{-1}\bm{X}^{T}\bm{y}$:
+        every singular direction of $\bm{X}$ is shrunk, the weak ones most
+  \item Lasso has no closed form and sets parameters exactly to zero
+  \item $\lambda$ is a \emph{hyperparameter}, chosen by cross-validation: it
+        trades bias against variance
+\end{itemize}
+\begin{block}{Keep this in mind for the next hour}
+For a linear model, more parameters than data points ($p>n$) means that
+$\bm{X}^{T}\bm{X}$ is singular and that infinitely many $\bm{\theta}$ fit the
+data perfectly.  Classical statistics treats this as a disaster to be
+prevented with $\lambda>0$.  Deep learning lives there.
+\end{block}
+\end{frame}
+
+%% ====================================================================
+%% Part 3: why neural networks in the physical sciences
+%% ====================================================================
+
+\begin{frame}{Why neural networks in physics: the variational principle}
+Given a Hamiltonian $H$ and a trial wave function $\Psi_T$ with parameters
+$\bm{\alpha}$, the variational principle states that
+\[
+  E[\bm{\alpha}] =
+  \frac{\int d\bm{R}\,\Psi^{\ast}_T(\bm{R};\bm{\alpha})H(\bm{R})\Psi_T(\bm{R};\bm{\alpha})}
+       {\int d\bm{R}\,\Psi^{\ast}_T(\bm{R};\bm{\alpha})\Psi_T(\bm{R};\bm{\alpha})}
+  \;\ge\; E_0 ,
+\]
+an upper bound to the ground-state energy $E_0$.
+\begin{itemize}
+  \item The integrals are over all $3N$ coordinates of $N$ particles;
+        quadrature on a grid is out of the question
+  \item Define the probability distribution and the \emph{local energy}
+\[
+  P(\bm{R};\bm{\alpha})=\frac{\left|\Psi_T(\bm{R};\bm{\alpha})\right|^2}
+      {\int \left|\Psi_T(\bm{R};\bm{\alpha})\right|^2d\bm{R}},
+  \qquad
+  E_L(\bm{R};\bm{\alpha})=\frac{1}{\Psi_T(\bm{R};\bm{\alpha})}H\Psi_T(\bm{R};\bm{\alpha}),
+\]
+  \item Then the energy is an expectation value, estimated by Monte Carlo
+        sampling,
+\[
+  E[\bm{\alpha}]=\int P(\bm{R};\bm{\alpha})E_L(\bm{R};\bm{\alpha})\,d\bm{R}
+  \approx\frac1M\sum_{i=1}^{M}E_L(\bm{R}_i;\bm{\alpha}).
+\]
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The variational principle is a learning problem}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\begin{itemize}
+  \item The \textbf{model} is the trial wave function, the \textbf{cost
+        function} is the energy, the \textbf{data} are the Monte Carlo
+        samples
+  \item With $\bar{\Psi}_i=\partial\Psi/\partial\alpha_i$ the gradient is
+\[
+  \frac{\partial E}{\partial\alpha_i}=
+  2\left(\Big\langle\frac{\bar{\Psi}_i}{\Psi}E_L\Big\rangle
+  -\Big\langle\frac{\bar{\Psi}_i}{\Psi}\Big\rangle\langle E_L\rangle\right),
+\]
+        two expectation values, evaluated by sampling and fed to a stochastic
+        gradient method
+  \item Replace the hand-made trial function by a \textbf{neural network}:
+        neural-network quantum states
+\end{itemize}
+\end{column}
+\begin{column}{0.43\textwidth}
+\begin{block}{Why should that work?}
+Because a network can approximate any continuous function -- the universal
+approximation theorem, which is where the mathematics of today starts.
+\end{block}
+\begin{block}{The link to differential equations}
+The Schr\"odinger equation is solved here by minimising an \emph{energy},
+not a residual.  For other equations this is the \emph{deep Ritz method},
+one of the extensions of PINNs we meet in week 4 (lecture notes Section
+9.13.2).
+\end{block}
+\end{column}
+\end{columns}
+\vspace{2pt}
+{\footnotesize Recent example: the homogeneous electron gas with neural-network
+quantum states, Pescia et al., \url{https://doi.org/10.48550/arXiv.2305.07240}.}
+\end{frame}
+
+\begin{frame}{Predictions, correlations and what we want from a model}
+\begin{itemize}
+  \item Machine learning as usually practised asks for \textbf{predictions}:
+        an algorithm that learns patterns from data and applies them to new
+        data, with the quality of the prediction as the only concern
+  \item A discipline-based approach -- physics, chemistry, bioscience,
+        geoscience -- asks for more: error estimates, and an understanding of
+        the mechanism behind the data.  Correlation is symmetric; causation
+        is directional
+  \item The language for both is probability.  Bayes' theorem,
+\[
+  p(X\,|\,Y)=\frac{p(Y\,|\,X)\,p(X)}{\sum_{i}p(Y\,|\,X=x_i)\,p(x_i)},
+\]
+        with the likelihood $p(Y\,|\,X)$, the prior $p(X)$ and the posterior
+        $p(X\,|\,Y)$, returns in the second half of the course, where the
+        models are probability distributions
+\end{itemize}
+\begin{block}{The question for today}
+Before asking what a network has learned, we should ask what can be
+\emph{guaranteed} about it.  That is the subject of the rest of this lecture.
+\end{block}
+\end{frame}
+
+%% ====================================================================
+%% Part 4: the mathematics of deep learning, part I
+%% ====================================================================
+
+\begin{frame}{The object: a feed-forward network as a set of functions}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\includegraphics[width=\textwidth]{8-mlp}\par
+{\scriptsize Lecture notes Figure 8.5.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item An architecture -- the number of layers, their widths, the
+        activation function -- defines a \textbf{set of functions}
+\[
+  \mathcal{F}=\left\{f(\,\cdot\,;\bm{\Theta})\right\},
+\]
+        one for each value of the parameters $\bm{\Theta}$ (all weights and
+        biases)
+  \item Training picks one element of $\mathcal{F}$
+\end{itemize}
+\begin{block}{Three questions}
+\begin{enumerate}
+  \item How rich is $\mathcal{F}$?  (approximation)
+  \item Does training find a good element?  (optimisation)
+  \item Is a function that is good on the data good elsewhere?
+        (generalisation)
+\end{enumerate}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The universal approximation theorem}
+\begin{block}{The classical statement (Cybenko 1989; Hornik, Stinchcombe and White 1989)}
+Let $\sigma$ be continuous and sigmoidal, $\sigma(z)\to1$ for $z\to\infty$
+and $\sigma(z)\to0$ for $z\to-\infty$, and let $F$ be continuous on
+$[0,1]^{d}$.  For every $\epsilon>0$ there are $N$, $\bm{w}_j$, $b_j$ and
+$v_j$ such that
+\[
+  \Big|F(\bm{x})-\sum_{j=1}^{N}v_j\,\sigma\big(\bm{w}_j^{T}\bm{x}+b_j\big)\Big|<\epsilon
+  \qquad\text{for all }\bm{x}\in[0,1]^{d}.
+\]
+\end{block}
+\begin{itemize}
+  \item One hidden layer is enough, if it is wide enough
+  \item The conditions on $\sigma$ (bounded, monotone) were convenient for
+        the first proofs; they are sufficient, not necessary
+\end{itemize}
+\begin{block}{The sharp statement (Leshno, Lin, Pinkus and Schocken 1993)}
+A network with one hidden layer is a universal approximator \textbf{if and
+only if the activation function is not a polynomial}.  It is the
+architecture, not the sigmoid, that confers universality -- ReLU, tanh and
+GELU all qualify.
+\end{block}
+\end{frame}
+
+\begin{frame}{What the theorem does not say}
+The theorem is an \emph{existence} statement.  It is silent on three things:
+\begin{enumerate}
+  \item \textbf{How many} hidden units are needed for a given accuracy
+  \item \textbf{Whether training finds} the weights whose existence it
+        guarantees
+  \item \textbf{What happens outside the training data}
+\end{enumerate}
+\vspace{4pt}
+\begin{block}{A parallel from real analysis}
+The Weierstrass theorem says that polynomials approximate any continuous
+function on an interval.  Nobody concludes from it that a polynomial of
+degree fifty is a good way to fit fifty data points.
+\end{block}
+The rest of this lecture takes the three points one at a time.  The first
+has satisfactory answers; the other two are where the modern theory starts.
+\end{frame}
+
+\begin{frame}{How wide?  A network we can write down (Theorem 8.2, Figure 8.4)}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\small
+\begin{block}{Theorem 8.2}
+If $F$ is $L$-Lipschitz on $[a,b]$, then for every $N$ there is a network
+with one hidden layer of $N$ ReLU units with
+\[
+  \sup_{x\in[a,b]}\left|F(x)-g(x)\right|\le\frac{L(b-a)}{2N}.
+\]
+\end{block}
+\begin{itemize}
+  \item Proof by construction: the network is the piecewise linear
+        interpolant of $F$ on $N$ intervals; each ReLU unit supplies one kink
+  \item For a smooth target the error falls as $N^{-2}$
+  \item Panel (b): what Adam finds at the same width is worse than what we
+        can write down -- by a factor of up to five
+\end{itemize}
+\end{column}
+\begin{column}{0.55\textwidth}
+\includegraphics[width=\textwidth]{universal_construction}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The curse of dimensionality, and one way out (Eq.~8.12, Theorem 8.3)}
+\small
+\begin{itemize}
+  \item Repeat the construction on $[0,1]^{d}$: a grid of side $h$ has
+        $h^{-d}$ cells, so for an $L$-Lipschitz target
+\[
+  N\sim\left(\frac{L\sqrt{d}}{2\epsilon}\right)^{d},
+  \qquad\text{with } L=1,\ \epsilon=0.1:\quad
+  d=1:\;5\ \text{units},\quad d=3:\;10^{3},\quad d=10:\;10^{12}.
+\]
+  \item No construction avoids this: with $N$ parameters no method does
+        better than $N^{-1/d}$ uniformly over all Lipschitz functions
+        (DeVore, Howard and Micchelli 1989)
+\end{itemize}
+\begin{block}{Barron's theorem (1993)}
+If the Fourier transform of $F$ has a finite first moment,
+$C_F=\int\|\bm{\omega}\||\hat{F}(\bm{\omega})|\,d\bm{\omega}<\infty$, there is a
+network with $N$ sigmoidal units with
+\[
+  \int\left|F(\bm{x})-g(\bm{x})\right|^{2}\mu(d\bm{x})\le\frac{(2rC_F)^{2}}{N}
+\]
+-- a rate $N^{-1/2}$ in the error, \textbf{in every dimension}.
+\end{block}
+The curse is a property of the \emph{class of targets}, not of the network.
+The functions we meet in practice are not arbitrary Lipschitz functions.
+\end{frame}
+
+\begin{frame}{Why depth?  An exact separation (Theorem 8.6, Figure 8.3)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{itemize}
+  \item The tent map
+        $s(x)=2\,\mathrm{ReLU}(x)-4\,\mathrm{ReLU}(x-\tfrac12)$ on $[0,1]$
+        is a layer of two ReLU units
+  \item Composing it $k$ times, $s_k=s\circ\cdots\circ s$, gives a sawtooth
+        with $2^{k-1}$ teeth from a network with $2k$ units
+  \item A network with \emph{one} hidden layer needs a kink for every
+        change of slope
+\end{itemize}
+\begin{block}{Theorem 8.6}
+A one-hidden-layer ReLU network with $N\le2^{k}-2$ units has
+$\sup_x|g(x)-s_k(x)|\ge\tfrac12$.
+\end{block}
+Depth $k$ with $2k$ units against width $2^{k}$: composition creates
+oscillations exponentially faster than addition.
+\end{column}
+\begin{column}{0.51\textwidth}
+\includegraphics[width=\textwidth]{depth_separation}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what does the theorem buy us?]
+\question{A colleague argues: ``By the universal approximation theorem a
+network with one hidden layer can represent the solution of my partial
+differential equation in six dimensions to any accuracy.  So I only need to
+make it wide enough and train it.''  Name two things that are wrong with the
+argument, and one thing that could rescue it.}
+\answer{(1) \emph{Wide enough} may mean $\epsilon^{-6}$ units: the theorem
+gives no rate, and for a generic function the rate is the cursed one.
+(2) Existence of good weights says nothing about whether gradient descent
+finds them -- already in one dimension training missed the constructed
+network by a factor of five.  The rescue: solutions of differential equations
+are not generic functions.  For some classes of equations the solution can be
+approximated at a cost that grows only polynomially with the dimension; we
+solve the heat equation in one hundred dimensions in week 4 (lecture notes
+Section 9.13.3).}
+\end{insight}
+
+\begin{frame}{The three errors (Section 8.15.1, Eqs.~8.76--8.78)}
+\small
+What we want small is the \textbf{risk}; what we can compute is the
+\textbf{empirical risk} (= the cost function):
+\[
+  R(f)=\mathbb{E}\big[\ell(f(\bm{x}),y)\big],
+  \qquad
+  \widehat{R}_n(f)=\frac1n\sum_{i=1}^{n}\ell\big(f(\bm{x}_i),y_i\big).
+\]
+Three functions: $f^{\star}$ minimises $R$ over all functions;
+$f_{\mathcal{F}}$ minimises $R$ over the architecture; $\widehat{f}$ is what
+training returns.  Adding and subtracting,
+{\footnotesize
+\[
+  R(\widehat{f})-R(f^{\star})\;\le\;
+  \underbrace{\widehat{R}_n(\widehat{f})-\min_{f\in\mathcal{F}}\widehat{R}_n(f)}_{\epsilon_{\rm opt}}
+  \;+\;2\underbrace{\sup_{f\in\mathcal{F}}\big|R(f)-\widehat{R}_n(f)\big|}_{\epsilon_{\rm gen}}
+  \;+\;\underbrace{R(f_{\mathcal{F}})-R(f^{\star})}_{\epsilon_{\rm approx}} .
+\]}
+\begin{itemize}
+  \item \textbf{Approximation error:} what the architecture cannot represent
+        -- the last four frames
+  \item \textbf{Optimisation error:} how far training stopped from the best
+        fit; zero for a convex problem
+  \item \textbf{Generalisation error:} the largest gap between training and
+        test error anywhere in the class
+\end{itemize}
+For a linear model: a larger class lowers $\epsilon_{\rm approx}$ (bias) and
+raises $\epsilon_{\rm gen}$ (variance).
+\end{frame}
+
+\begin{frame}{Generalisation: why counting parameters fails (Section 8.15.2)}
+\begin{block}{The classical bound}
+If the capacity of the class is measured by a number $P$ (the VC dimension;
+for a network at least proportional to the number of weights), then with high
+probability, up to logarithms,
+\[
+  \epsilon_{\rm gen}\;\lesssim\;\sqrt{\frac{P}{n}} .
+\]
+\end{block}
+\begin{itemize}
+  \item A modern network has $P\gg n$: the bound exceeds one and says
+        nothing
+  \item This is not a weakness of the proof.  The same network can be
+        trained to zero error on the same inputs with \emph{random labels}
+        (Zhang et al.): the class \emph{does} contain functions that fit the
+        data and predict nothing
+  \item And yet, trained on the true labels, it predicts well
+\end{itemize}
+\begin{block}{The way out}
+Training does not return an arbitrary element of the class.  Among all
+functions that fit the data it returns a particular one.  That choice -- not
+the size of the class -- decides the test error.
+\end{block}
+\end{frame}
+
+\begin{frame}{An experiment we can understand completely (Eq.~8.80)}
+A network with one hidden layer whose hidden weights are \textbf{frozen at
+their random initial values}; only the output weights are trained:
+\[
+  f(\bm{x};\bm{\theta})=\frac{1}{\sqrt{N}}\sum_{j=1}^{N}\theta_j\,
+  \mathrm{ReLU}\big(\bm{w}_j^{T}\bm{x}+b_j\big)=\bm{\phi}(\bm{x})^{T}\bm{\theta}.
+\]
+\begin{itemize}
+  \item This is linear regression in $N$ random features, with the
+        $n\times N$ design matrix $\Phi_{ij}=\phi_j(\bm{x}_i)$
+  \item Data: $d=5$ inputs, $y=\tanh(\bm{\beta}^{T}\bm{x})+\varepsilon$,
+        noise $\sigma=0.1$, and $n=100$ training points
+  \item $N<n$: ordinary least squares, a unique solution
+  \item $N>n$: infinitely many $\bm{\theta}$ with zero training error.  We
+        take the one of \textbf{smallest norm},
+        $\hat{\bm{\theta}}=\bm{\Phi}^{+}\bm{y}$ (the pseudoinverse)
+\end{itemize}
+\begin{block}{Before the next frame}
+Sketch the test error as a function of $N$, from $N=5$ to $N=4000$.
+\end{block}
+\end{frame}
+
+\begin{frame}{The double descent (Figure 8.16)}
+\begin{columns}[T]
+\begin{column}{0.63\textwidth}
+\includegraphics[width=\textwidth]{double_descent}
+\end{column}
+\begin{column}{0.36\textwidth}
+\small
+\begin{tabular}{rll}
+\toprule
+$N$ & test MSE & $\|\hat{\bm{\theta}}\|$\\
+\midrule
+20 & 0.050 & 7.2\\
+40 & 0.050 & 16\\
+100 & \textbf{2.4} & \textbf{407}\\
+200 & 0.064 & 35\\
+1000 & 0.023 & 21\\
+4000 & \textbf{0.020} & 20\\
+\bottomrule
+\end{tabular}
+\begin{itemize}
+  \item Left of $N=n$: the classical U
+  \item At $N=n$: fifty times the classical minimum
+  \item Right of it: training error \emph{zero}, and a test error 2.5 times
+        \emph{below} the classical minimum
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2pt}
+Medians over fifty draws of the data and of the hidden weights; the code is
+in the notebook of the week.
+\end{frame}
+
+\begin{frame}{Why: the norm, not the number of parameters (Eq.~8.81)}
+\begin{itemize}
+  \item At $N=n$ the matrix $\bm{\Phi}$ is square and nearly singular: there
+        is exactly \emph{one} interpolating $\bm{\theta}$, and it is huge
+        ($\|\bm{\theta}\|=407$) -- large cancelling weights, wild between the
+        data points
+  \item For $N>n$ there are many interpolants; the smallest becomes less
+        and less constrained and its norm falls from $407$ to $20$
+  \item The capacity that matters is closer to the \textbf{size of the
+        weights} the algorithm ends up with than to their number
+\end{itemize}
+\begin{block}{For linear regression the shape can be computed (Hastie et al.\ 2022)}
+With isotropic features and $N/n\to\kappa$ the variance part of the test
+error of the minimum-norm fit tends to
+\[
+  \sigma^{2}\,\frac{\kappa}{1-\kappa}\quad(\kappa<1),
+  \qquad\qquad
+  \sigma^{2}\,\frac{1}{\kappa-1}\quad(\kappa>1).
+\]
+The first is the classical variance of least squares; the second is new: it
+diverges at $\kappa=1$ from both sides and \emph{decays} beyond.  This is
+\emph{benign overfitting}.
+\end{block}
+\end{frame}
+
+\begin{frame}{Who chooses the minimum norm?  Gradient descent does (Proposition 8.7)}
+\small
+\begin{block}{Proposition 8.7}
+Let $\bm{\Phi}\in\mathbb{R}^{n\times N}$ have rank $n\le N$ and
+$C(\bm{\theta})=\tfrac12\|\bm{\Phi}\bm{\theta}-\bm{y}\|^{2}$.  Gradient descent
+with $0<\gamma<2/\lambda_{\max}(\bm{\Phi}\bm{\Phi}^{T})$ converges, from any
+$\bm{\theta}_0$, to
+\[
+  \bm{\theta}_\infty=\bm{\theta}_0+\bm{\Phi}^{+}\big(\bm{y}-\bm{\Phi}\bm{\theta}_0\big),
+\]
+the solution of $\bm{\Phi}\bm{\theta}=\bm{y}$ \textbf{closest to the starting
+point}.  From $\bm{\theta}_0=\bm{0}$: the minimum-norm solution.
+\end{block}
+\textbf{Proof in three lines.}
+\begin{enumerate}
+  \item $\nabla C=\bm{\Phi}^{T}(\bm{\Phi}\bm{\theta}-\bm{y})$ is a combination
+        of the rows of $\bm{\Phi}$, so
+        $\bm{\theta}_k-\bm{\theta}_0\in\mathrm{range}(\bm{\Phi}^{T})$ for all
+        $k$
+  \item The residual obeys
+        $\bm{r}_{k+1}=(\bm{I}-\gamma\bm{\Phi}\bm{\Phi}^{T})\bm{r}_k\to\bm{0}$
+  \item Any other solution differs by a $\bm{v}$ with $\bm{\Phi}\bm{v}=\bm{0}$,
+        orthogonal to $\mathrm{range}(\bm{\Phi}^{T})$: Pythagoras
+\end{enumerate}
+\textbf{Check} ($n=40$, $N=400$): from zero, the distance to
+$\bm{\Phi}^{+}\bm{y}$ after 500 steps is $1.1\times10^{-14}$; from a random
+start, a different interpolant of norm $20.0$ instead of $6.37$.
+\begin{block}{Implicit regularisation}
+No penalty was added.  The regularisation is a property of the
+\emph{algorithm}, and it depends on the initialisation.
+\end{block}
+\end{frame}
+
+\begin{frame}{The three errors are not independent}
+At the threshold $N=n=100$, where the minimum-norm fit is at its worst:
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & training MSE & test MSE & $\|\bm{\theta}\|$\\
+\midrule
+minimum-norm least squares & $5.7\times10^{-4}$ & $2.4$ & $407$\\
+gradient descent from zero, stopped after 1000 steps & $1.7\times10^{-2}$ & $0.026$ & $4.1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item By the residual recursion, the direction with eigenvalue $\lambda$
+        of $\bm{\Phi}\bm{\Phi}^{T}$ is fitted after about $1/(\gamma\lambda)$
+        steps
+  \item The directions with small $\lambda$ need large weights and carry
+        the noise; after 1000 steps they have not been reached
+  \item \textbf{Early stopping acts as Ridge regression}
+\end{itemize}
+\begin{block}{The lesson}
+A \emph{larger} optimisation error bought a hundred times smaller test
+error.  The three terms $\epsilon_{\rm opt}$, $\epsilon_{\rm gen}$ and
+$\epsilon_{\rm approx}$ cannot be minimised one at a time: the optimiser is
+part of the model.
+\end{block}
+\end{frame}
+
+\begin{insight}[the double descent in your own work]
+\question{You train a network with $10^{5}$ parameters on $10^{3}$ data
+points and reach zero training error.  (a) Should you worry?  (b) You then
+add weight decay (an $L_2$ penalty).  What do you expect to happen to the
+peak at the interpolation threshold if you scan the width?  (c) Is more data
+always better for a fixed network?}
+\answer{(a) Not by itself -- you are far to the right of the threshold,
+where interpolation can be benign; what you must check is the test error,
+with a test set.  (b) The penalty removes the near-singular directions that
+cause the peak: with a well-chosen $\lambda$ the peak disappears and the
+curve becomes monotone.  (c) No: increasing $n$ at fixed width moves you
+\emph{towards} the threshold $N\approx n$, where the test error can go up.
+All three are exercises in Chapter 8 of the lecture notes and are easy to try
+with the notebook of the week.}
+\end{insight}
+
+%% ====================================================================
+%% Part 5: the equations of a neural network
+%% ====================================================================
+
+\begin{frame}{Notation for the rest of the course}
+\begin{itemize}
+  \item Vectors and matrices are boldfaced: lower case for vectors,
+        $\bm{x}\in\mathbb{R}^{n}$, upper case for matrices and higher-order
+        tensors, $\bm{A}\in\mathbb{R}^{n\times m}$; elements are real unless
+        stated otherwise
+  \item A vector is a column vector; $\bm{x}^{T}\bm{y}=\sum_ix_iy_i$ is the
+        inner product and $\bm{x}\bm{y}^{T}$ the outer product, a matrix with
+        elements $x_iy_j$
+  \item $\bm{\Theta}$ collects all parameters of a network; $\gamma$ is the
+        learning rate; $n$ is the number of data points
+  \item Layers are numbered $l=0,1,\dots,L$: $l=0$ is the input, $l=L$ the
+        output, and layer $l$ has $M_l$ nodes
+\end{itemize}
+\begin{block}{The one convention that matters}
+$w_{ij}^{l}$ is the weight from node $i$ of layer $l-1$ to node $j$ of layer
+$l$: the superscript names the layer the weight \emph{arrives} at, the first
+subscript the node it leaves.  Almost every difficulty with backpropagation
+is a difficulty with indices, not with calculus.
+\end{block}
+\end{frame}
+
+\begin{frame}{The feed-forward pass (Section 8.5, Eqs.~8.18--8.20)}
+\begin{columns}[T]
+\begin{column}{0.4\textwidth}
+\includegraphics[width=\textwidth]{8-node}\par
+{\scriptsize Lecture notes Figure 8.6: one node.}
+\end{column}
+\begin{column}{0.58\textwidth}
+The \textbf{activation} of node $j$ in layer $l$ and its \textbf{output}:
+\[
+  z_j^{l}=\sum_{i=1}^{M_{l-1}}w_{ij}^{l}a_i^{l-1}+b_j^{l},
+  \qquad
+  a_j^{l}=f\big(z_j^{l}\big),
+  \qquad a_i^{0}=x_i .
+\]
+In matrix form,
+\[
+  \boxed{\;\bm{z}^{l}=\big(\bm{W}^{l}\big)^{T}\bm{a}^{l-1}+\bm{b}^{l},
+  \qquad \bm{a}^{l}=f\big(\bm{z}^{l}\big)\;}
+\]
+for $l=1,\dots,L$; the output of the network is
+$\tilde{\bm{y}}=\bm{a}^{L}$.
+\begin{itemize}
+  \item $\bm{W}^{l}$ has shape $M_{l-1}\times M_l$, $\bm{b}^{l}$ has length
+        $M_l$
+  \item The number of parameters is $\sum_{l=1}^{L}(M_{l-1}+1)M_l$
+  \item Without the non-linear $f$ the whole network collapses to one
+        affine map
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The optimisation problem (Section 8.7)}
+The parameters are found by minimising a cost function over the training
+data,
+\[
+  \hat{\bm{\Theta}}=\arg\min_{\bm{\Theta}}C(\bm{\Theta}),
+  \qquad
+  C(\bm{\Theta})=\frac{1}{2n}\sum_{i=1}^{n}\big(a_i^{L}-y_i\big)^{2}
+  \quad\text{(regression)},
+\]
+or the cross entropy for classification, possibly with a regularisation term.
+\begin{itemize}
+  \item This is the empirical risk $\widehat{R}_n$ of the three-errors frame
+  \item $C$ is \textbf{not convex} in $\bm{\Theta}$: no normal equations, no
+        guarantee that the minimum we find is the minimum that exists
+  \item What is left is gradient descent,
+        $\bm{\Theta}\leftarrow\bm{\Theta}-\gamma\nabla_{\bm{\Theta}}C$, in one
+        of its stochastic and adaptive variants (Chapter 4)
+  \item So we need $\partial C/\partial w_{ij}^{l}$ and
+        $\partial C/\partial b_j^{l}$ for every weight and bias -- at the
+        cost of about two forward passes, by the chain rule applied
+        backwards through the layers: \textbf{backpropagation}, next week
+\end{itemize}
+\begin{block}{Everything else is a hyperparameter}
+The number of layers and nodes, the activation function, the learning rate
+and its schedule, the batch size, the initialisation of the weights, the
+regularisation.  We return to all of them next week.
+\end{block}
+\end{frame}
+
+\begin{frame}{Summary of week 1}
+\begin{itemize}
+  \item The course: deep learning with differential equations as a red
+        thread, then generative methods; two projects, no exam
+  \item A network with one hidden layer and a non-polynomial activation can
+        approximate any continuous function; the number of units needed can
+        be exponential in the dimension, unless the target has structure
+        (Barron, depth, differential equations)
+  \item The error of a trained network has three sources: approximation,
+        optimisation, generalisation.  The classical theory controls the last
+        one by counting parameters, and fails for $P\gg n$
+  \item Past the interpolation threshold more parameters can give a smaller
+        test error (double descent), because gradient descent selects the
+        interpolant closest to its starting point (implicit bias)
+  \item The optimiser, its initialisation and its stopping time are part of
+        the model
+\end{itemize}
+\begin{block}{Next week}
+Backpropagation, activation functions and the hyperparameters; the
+mathematics of deep learning, part II: why gradient descent succeeds on a
+non-convex cost (the neural tangent kernel) and in which order a network
+learns (the spectral bias); and the first differential equations.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday January 29, 08:15)}
+\begin{enumerate}
+  \item \textbf{Project proposal:} three to five slides on the topic you
+        would like to work on, to be presented briefly; find partners
+  \item \textbf{Run the notebook of the week} (\texttt{week1.ipynb}): the
+        constructed ReLU network, the double descent and the implicit bias.
+        Then
+  \begin{itemize}
+    \item repeat the double descent with noise $\sigma=0$ and $\sigma=0.5$:
+          what happens to the peak and to the second descent?
+    \item replace the pseudoinverse by Ridge regression with a small
+          $\lambda$: where does the peak go?
+    \item start gradient descent from a random $\bm{\theta}_0$ and verify
+          the formula of Proposition 8.7
+  \end{itemize}
+  \item \textbf{Pencil and paper:} verify the telescoping sum behind the
+        three errors, and identify the three errors for ordinary least
+        squares with a polynomial of degree $p$ (lecture notes, exercises of
+        Chapter 8)
+  \item \textbf{Read} Sections 8.5--8.8 of the lecture notes: the notation
+        and the two scalar examples of backpropagation
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item J.~Berner, P.~Grohs, G.~Kutyniok and P.~Petersen, \emph{The Modern
+        Mathematics of Deep Learning}, in \emph{Mathematical Aspects of Deep
+        Learning}, Cambridge University Press (2022)
+  \item G.~Cybenko, Math.\ Control Signals Systems \textbf{2}, 303 (1989);
+        K.~Hornik, Neural Networks \textbf{4}, 251 (1991); M.~Leshno, V.~Lin,
+        A.~Pinkus and S.~Schocken, Neural Networks \textbf{6}, 861 (1993)
+  \item A.~Barron, IEEE Trans.\ Inf.\ Theory \textbf{39}, 930 (1993);
+        M.~Telgarsky, \emph{Benefits of depth in neural networks}, COLT (2016)
+  \item C.~Zhang, S.~Bengio, M.~Hardt, B.~Recht and O.~Vinyals,
+        \emph{Understanding deep learning (still) requires rethinking
+        generalization}, Commun.\ ACM \textbf{64}, 107 (2021)
+  \item M.~Belkin, D.~Hsu, S.~Ma and S.~Mandal, \emph{Reconciling modern
+        machine-learning practice and the classical bias-variance trade-off},
+        PNAS \textbf{116}, 15849 (2019)
+  \item T.~Hastie, A.~Montanari, S.~Rosset and R.~Tibshirani,
+        \emph{Surprises in high-dimensional ridgeless least squares
+        interpolation}, Ann.\ Statist.\ \textbf{50}, 949 (2022)
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning}, MIT
+        Press (2016), Chapters 6 and 7; S.~Raschka, Y.~Liu and V.~Mirjalili,
+        \emph{Machine Learning with PyTorch and Scikit-Learn}, Packt (2022),
+        Chapter 11
+\end{itemize}
+\end{frame}
+
+\end{document}
