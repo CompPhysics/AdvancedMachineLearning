@@ -1,0 +1,70 @@
+=== 1. the model, layer by layer ===
+  layer                               output shape  parameters
+  input                               (1, 28, 28)   
+  Conv2D(8, 3, stride=1, padding=1)   (8, 28, 28)           80
+  ReLU                                (8, 28, 28)            0
+  MaxPool2D(2)                        (8, 14, 14)            0
+  Conv2D(16, 3, stride=1, padding=1)  (16, 14, 14)        1168
+  ReLU                                (16, 14, 14)           0
+  MaxPool2D(2)                        (16, 7, 7)             0
+  Flatten                             (784,)                 0
+  Dense(10)                           (10,)               7850
+  total                                                   9098
+
+=== 2. errors that are caught when a layer is added ===
+  Dense without Flatten:
+    Dense needs a vector, got an input of shape (8, 26,
+    26); add a Flatten layer first
+  a kernel larger than the map:
+    a 7x7 kernel does not fit in a 4x4 input with padding 0
+  a stride that does not divide:
+    stride 2 does not divide H - F + 2P = 25: the last rows
+    would be dropped silently, Eq. (10.17)
+  Conv2D after Flatten:
+    Conv2D needs an input of shape (C, H, W), got (784,);
+    is there a Flatten before it?
+
+=== 3. checks before any training ===
+  the adjoint identity <A x, y> - <x, A* y>, layer by layer
+    Conv2D(4, 3, stride=1, padding=1)    0.0e+00
+    Conv2D(4, 3, stride=2, padding=1)    1.8e-14
+    MaxPool2D(2)                         1.8e-15
+    Dense(5)                             6.7e-16
+    Flatten                              0.0e+00
+  gradient check, central differences with h = 1e-6, on
+  eight MNIST images; largest relative error per array
+          conv1 W  conv1 b  conv2 W  conv2 b  dense W  dense b
+    tanh  2.9e-09  1.6e-08  1.0e-08  4.3e-10  9.3e-08  5.7e-09
+    ReLU  2.6e-08  4.9e-10  1.2e-07  5.8e-10  8.1e-07  4.9e-09
+  dropout, p = 0.5: mean in training 0.9980, values [0. 2.]
+    in evaluation the layer is the identity: True
+
+=== 4. one epoch on MNIST, Adam, batches of 32 ===
+  epoch 1: cost 0.1945   21 s   test accuracy 0.9767
+  9098 parameters, 233 errors on the 10000 test images
+  mean cost over batches 1-100, 901-1000 and 1776-1875:
+    1.1135   0.1193   0.0780
+
+=== 5. where the time goes: one batch of 32, milliseconds ===
+  layer                                 forward  backward
+  Conv2D(8, 3, stride=1, padding=1)        0.90      1.29
+  ReLU                                     0.26      0.18
+  MaxPool2D(2)                             1.42      0.92
+  Conv2D(16, 3, stride=1, padding=1)       1.27      2.49
+  ReLU                                     0.11      0.07
+  MaxPool2D(2)                             0.76      0.47
+  Flatten                                  0.00      0.00
+  Dense(10)                                0.05      0.06
+  total                                    4.77      5.49
+  the two convolutions: 58 % of the time
+
+=== 6. the eight learned filters of the first layer ===
+  filter  sum of weights  largest |W^(kx,ky)| at (kx, ky)/pi
+    1        +1.11          1.60 at (-0.62, 0.50)
+    2        -2.55          2.55 at (+0.00, 0.00)
+    3        +1.62          2.10 at (+0.38, 0.12)
+    4        -0.27          1.57 at (-0.12, 0.50)
+    5        +2.50          2.57 at (-0.88, 0.25)
+    6        +2.69          2.78 at (+0.38, 0.75)
+    7        -0.97          2.56 at (+0.62, 0.75)
+    8        +0.55          2.78 at (+0.00, 1.00)

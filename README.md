@@ -131,17 +131,22 @@ on your own projects related to for example your thesis or research.
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 11, sections 11.5-11.9. See also Goodfellow et al chapter 10, Raschka et al chapter 15, Hochreiter and Schmidhuber, Neural Computation 9, 1735 (1997), and Pascanu et al, On the difficulty of training recurrent neural networks, ICML (2013)
 
 ## Week 7, Friday March 5, 2027. Mathematics of Convolutional Neural Networks
-  - Mathematics of convolutional neural networks (CNNs)
-  - Convolutions, filters, pooling and the architecture of a CNN
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10. See also Goodfellow et al chapter 9 and Raschka et al chapter 14
+  - Why convolution: counting parameters, locality and parameter sharing; from shared weights in time (recurrent networks) to shared weights in space
+  - Convolution as a structured matrix: polynomial multiplication, Toeplitz and circulant matrices, the convolution theorem and filters as frequency responses, padding and cross-correlation
+  - The convolutional layer: channels, stride and padding, output sizes and parameter counts; equivariance and the theorem that singles out convolution; pooling and the receptive field
+  - Backpropagation through convolution and pooling: the backward pass as the adjoint, and the transposed convolution
+  - Lab/exercise session: project 1, and the notebook of week 6
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week7/week7.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week7/week7.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10, sections 10.1-10.8. See also Goodfellow et al chapter 9, Raschka et al chapter 14, and Dumoulin and Visin, A guide to convolution arithmetic for deep learning, arXiv:1603.07285
 
 ## Week 8, Friday March 12, 2027. Convolutional Neural Networks with Codes
-  - Mathematics of CNNs and discussion of codes
-  - Fourier transforms, convolutions and filters
-  - Lab/exercise session: work on finalizing the first project
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10. See also Goodfellow et al chapter 9 and Raschka et al chapter 14
+  - Building our own code: im2col, layers as classes with a forward map and its adjoint, and a model class; checks before training and training on MNIST
+  - Fourier transforms, convolutions and filters: four ways to compute a convolution (loops, patches, separable filters and the FFT), and the learned filters read as frequency responses
+  - Implementations with PyTorch and with Keras/TensorFlow, dropout, and a comparison of the three codes with identical weights
+  - Equivariance against invariance: what a convolutional classifier does with a digit that has moved
+  - Lab/exercise session: work on finalizing the first project, and the notebook of week 7
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week8/week8.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week8/week8.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10, sections 10.9-10.12 (and section 10.13 for filters in Fourier space). See also Goodfellow et al chapter 9 and Raschka et al chapter 14
 
 ## Week 9, Friday March 19, 2027. Autoencoders and Principal Component Analysis
   - Autoencoders (AEs) and links with principal component analysis (PCA)

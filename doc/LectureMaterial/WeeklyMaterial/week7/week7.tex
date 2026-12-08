@@ -1,0 +1,1196 @@
+%% FYS5429/9429, spring 2027.  Week 7, Friday March 5, 2027.
+%% The mathematics of convolutional neural networks: convolution as a
+%% structured matrix, the convolution theorem, the convolutional layer and
+%% its arithmetic, equivariance and the theorem that singles out
+%% convolution, pooling and the receptive field, hand-made filters, and
+%% backpropagation through convolution and pooling.
+%% Sources: Chapter 10 of the lecture notes, Sections 10.1--10.8, and
+%% doc/src/week4/week4.do.txt of the FYS5429 repository (the 2026 lecture
+%% "Mathematics of CNNs").  The figures of Raschka et al. and of the
+%% CS231n notes used in 2026 are not reproduced.
+%% Equation, figure and section numbers are those of chapter10.tex as of
+%% 2026-12-08 (Eqs. 10.1--10.71, Figures 10.1--10.18).
+%% Figures: five from doc/BookML/BookFigures/chapter10_convolutional_networks
+%% (copied into this folder) and two from week7_figures.py.  Every block of
+%% program output is copied from convolution_mathematics.txt.
+%% Build:  pdflatex week7.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter10_convolutional_networks/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{6.1}{7.3}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 7: The Mathematics of Convolutional Neural Networks}
+\subtitle{Convolution as a structured matrix, the convolution theorem, the
+  convolutional layer, equivariance, pooling and the receptive field, and
+  backpropagation as the adjoint\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday March 5, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 7}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Why convolution:} counting, and the two assumptions that pay
+        for the saving (Sections 10.1--10.2)
+  \item \textbf{Convolution as a matrix:} polynomial multiplication,
+        Toeplitz and circulant matrices, the convolution theorem, padding
+        and cross-correlation (Section 10.3)
+  \item \textbf{The convolutional layer:} channels, stride and padding,
+        output sizes and parameter counts, the unrolled matrix (Section 10.4)
+  \item \textbf{Symmetry:} equivariance, and the theorem that leaves
+        convolution as the only choice (Section 10.5)
+  \item \textbf{Pooling, the receptive field and hand-made filters}
+        (Sections 10.6--10.7)
+  \item \textbf{Backpropagation through convolution and pooling:} the
+        backward pass is the adjoint (Section 10.8)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project 1, and the notebook of week 6.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 10, Sections 10.1--10.8.
+Goodfellow et al., Chapter 9; Raschka et al., Chapter 14.\\[3pt]
+\textbf{Next week:} we build the code -- our own, then PyTorch and
+Keras/TensorFlow.
+\end{frame}
+
+\begin{frame}{From shared weights in time to shared weights in space}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Weeks 5 and 6}, the recurrent network (Eq.~11.4):
+\[
+  \bm{h}^{(t)}=\tanh\big(\bm{U}\bm{x}^{(t)}+\bm{W}\bm{h}^{(t-1)}+\bm{b}\big)
+\]
+The same $(\bm{U},\bm{W},\bm{b})$ at every time step.  The gradient is a
+sum over the steps (Eq.~11.31),
+$\nabla_{\bm{W}}\mathcal{L}=\sum_t\bm{\delta}^{(t)}\bm{h}^{(t-1)\mathsf{T}}$.
+
+\medskip
+\textbf{This week}, the convolutional layer (Eq.~10.16):
+\[
+  Z(k,i,j)=\!\sum_{c,m,n}\!X(c,i{+}m,j{+}n)W(k,c,m,n)+b(k)
+\]
+The same $W$ at every position $(i,j)$.  The gradient will be a sum over
+the positions.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{One idea, four architectures}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+network & shared along & symmetry\\
+\midrule
+dense (weeks 1--2) & nothing & none\\
+recurrent (5--6) & time & time shift\\
+convolutional (7--8) & space & translation\\
+graph (week 11) & edges & permutation\\
+\bottomrule
+\end{tabular}
+\end{block}
+\begin{block}{The questions for today}
+\begin{itemize}
+  \item Which linear maps respect a translation of the input?
+  \item What does such a layer cost, and what does it see?
+  \item What is the backward pass of a layer whose weights are used
+        $784$ times?
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 1: why convolution
+%% ======================================================================
+
+\begin{frame}{Why not simply a dense layer? (Section 10.1, Eqs.~10.1--10.2)}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+A colour image of side $L$ and a hidden layer of the same size:
+\[
+  N_{\mathrm{dense}}=\big(3L^{2}\big)^{2}=9L^{4}
+\]
+$9.4$ million weights for $L=32$; $1.4\times10^{10}$ for $L=200$.
+
+\medskip
+$K$ filters of extent $F$ on $C$ channels:
+\[
+  N_{\mathrm{conv}}=K\big(CF^{2}+1\big)
+\]
+$1792$ for $F=3$, $C=3$, $K=64$ -- for any $L$.
+
+\medskip
+The saving is bought with two assumptions \emph{about the data}:
+\begin{itemize}
+  \item \textbf{locality}: an output depends on a small neighbourhood
+  \item \textbf{stationarity}: a feature worth detecting in one place is
+        worth detecting everywhere
+\end{itemize}
+\end{column}
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=\textwidth]{10-connect}
+
+\footnotesize\raggedright
+Figure 10.1.  Both assumptions hold for images, sound and time series, and
+for fields on a lattice.  For a table of unrelated measurements neither
+holds, and a convolutional layer is the wrong tool.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What a convolutional network is (Section 10.2)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Little is new: neurons with weights and biases, a dot product and a
+non-linearity, one differentiable function from pixels to class scores, a
+cost, backpropagation, Adam.
+
+\medskip
+The difference is that the layers are \textbf{volumes}, depth $\times$
+height $\times$ width, and a neuron is connected to a small region of the
+volume before it.
+
+\medskip
+\begin{tabular}{@{}ll@{}}
+\toprule
+layer & what it does\\
+\midrule
+CONV & filters; weights and biases\\
+RELU & $\max(0,x)$, elementwise\\
+POOL & downsampling in height and width\\
+FC & dense; the class scores\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The network of next week, on MNIST}
+\[
+\begin{array}{rcl}
+  1\times28\times28 &\xrightarrow{\ \text{conv }3\times3\ }& 8\times28\times28\\
+  &\xrightarrow{\ \text{pool }2\times2\ }& 8\times14\times14\\
+  &\xrightarrow{\ \text{conv }3\times3\ }& 16\times14\times14\\
+  &\xrightarrow{\ \text{pool }2\times2\ }& 16\times7\times7\\
+  &\xrightarrow{\ \text{flatten}\ }& 784\\
+  &\xrightarrow{\ \text{dense}\ }& 10
+\end{array}
+\]
+$9098$ parameters; a dense network $784\to128\to10$ has $101\,770$.
+\end{block}
+\footnotesize
+In signal processing one \emph{designs} filters.  Here they are
+\emph{learned}, many at once, with non-linearities between the layers.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 2: convolution as a matrix
+%% ======================================================================
+
+\begin{frame}[fragile]{Convolution is polynomial multiplication (Section 10.3.1, Eqs.~10.3--10.7)}
+\small
+\begin{columns}[T]
+\begin{column}{0.51\textwidth}
+\[
+  y(t)=\!\int\! x(a)\,w(t-a)\,\mathrm{d}a,\quad
+  y(i)=\sum_{k}w(k)\,x(i-k)
+\]
+Commutative, and linear in each argument.
+
+\medskip
+Multiply $p(t)=\alpha_0+\alpha_1t+\alpha_2t^{2}$ by
+$s(t)=\beta_0+\dots+\beta_3t^{3}$ and collect powers of $t$:
+\[
+  \delta_l=\sum_k\alpha_k\,\beta_{l-k}=(\alpha*\beta)_l
+\]
+The indices of the two factors sum to the index of the result.  That is
+the definition.
+
+\medskip
+Check $\delta_2$ for $\bm{\alpha}=(1,2,3)$, $\bm{\beta}=(4,-1,0.5,2)$:
+$1\cdot0.5+2\cdot(-1)+3\cdot4=10.5$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. convolution is polynomial multiplication ===
+  alpha * beta         : [ 4.   7.  10.5  0.   5.5  6. ]
+  np.polymul (reversed): [ 4.   7.  10.5  0.   5.5  6. ]
+  Toeplitz matrix T_alpha, Eq. (10.8):
+      [1. 0. 0. 0.]
+      [2. 1. 0. 0.]
+      [3. 2. 1. 0.]
+      [0. 3. 2. 1.]
+      [0. 0. 3. 2.]
+      [0. 0. 0. 3.]
+  T_alpha beta         : [ 4.   7.  10.5  0.   5.5  6. ]
+  T_beta alpha         : [ 4.   7.  10.5  0.   5.5  6. ]
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Toeplitz structure (Section 10.3.2, Eq.~10.8, Theorem 10.2)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Linear in $\bm{\beta}$, so a matrix:
+\[
+  \bm{\delta}=
+  \begin{bmatrix}
+    \alpha_0 & 0 & 0 & 0 \\
+    \alpha_1 & \alpha_0 & 0 & 0 \\
+    \alpha_2 & \alpha_1 & \alpha_0 & 0 \\
+    0 & \alpha_2 & \alpha_1 & \alpha_0 \\
+    0 & 0 & \alpha_2 & \alpha_1 \\
+    0 & 0 & 0 & \alpha_2
+  \end{bmatrix}
+  \begin{bmatrix}\beta_0\\\beta_1\\\beta_2\\\beta_3\end{bmatrix}
+  \equiv\bm{T}_{\alpha}\bm{\beta}
+\]
+A matrix is \textbf{Toeplitz} if $A_{ij}=a_{i-j}$: every descending
+diagonal is constant.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Theorem 10.2}
+The map $\bm{x}\mapsto\bm{w}*\bm{x}$ is represented by the Toeplitz matrix
+$(\bm{T}_w)_{ij}=w_{i-j}$, and every Toeplitz matrix arises this way.
+\end{block}
+\textbf{Proof.}  $(w*x)_i=\sum_kw_kx_{i-k}=\sum_jw_{i-j}x_j$ with
+$j=i-k$.  Conversely, given $A_{ij}=a_{i-j}$, set $w_k=a_k$. \hfill$\square$
+
+\medskip
+\begin{block}{What it says}
+Locality makes the matrix \emph{banded}.  Sharing makes each diagonal
+\emph{constant}.  Banded with constant diagonals is Toeplitz, which is a
+convolution.  There is no third option.
+\end{block}
+\footnotesize
+The matrix is for reasoning: $\mathcal{O}(n^{2})$ to store, against
+$\mathcal{O}(nm)$ for the sum.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The convolution theorem (Section 10.3.3, Theorem 10.3, Eqs.~10.10--10.11)}
+\small
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+Periodic signals: indices wrap modulo $n$, and the Toeplitz matrix becomes
+\textbf{circulant}, $C_{ij}=c_{(i-j)\bmod n}$.
+
+\begin{block}{Theorem 10.3}
+With $F_{kj}=n^{-1/2}\omega^{-kj}$, $\omega=e^{2\pi i/n}$,
+\[
+  \bm{C}=\bm{F}^{*}\,\mathrm{diag}(\hat{\bm{c}})\,\bm{F},\qquad
+  \hat{c}_k=\sum_{m=0}^{n-1}c_m\,\omega^{-km}
+\]
+and therefore
+$\widehat{\bm{c}*\bm{x}}=\hat{\bm{c}}\odot\hat{\bm{x}}$.
+\end{block}
+\textbf{Proof.}  Apply $\bm{C}$ to the Fourier mode
+$(\bm{v}_k)_j=\omega^{kj}$:
+\[
+  (\bm{C}\bm{v}_k)_i=\sum_{j}c_{(i-j)\bmod n}\,\omega^{kj}
+  =\omega^{ki}\!\sum_{m}c_m\omega^{-km}=\hat{c}_k(\bm{v}_k)_i
+\]
+with $m=(i-j)\bmod n$. \hfill$\square$
+\end{column}
+\begin{column}{0.44\textwidth}
+\begin{block}{Three consequences}
+\begin{itemize}
+  \item \textbf{Every} circulant matrix has the \textbf{same}
+        eigenvectors, the plane waves.  The filter only sets the
+        eigenvalues: its \emph{frequency response}
+  \item All circulant matrices commute: convolutions compose into
+        convolutions
+  \item Cost $\mathcal{O}(n\log n)$ by the fast Fourier transform, for any
+        filter length
+\end{itemize}
+\end{block}
+\begin{block}{In the language of physics}
+$\bm{C}$ commutes with the translation operator, so the two share
+eigenvectors.  A translation-invariant Hamiltonian is diagonal in
+momentum for the same reason.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The theorem in numbers: a filter is a frequency response}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. the convolution theorem, n = 8 ===
+  |C - F* diag(c^) F|            : 2.3e-16
+  eigenvalues of C against FFT(c): 3.1e-15
+  |FFT(C x) - FFT(c) FFT(x)|     : 1.8e-15
+  |C1 C2 - C2 C1|, two circulants: 4.4e-16
+  |C1 A - A C1|, A a dense matrix: 10.99
+  frequency responses |c^_k|, k = 0..4
+    mean (1,1,1)/3       [1.     0.8047 0.3333 0.1381 0.3333]
+    difference (-1,0,1)  [0.     1.4142 2.     1.4142 0.    ]
+\end{lstlisting}
+\footnotesize
+The mean passes $k=0$ unchanged and damps the fast modes: a
+\textbf{low-pass} filter.  It has a zero at $2k/n=2/3$ and still passes the
+fastest mode with a third of its amplitude; the binomial filter does not.
+The difference removes $k=0$, the constant: it responds to \emph{changes}
+only.
+
+\smallskip
+A dense matrix does not commute with a circulant one: it mixes the modes.
+\end{column}
+\begin{column}{0.46\textwidth}
+\centering
+\includegraphics[width=0.92\textwidth]{week7_spectrum}
+
+\footnotesize\raggedright
+\textbf{Weeks 2 and 4:} gradient descent learns low frequencies first, and
+Fourier features repaired the tunnelling PINN.  A convolutional layer
+\emph{learns} its frequency response.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[why not stay in Fourier space?]
+\question{Convolution is elementwise multiplication in Fourier space
+(Eq.~10.11).  Why not build the whole network there: transform the image
+once, multiply by learned numbers in every layer, and transform back at the
+end?}
+\answer{Two reasons, one practical and one fundamental.
+\begin{itemize}
+  \item The filters are tiny.  With $F=3$ the direct sum costs nine
+        multiplications per output: the same order as two transforms and a
+        product, without padding every filter to the size of the image.
+        The Fourier route pays off for large filters (we time both next
+        week).
+  \item The non-linearity between the layers is elementwise \emph{in
+        space}, and an elementwise operation in one domain is a convolution
+        in the other.  Without it, a stack of convolutions is one
+        convolution (their frequency responses multiply).
+\end{itemize}
+The network alternates between a map that is diagonal in frequency and a
+map that is diagonal in space.  It cannot stay in either domain, and that
+alternation is where its expressive power comes from.}
+\end{insight}
+
+\begin{frame}[fragile]{Padding and cross-correlation (Sections 10.3.4--10.3.5, Eqs.~10.12--10.13)}
+\small
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+A filter of length $m$ on an input of length $n$ needs $x(-1)$,
+$x(-2),\dots$: pad with $P$ zeros at each end.
+
+\smallskip
+\begin{tabular}{@{}lll@{}}
+\toprule
+name & $P$ & output length\\
+\midrule
+valid & $0$ & $n-m+1$\\
+same & $(m-1)/2$ & $n$\\
+full & $m-1$ & $n+m-1$\\
+\bottomrule
+\end{tabular}
+
+\medskip
+Every library computes the \textbf{cross-correlation}
+\[
+  y(i)=\sum_kw(k)\,x(i+k)
+\]
+and calls it convolution: no flip of the filter.  For a learned filter the
+network learns the reflected one, and nothing is lost.  For a prescribed
+filter (a derivative, a matched filter) the sign matters.
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. padding: input of length 7, filter of length 3 ===
+  valid P = 0: length 5
+      1.000 1.000 1.000 1.000 1.000
+  same  P = 1: length 7
+      0.667 1.000 1.000 1.000 1.000 1.000 0.667
+  full  P = 2: length 9
+      0.333 0.667 1.000 1.000 1.000 1.000 1.000 0.667 0.333
+  zero padding is visible: the ends of a constant are not 1
+
+=== 4. cross-correlation against convolution ===
+  cross-correlation, Eq. (10.13): [-3. -5. -7.]
+  convolution (valid)           : [3. 5. 7.]
+  convolution, flipped filter   : [-3. -5. -7.]
+  correlate(x, w) = correlate(w, x)? False
+\end{lstlisting}
+\footnotesize
+Cross-correlation is not commutative: filter and input are no longer
+interchangeable.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 3: the layer
+%% ======================================================================
+
+\begin{frame}{The convolutional layer (Section 10.4, Eq.~10.16)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Input $\bm{X}\in\mathbb{R}^{C\times H\times W}$, $K$ filters in
+$\bm{W}\in\mathbb{R}^{K\times C\times F\times F}$, biases
+$\bm{b}\in\mathbb{R}^{K}$, stride $S$, padding $P$:
+\begin{block}{}
+\vspace{-8pt}
+\begin{multline*}
+  Z(k,i,j)=\sum_{c=0}^{C-1}\sum_{m=0}^{F-1}\sum_{n=0}^{F-1}
+  X\big(c,\,Si+m-P,\\Sj+n-P\big)\,W(k,c,m,n)+b(k)
+\end{multline*}
+\end{block}
+followed by $A=f(Z)$, elementwise.
+\begin{itemize}
+  \item The sum over $c$ runs over \emph{all} input channels: a filter is a
+        $C\times F\times F$ block
+  \item $i,j$ are output positions, $m,n$ run over the filter: the filter
+        is small, the output is large
+  \item $W$ does not depend on $i$ or $j$: parameter sharing, written out
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{10-convlayer}
+
+\footnotesize Figure 10.2
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Output size and parameter count (Proposition 10.4, Eqs.~10.17--10.18)}
+\small
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\[
+  H_2=\left\lfloor\frac{H_1-F+2P}{S}\right\rfloor+1,\quad
+  N=K\big(CF^{2}+1\big)
+\]
+\textbf{Proof.}  The padded input has $H_1+2P$ entries.  The filter starts
+at $0,S,2S,\dots$ and must not run past the end: start $t\le H_1+2P-F$.
+Count the multiples of $S$ in that range.  One filter is $CF^{2}$ weights
+and one bias. \hfill$\square$
+
+\medskip
+\textbf{The floor is not decoration.}  When $S$ does not divide
+$H_1+2P-F$, the last rows are never reached, silently.  Hence $F=3$,
+$S=1$, $P=1$ and $F=5$, $S=1$, $P=2$.
+
+\medskip
+\textbf{Parameters are not work.}  The convolutions hold $14\,\%$ of the
+parameters of our network and do $97\,\%$ of the multiplications.
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 6. output sizes and parameter counts ===
+    H1   F   S   P    H2   check with corr2d
+    32   5   1   0    28   28
+    28   3   1   1    28   28
+    28   5   1   2    28   28
+    28   3   2   1    14   14   (1 row(s) never reached)
+     7   3   2   0     3    3
+    28   4   2   1    14   14
+  Example 10.5: K (C F^2 + 1) = 760 parameters
+    a dense layer between the same volumes: 24084480 weights
+  the network of week 8 on 28 x 28 images:
+    layer                parameters  multiplications
+    conv 1 -> 8, F = 3           80         56448
+    conv 8 -> 16, F = 3        1168        225792
+    dense 784 -> 10            7850          7840
+    total                      9098        290080
+    the two convolutions: 13.7 % of the parameters,
+      97.3 % of the multiplications of one forward pass
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The unrolled matrix (Section 10.4.2, Eq.~10.19)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Equation~10.16 is linear in $\bm{X}$, so it is a matrix.  For a $3\times3$
+input and a $2\times2$ filter, with input and output flattened row by row,
+$\bm{Y}'=\bm{W}'\bm{X}'$:
+\[
+\scriptsize\setlength{\arraycolsep}{2.2pt}
+\bm{W}'=\!
+\begin{bmatrix}
+  w_{00} & w_{01} & 0 & w_{10} & w_{11} & 0 & 0 & 0 & 0 \\
+  0 & w_{00} & w_{01} & 0 & w_{10} & w_{11} & 0 & 0 & 0 \\
+  0 & 0 & 0 & w_{00} & w_{01} & 0 & w_{10} & w_{11} & 0 \\
+  0 & 0 & 0 & 0 & w_{00} & w_{01} & 0 & w_{10} & w_{11}
+\end{bmatrix}
+\]
+\textbf{Doubly block Toeplitz}: a Toeplitz matrix of Toeplitz blocks.
+Four numbers in thirty-six positions.
+
+\medskip
+A convolutional layer \emph{is} a dense layer, with most weights set to
+zero and the rest tied.  Everything of weeks 1 and 2 applies to it.
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 5. two dimensions and the unrolled matrix ===
+  Y = [[37.0, 47.0], [67.0, 77.0]]
+  W' built from nine impulse responses, Eq. (10.19):
+      [1 2 0 3 4 0 0 0 0]
+      [0 1 2 0 3 4 0 0 0]
+      [0 0 0 1 2 0 3 4 0]
+      [0 0 0 0 1 2 0 3 4]
+  W' X' = [37.0, 47.0, 67.0, 77.0]
+  non-zero entries 16 of 36, distinct values 4
+\end{lstlisting}
+\footnotesize
+The program does not type the matrix in.  Column $q$ of $\bm{W}'$ is the
+response of the layer to an image with a single one at pixel $q$.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 4: symmetry
+%% ======================================================================
+
+\begin{frame}{Equivariance (Section 10.5, Eq.~10.20, Theorem 10.7)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Translation: $(T_sx)(i)=x(i-s)$.  A map $\Phi$ is
+\begin{itemize}
+  \item \textbf{equivariant} if $\Phi(T_sx)=T_s\Phi(x)$
+  \item \textbf{invariant} if $\Phi(T_sx)=\Phi(x)$
+\end{itemize}
+for all $x$ and $s$.
+\begin{block}{Theorem 10.7}
+A linear map $\Phi$ on sequences is equivariant to all translations
+\emph{if and only if} it is a convolution, $\Phi(x)=w*x$.
+\end{block}
+\textbf{Proof.} ($\Leftarrow$)
+$\Phi(T_sx)(i)=\sum_kw(k)\,x(i-s-k)=\Phi(x)(i-s)$.
+\end{column}
+\begin{column}{0.48\textwidth}
+($\Rightarrow$) Let $\delta$ be the unit impulse and
+$w=\Phi(\delta)$, the \textbf{impulse response}.  Any signal is
+$x=\sum_sx(s)\,T_s\delta$.  By linearity, then equivariance,
+\[
+  \Phi(x)=\sum_sx(s)\,\Phi(T_s\delta)=\sum_sx(s)\,T_sw
+\]
+whose $i$th component is $\sum_sx(s)\,w(i-s)=(w*x)(i)$.
+\hfill$\square$
+
+\begin{block}{What it says}
+We did not choose convolution from a menu of local operations.  Demand a
+linear map that commutes with translation, and convolution is the only
+thing left.  The step from $\mathcal{O}(L^{4})$ to $\mathcal{O}(F^{2})$
+parameters is the price of the symmetry (and of locality).
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The theorem in numbers, and what breaks it (Proposition 10.8)}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+=== 7. equivariance ===
+  periodic signal, n = 12, random filter of length 3
+    shift 1: |C T_s x - T_s C x| = 0.0e+00
+    shift 2: |C T_s x - T_s C x| = 0.0e+00
+    shift 5: |C T_s x - T_s C x| = 0.0e+00
+  stride 2 (keep every second output)
+    shift 1: best match over all output shifts 1.3e+00
+    shift 2: best match over all output shifts 0.0e+00
+    shift 3: best match over all output shifts 1.3e+00
+    shift 4: best match over all output shifts 0.0e+00
+\end{lstlisting}
+\footnotesize
+\textbf{Stride breaks equivariance} for shifts that are not multiples of
+$S$: a different subsample of the same signal is kept, and no translation
+of the output reproduces it.
+
+\smallskip
+\textbf{Zero padding breaks it near the border}: within $F/2$ of the edge
+the outputs are computed from invented zeros.
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering
+\includegraphics[width=\textwidth]{equivariance}
+
+\footnotesize\raggedright
+Figure 10.4.  A fixed $3\times3$ derivative filter on a digit at four
+positions.  The feature map slides with the input and is otherwise
+unchanged.  A dense layer must learn every position separately.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The converse, by averaging over the group}
+\small
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+Take \emph{any} linear map $\bm{A}$ on $n$ periodic sites and average it
+over the translations:
+\[
+  \bar{\bm{A}}=\frac1n\sum_{s=0}^{n-1}\bm{T}_s^{-1}\bm{A}\,\bm{T}_s
+\]
+Then $\bar{\bm{A}}\bm{T}_r=\bm{T}_r\bar{\bm{A}}$ for every $r$ (shift the
+summation index), so by Theorem 10.7 $\bar{\bm{A}}$ is a circular
+convolution.  It is the matrix closest to $\bm{A}$, in the Frobenius norm,
+among those that commute with translations.
+
+\medskip
+\begin{lstlisting}[style=out]
+  the converse: average a random linear map over the group
+    |A T - T A|       = 3.34
+    |Abar T - T Abar| = 1.1e-16
+    |Abar - circulant(first column)| = 2.2e-16
+    first column of Abar:
+      [-0.3582  0.4294 -0.6289  0.3895  0.8934 -0.1388]
+    free parameters: 36 -> 6; a filter of length 3: 3
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\centering
+\includegraphics[width=0.9\textwidth]{week7_average}
+
+\raggedright\footnotesize
+The symmetry takes the $n^{2}=36$ free numbers to $n=6$; locality takes
+them to $F=3$.
+
+\begin{block}{The recipe generalises}
+Replace the translations by another group -- rotations, reflections,
+permutations -- and the same average gives the equivariant layers for that
+symmetry: group-equivariant networks, and in week 11 the graph networks,
+where the group is the permutations of the nodes.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[is a convolutional classifier translation invariant?]
+\question{Every convolutional layer is equivariant.  A classifier should be
+\emph{invariant}: a three is a three wherever it sits.  Does the network
+$\text{conv}\to\text{pool}\to\text{conv}\to\text{pool}\to\text{flatten}\to\text{dense}$
+give the same answer when the digit is moved four pixels to the right?}
+\answer{Not by construction.
+\begin{itemize}
+  \item The feature maps move with the digit (up to stride and borders).
+        The \textbf{flatten and dense} layer then reads position $(i,j)$
+        of the map with its own weights: a moved map is a different input
+        to it.
+  \item Invariance needs an operation that forgets position: pooling does
+        so locally; a \textbf{global} average or maximum over the map does
+        so completely.
+  \item Otherwise it has to be \emph{learned} from data in which the digits
+        do move (augmentation).
+\end{itemize}
+Equivariance is a property of the layers; invariance is a property of what
+follows them.  We measure all three options next week.}
+\end{insight}
+
+%% ======================================================================
+%% Part 5: pooling, receptive field, filters
+%% ======================================================================
+
+\begin{frame}[fragile]{Pooling (Section 10.6, Eq.~10.21, Proposition 10.9)}
+\small
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\[
+  Y(c,i,j)=\max_{0\le m,n<F}\!X(c,Si{+}m,Sj{+}n)
+\]
+Each channel on its own; no parameters; $F=S=2$ discards three quarters of
+the activations.
+
+\smallskip
+\centering
+\includegraphics[width=0.8\textwidth]{10-pool}
+
+\raggedright\footnotesize
+Figure 10.5.  \textbf{Proposition 10.9:} if the largest value moves
+\emph{within} its window, the output does not change; if it moves to the
+next window, the output moves one position.
+\end{column}
+\begin{column}{0.55\textwidth}
+\begin{lstlisting}[style=out]
+=== 8. max pooling: local invariance on 1000 digits ===
+  vertical Sobel filter, ReLU, digit moved one pixel right
+  fraction of values unchanged      all    where active
+    feature map 26 x 26          0.777      0.004
+    after 2 x 2 max pooling      0.753      0.194
+  relative change |a(T x) - a(x)| / |a(x)|, mean over digits
+    feature map 0.885    after max pooling 0.651
+    for comparison, a 3 x 3 mean filter (no subsampling) 0.558
+\end{lstlisting}
+\footnotesize
+\textbf{Reading the numbers.}  Three quarters of the values are
+``unchanged'' with or without pooling: they are background, zero before
+and after.  Of the values that are active, $0.4\,\%$ survive a one-pixel
+shift in the feature map and $19\,\%$ after pooling.  The relative change
+drops from $0.89$ to $0.65$.
+
+\smallskip
+A \emph{limited} invariance, as the proposition says, and bought largely
+by smoothing: a $3\times3$ mean does as well without discarding anything.
+What pooling adds is the factor four in size, and the receptive field.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The receptive field (Proposition 10.10, Eq.~10.22)}
+\small
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+How many input pixels along one axis can influence one output?  With
+filter sizes $F_\ell$ and strides $S_\ell$, $R_0=1$ and
+\[
+  R_\ell=R_{\ell-1}+(F_\ell-1)\prod_{j=1}^{\ell-1}S_j
+\]
+\textbf{Proof.}  A unit of layer $\ell$ reads $F_\ell$ neighbours of layer
+$\ell-1$, each with receptive field $R_{\ell-1}$, offset by the cumulative
+stride. \hfill$\square$
+
+\smallskip
+\begin{lstlisting}[style=out]
+=== 9. receptive field, Eq. (10.22) ===
+  conv3 - pool2 - conv3 - pool2 : [3, 4, 8, 10]
+  three blocks conv3-conv3-pool2:
+      [3, 5, 6, 10, 14, 16, 24, 32, 36]
+  ten conv3 layers, stride 1    : 21
+  dilated conv3, D = 1, 2, 4, 8 : [3, 7, 15, 31]
+  measured: pixels that change output (3,3) of the 7 x 7 map
+    average pooling  rows 9-18, columns 9-18, 100 pixels
+    max pooling      rows 11-18, columns 9-16, 57 pixels
+\end{lstlisting}
+\end{column}
+\begin{column}{0.45\textwidth}
+\centering
+\includegraphics[width=0.92\textwidth]{week7_receptive}
+
+\raggedright\footnotesize
+The pixels that change one output of the $7\times7$ map of our network,
+found by perturbing each pixel in turn.  With average pooling: the
+$10\times10$ square of the formula.  With max pooling: a subset, since only
+the winners pass a change on (the formula is an upper bound).
+
+\smallskip
+With $3\times3$ filters alone, $R=2\ell+1$.  Every stride of two doubles
+the increment.  \textbf{Dilation} (Eqs.~10.24--10.25) spreads the filter
+taps $D$ apart: $R_L=2^{L+1}-1$ for $D_\ell=2^{\ell-1}$, at no cost in
+parameters or resolution.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Hand-made filters (Section 10.7, Eqs.~10.26--10.27)}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\[
+  W_{\mathrm{vert}}=\begin{pmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{pmatrix},
+  \quad
+  W_{\mathrm{blur}}=\frac19\begin{pmatrix}1&1&1\\1&1&1\\1&1&1\end{pmatrix}
+\]
+The \textbf{Sobel} filter: a central difference along the row, averaged
+over three rows with weights $(1,2,1)$.  A difference times a binomial
+filter: high-pass in one direction, low-pass in the other.
+\begin{lstlisting}[style=out]
+=== 11. hand-made filters on a step edge ===
+  image: 0 in columns 0-2, 1 in columns 3-5; middle row of
+    vertical Sobel   [0. 4. 4. 0.]
+    horizontal Sobel [0. 0. 0. 0.]
+    blur             [0.     0.3333 0.6667 1.    ]
+  sum of weights: Sobel 0  blur 1
+\end{lstlisting}
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering
+\includegraphics[width=\textwidth]{filters_digit}
+
+\raggedright\footnotesize
+Figure 10.8.  Weights that sum to zero respond to changes only; weights
+that sum to one preserve constants.
+
+\begin{block}{From hand-made to learned}
+\footnotesize
+A convolutional network does not design its filters.  It starts from
+random numbers and follows the gradient of the cost.  So we need
+$\partial\mathcal{C}/\partial W$ for a weight that was used at every
+position of the image.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 6: backpropagation
+%% ======================================================================
+
+\begin{frame}{Backpropagation through a convolution (Section 10.8, Eqs.~10.29--10.30)}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+As in week 1: $\delta(k,i,j)=\partial\mathcal{C}/\partial Z(k,i,j)$ arrives
+from the layer above.  We want the gradients with respect to $W$, $b$ and
+$X$.
+
+\medskip
+\textbf{The filter.}  $W(k,c,m,n)$ entered \emph{every} output of map $k$,
+so the chain rule sums over them:
+\begin{align*}
+  \frac{\partial\mathcal{C}}{\partial W(k,c,m,n)}
+  &=\sum_{i,j}\delta(k,i,j)\,
+    \frac{\partial Z(k,i,j)}{\partial W(k,c,m,n)}\\
+  &=\sum_{i,j}\delta(k,i,j)\,X(c,Si{+}m{-}P,Sj{+}n{-}P)
+\end{align*}
+A cross-correlation again: of the input with the error.
+
+\medskip
+\textbf{The bias.}  Added at every position of map $k$:
+\[
+  \frac{\partial\mathcal{C}}{\partial b(k)}=\sum_{i,j}\delta(k,i,j)
+\]
+\end{column}
+\begin{column}{0.43\textwidth}
+\begin{block}{Tied weights: the gradients add}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+layer & gradient of the weights\\
+\midrule
+dense & $\bm{\delta}\,\bm{a}^{\mathsf{T}}$\\[2pt]
+recurrent & $\sum_t\bm{\delta}^{(t)}\bm{h}^{(t-1)\mathsf{T}}$\\[2pt]
+convolution & $\sum_{i,j}\delta(i,j)X(i{+}m,j{+}n)$\\
+\bottomrule
+\end{tabular}
+\end{block}
+\begin{block}{What the sum buys}
+\footnotesize
+One filter weight of the first layer of our network collects the error
+from $28\times28=784$ positions of every image in the batch: few
+parameters, and a well-averaged gradient for each.
+
+\smallskip
+In a recurrent network the sum over $t$ runs through a \emph{product} of
+Jacobians, and vanishes or explodes.  Here the positions are side by side,
+not in sequence: no such product.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The input gradient: the backward pass is the adjoint (Eqs.~10.31--10.32)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Collect every output that pixel $(c,p,q)$ influenced:
+\begin{multline*}
+  \frac{\partial\mathcal{C}}{\partial X(c,p,q)}
+  =\sum_{k}\sum_{i,j}\delta(k,i,j)\\
+  \times W\big(k,c,\,p-Si+P,\,q-Sj+P\big)
+\end{multline*}
+(terms with filter indices outside $[0,F-1]$ omitted).
+
+\medskip
+For $S=1$ the filter index runs \emph{against} the position index: a
+convolution of $\delta$ with the \textbf{flipped} filter, padding
+$F-1-P$.
+
+\begin{block}{}
+The forward pass correlates.  The backward pass convolves.
+\end{block}
+In matrix form: the forward map is $\bm{W}'$ of Eq.~10.19, and the
+gradient is $\bm{W}'^{\mathsf{T}}\bm{\delta}$, as for any linear layer.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Proposition 10.13: transposed convolution}
+The adjoint of a convolution with $(F,S,P)$ maps side $H_2$ back to
+\[
+  H_1'=S(H_2-1)+F-2P .
+\]
+It is itself a convolution: with the flipped filter and padding $F-1-P$,
+after inserting $S-1$ zeros between neighbouring elements.
+\end{block}
+\footnotesize
+This is \texttt{ConvTranspose2d} and \texttt{Conv2DTranspose}: the layer
+that \emph{enlarges} an array, in the decoders and generators of weeks
+12--17.  The zero insertion is the origin of the checkerboard artefacts;
+$F=4$, $S=2$ avoids them.
+
+\medskip
+\textbf{The test of any backward pass:}
+$\langle\mathcal{A}\bm{x},\bm{y}\rangle
+=\langle\bm{x},\mathcal{A}^{*}\bm{y}\rangle$ for random $\bm{x}$,
+$\bm{y}$.  No cost function and no step length are needed.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The three gradients in code, and checked}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.9}{7.1}\selectfont]
+def corr2d_backward(delta, X, W, S=1, P=0):
+    """Given delta = dC/dZ, return dC/dW (Eq. 10.29),
+    dC/db (Eq. 10.30) and dC/dX (Eq. 10.31)."""
+    K, C, F, _ = W.shape
+    Xp = np.pad(X, ((0, 0), (P, P), (P, P)))
+    dW, dXp = np.zeros_like(W), np.zeros_like(Xp)
+    for k in range(K):
+        for i in range(delta.shape[1]):
+            for j in range(delta.shape[2]):
+                sl = (slice(None), slice(S * i, S * i + F),
+                      slice(S * j, S * j + F))
+                dW[k] += delta[k, i, j] * Xp[sl]
+                dXp[sl] += delta[k, i, j] * W[k]
+    db = delta.sum(axis=(1, 2))
+    H, Wd = X.shape[1:]
+    return dW, db, dXp[:, P:P + H, P:P + Wd]
+\end{lstlisting}
+\footnotesize
+From \texttt{convolution\_mathematics.py}.  The same slice appears twice: the patch that was multiplied by $W$ on the
+way forward receives $\delta\,W$ on the way back, and gives
+$\delta\times{}$patch to the gradient of $W$.
+\end{column}
+\begin{column}{0.51\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.8}{7.0}\selectfont]
+=== 10. backpropagation through a convolutional layer ===
+  S = 1, P = 1: input 6 -> output 6; S(H2-1)+F-2P = 6
+    relative error dW 2.7e-09  db 3.5e-09  dX 1.7e-09
+    <A x, y> - <x, A* y> = 1.6e-14
+    |dX - corr(delta, flipped W), padding 1| = 2.7e-15
+  S = 2, P = 1: input 7 -> output 4; S(H2-1)+F-2P = 7
+    relative error dW 1.4e-09  db 1.4e-09  dX 1.7e-09
+    <A x, y> - <x, A* y> = 1.4e-14
+    |dX - corr(zero-inserted delta, flipped W)| = 4.4e-16
+  S = 1, P = 0: input 6 -> output 4; S(H2-1)+F-2P = 6
+    relative error dW 1.8e-09  db 2.7e-09  dX 1.5e-09
+    <A x, y> - <x, A* y> = 5.8e-15
+    |dX - corr(delta, flipped W), padding 2| = 4.4e-16
+\end{lstlisting}
+\footnotesize
+Central differences agree to $10^{-9}$; the adjoint identity and the
+flipped-filter form to rounding.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Pooling, and the whole backward pass (Eq.~10.33)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Max pooling is differentiable almost everywhere, and its derivative is a
+routing:
+\[
+  \frac{\partial\mathcal{C}}{\partial X(c,p,q)}
+  =\sum_{i,j}\delta(c,i,j)\,
+  \big[(p,q)\text{ won }(i,j)\big]
+\]
+with $[\,\cdot\,]=1$ if true and $0$ otherwise.
+The argmax is recorded on the way forward.  Average pooling spreads
+$\delta/F^{2}$ over the window instead.
+\begin{lstlisting}[style=out]
+  max pooling, Eq. (10.33): the gradient of a 4 x 4 input
+      [0. 0. 2. 0.]
+      [0. 1. 0. 0.]
+      [0. 3. 0. 0.]
+      [0. 0. 0. 4.]
+    non-zero entries 4, sum 10 = sum of delta 10
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{One block, backwards}
+\footnotesize
+$\bm{X}\xrightarrow{\ \text{conv}\ }\bm{Z}\xrightarrow{\ f\ }\bm{A}
+\xrightarrow{\ \text{pool}\ }\bm{Y}$
+\begin{enumerate}
+  \item $\partial\mathcal{C}/\partial\bm{A}$: route
+        $\partial\mathcal{C}/\partial\bm{Y}$ to the winners (Eq.~10.33)
+  \item $\bm{\delta}=\partial\mathcal{C}/\partial\bm{A}\odot f'(\bm{Z})$
+  \item $\partial\mathcal{C}/\partial W$, $\partial\mathcal{C}/\partial b$:
+        Eqs.~10.29--10.30
+  \item $\partial\mathcal{C}/\partial\bm{X}$: Eq.~10.31, and on to the
+        block below
+\end{enumerate}
+\end{block}
+\begin{block}{Nothing changed since week 1}
+\footnotesize
+$\bm{\delta}^{l}=\big(\bm{W}^{l+1}\big)^{\mathsf{T}}\bm{\delta}^{l+1}\odot
+f'(\bm{z}^{l})$, with the transpose replaced by the adjoint of whatever
+linear map the layer applies.  A layer is a pair: a forward map, and its
+adjoint.  That pair is the interface of the code we write next week.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[where does the gradient go?]
+\question{In our network a $2\times2$ max pooling follows each
+convolution.  What fraction of the entries of
+$\partial\mathcal{C}/\partial\bm{A}$ is zero after one pooling layer, and
+what does that mean for the filters?  And what happens to the gradient at
+a unit where the ReLU before the pooling was inactive?}
+\answer{\begin{itemize}
+  \item Exactly one entry in each $2\times2$ window receives the gradient:
+        three quarters are zero, whatever the data.  The filters are
+        updated only from the positions where they responded most strongly
+        -- a filter is trained on its own best matches.
+  \item If the winner of a window has $Z\le0$, the ReLU multiplies its
+        gradient by $f'(Z)=0$: that window contributes nothing to the
+        layers below.  With ReLU and max pooling the backward pass is
+        sparse twice over.
+  \item Average pooling sends a quarter of the gradient to every position:
+        a dense, smoother signal.  Which is better is an empirical
+        question; a strided convolution (learned downsampling) is the third
+        option, and the common one in modern networks.
+\end{itemize}}
+\end{insight}
+
+%% ======================================================================
+%% summary, lab, references
+%% ======================================================================
+
+\begin{frame}{Summary of week 7}
+\footnotesize
+\begin{itemize}
+  \item \textbf{A convolution is a structured matrix.}  Local and shared
+        means banded with constant diagonals: Toeplitz.  In two dimensions,
+        doubly block Toeplitz.  A convolutional layer is a dense layer with
+        most weights zero and the rest tied
+  \item \textbf{The convolution theorem.}  All circular convolutions share
+        the plane waves as eigenvectors; a filter is its frequency
+        response.  The non-linearity keeps a stack of layers from
+        collapsing into one
+  \item \textbf{Symmetry decides the architecture.}  Linear and equivariant
+        to translations is the same as convolution; averaging any linear
+        map over the group produces one.  Stride and padding break the
+        symmetry in known ways
+  \item \textbf{Arithmetic.}  $H_2=\lfloor(H_1-F+2P)/S\rfloor+1$,
+        $N=K(CF^{2}+1)$,
+        $R_\ell=R_{\ell-1}+(F_\ell-1)\prod_{j<\ell}S_j$.  Parameters are
+        not work: $14\,\%$ of the one, $97\,\%$ of the other
+  \item \textbf{Pooling}: a limited, local invariance and a larger
+        receptive field.  Invariance is decided after the convolutions
+  \item \textbf{The backward pass is the adjoint.}  Filter gradient: the
+        input correlated with the error.  Input gradient: the error
+        convolved with the flipped filter.  Tied weights add their
+        gradients, over space as over time
+\end{itemize}
+\begin{block}{Next week}
+The pair (forward map, adjoint) becomes a class.  Our own convolutional
+network, then PyTorch and Keras/TensorFlow, and whether the three agree.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday March 12, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} project 1 -- finalising; bring the figures and
+        tables of the report
+  \item \textbf{Run the notebook of the week} (\texttt{week7.ipynb}, a few
+        seconds).  Then
+  \begin{itemize}
+    \item build the $25\times25$ circulant matrix of the two-dimensional
+          periodic convolution of a $5\times5$ image with the Sobel filter
+          from its impulse responses, and compare its eigenvalues with
+          \texttt{np.fft.fft2} of the filter
+    \item plot $|\hat{c}(k_x,k_y)|$ for the Sobel, the blur and the
+          Laplacian filter $(0,1,0;\,1,-4,1;\,0,1,0)$.  Which is low-pass,
+          which high-pass, which neither?
+    \item average a random $16\times16$ matrix over the translations
+          \emph{and} the reflection $i\to-i$.  How many free numbers are
+          left, and what does the filter look like?
+    \item repeat the pooling experiment with a shift of two pixels, and
+          with average pooling
+    \item write \texttt{corr2d} without the loops over $i,j$ (hint:
+          \texttt{numpy.lib.stride\_tricks.sliding\_window\_view}), and
+          time both on a $28\times28$ image.  This is the \texttt{im2col}
+          of next week
+    \item verify Eq.~10.32 for $F=4$, $S=2$, $P=1$, and show with an input
+          of ones why $F=3$, $S=2$ gives a checkerboard
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 10:} warm-up exercises 1--9 and 11
+        (arithmetic, polynomial multiplication, convolution or
+        cross-correlation, the receptive field, equivariance, the adjoint,
+        the convolution theorem, dilation, transposed convolution,
+        hand-made filters)
+  \item \textbf{Read} Sections 10.9--10.12 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item Lecture notes, Chapter 10, Sections 10.1--10.8 (and Section 10.13
+        for the Fourier view of filters)
+  \item Y.~LeCun, L.~Bottou, Y.~Bengio and P.~Haffner, \emph{Gradient-based
+        learning applied to document recognition}, Proc.\ IEEE \textbf{86},
+        2278 (1998)
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning},
+        MIT Press (2016), Chapter 9; S.~Raschka, Y.~Liu and V.~Mirjalili,
+        \emph{Machine Learning with PyTorch and Scikit-Learn}, Packt (2022),
+        Chapter 14
+  \item V.~Dumoulin and F.~Visin, \emph{A guide to convolution arithmetic
+        for deep learning}, arXiv:1603.07285 (2016)
+  \item R.~M.~Gray, \emph{Toeplitz and circulant matrices: a review},
+        Foundations and Trends in Communications and Information Theory
+        \textbf{2}, 155 (2006)
+  \item T.~Cohen and M.~Welling, \emph{Group equivariant convolutional
+        networks}, ICML (2016); M.~M.~Bronstein, J.~Bruna, T.~Cohen and
+        P.~Veli\v{c}kovi\'c, \emph{Geometric deep learning: grids, groups,
+        graphs, geodesics, and gauges}, arXiv:2104.13478 (2021)
+  \item R.~Zhang, \emph{Making convolutional networks shift-invariant
+        again}, ICML (2019); A.~Odena, V.~Dumoulin and C.~Olah,
+        \emph{Deconvolution and checkerboard artifacts}, Distill (2016)
+\end{itemize}
+\end{frame}
+
+\end{document}

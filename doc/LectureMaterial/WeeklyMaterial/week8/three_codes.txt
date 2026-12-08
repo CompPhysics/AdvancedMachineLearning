@@ -1,0 +1,57 @@
+torch 2.15.0, keras 3.16.0 (tensorflow), float64
+
+=== 1. the same numbers in three layouts ===
+  array      ours            PyTorch         Keras
+  conv1 W    (8, 1, 3, 3)    (8, 1, 3, 3)    (3, 3, 1, 8)
+  conv1 b    (8,)            (8,)            (8,)
+  conv2 W    (16, 8, 3, 3)   (16, 8, 3, 3)   (3, 3, 8, 16)
+  conv2 b    (16,)           (16,)           (16,)
+  dense W    (784, 10)       (10, 784)       (784, 10)
+  dense b    (10,)           (10,)           (10,)
+  images     (N, 1, 28, 28)  (N, 1, 28, 28)  (N, 28, 28, 1)
+
+=== 2. logits and gradients, 16 images ===
+  cost: ours 2.693277317735
+        PyTorch 2.693277317735  Keras 2.693277317735
+  largest |difference| of the logits: PyTorch 3.8e-15
+                                      Keras   3.4e-15
+  gradients, largest relative difference from ours
+    array        PyTorch    Keras
+    conv1 W      4.0e-16    6.1e-16
+    conv1 b      3.2e-16    1.4e-15
+    conv2 W      3.9e-16    6.1e-16
+    conv2 b      2.4e-16    1.1e-15
+    dense W      2.5e-16    7.4e-16
+    dense b      1.8e-16    4.7e-16
+
+=== 3. training with identical mini-batches of 32 ===
+  gradient descent, gamma = 0.05
+    step   cost (ours)   ours-PyTorch   ours-Keras
+       1   2.817397      0.0e+00        4.4e-16
+       2   4.581600      8.9e-16        0.0e+00
+       5   2.196990      8.9e-16        4.4e-16
+      10   1.591052      2.2e-16        0.0e+00
+      50   0.317705      0.0e+00        2.8e-16
+     100   0.164323      0.0e+00        5.6e-17
+     200   0.052339      6.9e-17        4.9e-17
+  Adam, gamma = 0.001, eps = 1e-8
+    step   cost (ours)   ours-PyTorch   ours-Keras
+       1   2.817397      0.0e+00        4.4e-16
+       2   2.877534      4.4e-16        9.6e-07
+       5   2.278373      0.0e+00        2.4e-07
+      10   1.835619      2.2e-16        1.0e-05
+      50   0.672310      1.1e-16        8.6e-05
+     100   0.274074      1.1e-16        3.4e-04
+     200   0.139136      5.6e-17        9.5e-05
+  Adam, our code following Keras
+    step   cost (ours)   ours-PyTorch   ours-Keras
+       1   2.817397      0.0e+00        4.4e-16
+       2   2.877535      9.6e-07        4.4e-16
+       5   2.278373      2.4e-07        0.0e+00
+      10   1.835629      1.0e-05        2.2e-16
+      50   0.672396      8.6e-05        1.1e-16
+     100   0.273732      3.4e-04        1.1e-16
+     200   0.139041      9.5e-05        1.9e-16
+
+=== 4. seconds per step (32 images, double precision) ===
+  ours 0.0132   PyTorch 0.0065   Keras 0.0110

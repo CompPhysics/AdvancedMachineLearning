@@ -1,0 +1,1253 @@
+%% FYS5429/9429, spring 2027.  Week 8, Friday March 12, 2027.
+%% Convolutional neural networks with codes: our own network from im2col
+%% to a model class, the checks before training, the same network in
+%% PyTorch and in Keras/TensorFlow, whether the three codes agree, four
+%% ways to compute one convolution, and a digit that moved.
+%% Sources: Chapter 10 of the lecture notes, Sections 10.9--10.12;
+%% doc/src/week4/week4.do.txt and doc/src/week5/week5.do.txt of the FYS5429
+%% repository (the 2026 lectures: the object-oriented NumPy code by Eric
+%% Reber and Gregor Kajda, the Keras and PyTorch examples, the remarks on
+%% speed with separable filters and the FFT).
+%% Equation, figure and section numbers are those of chapter10.tex as of
+%% 2026-12-08.
+%% Figures: Figure 10.11 of the lecture notes (10-arch.png, copied into
+%% this folder) and five from week8_figures.py.  Every block of program
+%% output is copied from the .txt file of the program that wrote it:
+%% cnn_layers.txt, cnn_pytorch.txt, cnn_keras.txt, three_codes.txt,
+%% four_convolutions.txt, shift_experiment.txt.
+%% Build:  pdflatex week8.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter10_convolutional_networks/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{6.1}{7.3}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 8: Convolutional Neural Networks with Codes}
+\subtitle{Our own network from im2col to a model class, the same network in
+  PyTorch and in Keras/TensorFlow, whether the three agree, and what a
+  classifier does with a digit that moved\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday March 12, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 8}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Our own code:} im2col, the layers as classes with a forward
+        map and its adjoint, a model that checks every layer as it is added
+        (Section 10.9, and the 2026 code of Reber and Kajda)
+  \item \textbf{Checks before training, and training:} the adjoint
+        identity, the gradient check, one epoch on MNIST, where the time
+        goes, what the filters have learned
+  \item \textbf{Four ways to compute one convolution:} loops, patches,
+        separable filters, the FFT
+  \item \textbf{PyTorch and Keras/TensorFlow:} the same network, and a
+        larger one with dropout (Sections 10.11--10.12)
+  \item \textbf{Do the three codes agree?}  Layouts, logits, gradients,
+        training -- and two versions of Adam (Section 10.12.3)
+  \item \textbf{A digit that moved:} equivariance is not invariance,
+        measured
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} finalising project 1, and the notebook
+of week 7.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 10, Sections 10.9--10.12.
+Goodfellow et al., Chapter 9; Raschka et al., Chapter 14.
+\end{frame}
+
+\begin{frame}{Last week in four equations}
+\small
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\textbf{The layer} (Eq.~10.16), with $i'=Si+m-P$, $j'=Sj+n-P$:
+\[
+  Z(k,i,j)=\sum_{c,m,n}X(c,i',j')\,W(k,c,m,n)+b(k)
+\]
+\textbf{Sizes and counts} (Eqs.~10.17--10.18):
+\[
+  H_2=\Big\lfloor\frac{H_1-F+2P}{S}\Big\rfloor+1,\qquad N=K(CF^{2}+1)
+\]
+\textbf{The filter gradient} (Eq.~10.29):
+\[
+  \frac{\partial\mathcal{C}}{\partial W(k,c,m,n)}
+  =\sum_{i,j}\delta(k,i,j)\,X(c,i',j')
+\]
+\textbf{The input gradient} (Eq.~10.31): $\bm{W}'^{\mathsf{T}}\bm{\delta}$,
+the adjoint of the forward map.
+\end{column}
+\begin{column}{0.44\textwidth}
+\begin{block}{What we found}
+\begin{itemize}
+  \item A convolutional layer is a dense layer with most weights zero and
+        the rest tied
+  \item Linear and equivariant to translations means convolution
+  \item A layer is a pair: a forward map and its adjoint
+  \item Parameters are not work: $14\,\%$ of the one, $97\,\%$ of the
+        other
+\end{itemize}
+\end{block}
+\begin{block}{The questions for today}
+\begin{itemize}
+  \item How does the pair become code that is fast enough to train?
+  \item Do PyTorch and Keras compute the numbers we compute?
+  \item Is the trained classifier invariant?
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 1: our own code
+%% ======================================================================
+
+\begin{frame}{The design: layers as objects, a model that checks them}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+The 2026 lectures built a convolutional network in NumPy as a set of layer
+classes and a model class (Eric Reber and Gregor Kajda).  We keep that
+organisation and write it on top of the mathematics of last week.
+
+\medskip
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+the 2026 code & \texttt{cnn\_layers.py}\\
+\midrule
+\texttt{Convolution2DLayer}, \texttt{...OPT} & \texttt{Conv2D}, by im2col\\
+\texttt{Pooling2DLayer} & \texttt{MaxPool2D}\\
+\texttt{FlattenLayer} & \texttt{Flatten}\\
+\texttt{FullyConnectedLayer}, \texttt{OutputLayer} & \texttt{Dense}; softmax in cost\\
+activation inside the layer & \texttt{ReLU}, \texttt{Tanh} as layers\\
+\texttt{Scheduler}: \texttt{Adam}, \texttt{Momentum}, \dots & \texttt{SGD}, \texttt{Adam}\\
+\texttt{add\_Convolution2DLayer(...)} & \texttt{add(Conv2D(...))}\\
+errors for unreasonable choices & kept: raised by \texttt{add}\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{block}{Three rules}
+\begin{enumerate}
+  \item \textbf{One interface.}  Every layer has\\
+        \texttt{build(shape) -> shape}\\
+        \texttt{forward(X) -> Y}\\
+        \texttt{backward(dY) -> dX}
+  \item \textbf{Shapes are checked when a layer is added}, not when the
+        first batch arrives
+  \item \textbf{Nothing is trained} before the adjoint identity and the
+        gradient check pass
+\end{enumerate}
+\end{block}
+\footnotesize
+Arrays are $(N,C,H,W)$, as in PyTorch.  The last layer returns
+\emph{logits}; the softmax lives in the cost.  The layers and the model
+are about $400$ lines of NumPy.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{im2col: a convolution as one matrix product (Section 10.9.1, Eq.~10.34)}
+\begin{columns}[T]
+\begin{column}{0.41\textwidth}
+\small
+The six nested loops of Eq.~10.16 are correct and far too slow in Python.
+Put every $F\times F$ patch of the input in a column:
+\[
+  \bm{Z}=\bm{W}_{\mathrm{flat}}\;\mathrm{im2col}(\bm{X})+\bm{b}
+\]
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+array & shape\\
+\midrule
+$\bm{X}$ & $(N,\,C,\,H,\,W)$\\
+$\mathrm{im2col}(\bm{X})$ & $(N,\,CF^{2},\,H_2W_2)$\\
+$\bm{W}_{\mathrm{flat}}$ & $(K,\,CF^{2})$\\
+$\bm{Z}$ & $(N,\,K,\,H_2W_2)$\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\small
+The loops that remain run over the $F^{2}$ filter positions, not over the
+image.  The price is memory: every input value is copied $F^{2}$ times.
+
+\texttt{col2im} is the \textbf{adjoint} of \texttt{im2col}: it puts the
+columns back and \emph{adds} where patches overlap.
+\end{column}
+\begin{column}{0.58\textwidth}
+\begin{lstlisting}[style=code]
+def im2col(X, F, S, P):
+    """Every F x F patch of X as a column.  X: (N, C, H, W); the
+    result is (N, C F F, H2 W2): a convolution is then one matrix
+    product."""
+    N, C, H, W = X.shape
+    H2, W2 = (H - F + 2 * P) // S + 1, (W - F + 2 * P) // S + 1
+    hs, ws = S * H2, S * W2
+    Xp = np.pad(X, ((0, 0), (0, 0), (P, P), (P, P)))
+    cols = np.empty((N, C, F, F, H2, W2))
+    for m in range(F):
+        for n in range(F):
+            cols[:, :, m, n] = Xp[:, :, m:m + hs:S, n:n + ws:S]
+    return cols.reshape(N, C * F * F, H2 * W2)
+
+
+def col2im(cols, X_shape, F, S, P):
+    """The adjoint of im2col: put the columns back, adding where
+    patches overlap."""
+    N, C, H, W = X_shape
+    H2, W2 = (H - F + 2 * P) // S + 1, (W - F + 2 * P) // S + 1
+    hs, ws = S * H2, S * W2
+    cols = cols.reshape(N, C, F, F, H2, W2)
+    Xp = np.zeros((N, C, H + 2 * P, W + 2 * P))
+    for m in range(F):
+        for n in range(F):
+            Xp[:, :, m:m + hs:S, n:n + ws:S] += cols[:, :, m, n]
+    return Xp[:, :, P:P + H, P:P + W]
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The convolutional layer: forward and backward in ten lines}
+\begin{columns}[T]
+\begin{column}{0.38\textwidth}
+\small
+With $\bm{c}_n=\mathrm{im2col}(\bm{X})_n$ and $\bm{\delta}_n$ the error of
+image $n$, as matrices:
+\begin{align*}
+  \bm{Z}_n&=\bm{W}_{\mathrm{flat}}\,\bm{c}_n+\bm{b}
+  &&\text{(10.34)}\\
+  \frac{\partial\mathcal{C}}{\partial\bm{W}_{\mathrm{flat}}}
+  &=\sum_n\bm{\delta}_n\,\bm{c}_n^{\mathsf{T}}
+  &&\text{(10.29)}\\
+  \frac{\partial\mathcal{C}}{\partial\bm{b}}
+  &=\sum_n\sum_{i,j}\bm{\delta}_n
+  &&\text{(10.30)}\\
+  \frac{\partial\mathcal{C}}{\partial\bm{c}_n}
+  &=\bm{W}_{\mathrm{flat}}^{\mathsf{T}}\bm{\delta}_n
+  &&\text{(10.31)}
+\end{align*}
+and
+$\partial\mathcal{C}/\partial\bm{X}=\mathrm{col2im}\big(
+\partial\mathcal{C}/\partial\bm{c}\big)$.
+
+\medskip
+\footnotesize
+These are the equations of a dense layer (week 1) with $\bm{c}_n$ as the
+input.  The backward pass of a matrix product is its transpose; the
+backward pass of \texttt{im2col} is \texttt{col2im}.
+\end{column}
+\begin{column}{0.61\textwidth}
+\begin{lstlisting}[style=code]
+    def forward(self, X, training=False):
+        N, K = X.shape[0], self.K
+        self.X_shape = X.shape
+        self.cols = im2col(X, self.F, self.S, self.P)  # (N,CFF,H2W2)
+        Z = self.params["W"].reshape(K, -1) @ self.cols  # Eq. (10.34)
+        H2 = (X.shape[2] - self.F + 2 * self.P) // self.S + 1
+        b = self.params["b"][None, :, None, None]
+        return Z.reshape(N, K, H2, -1) + b
+
+    def backward(self, dY):
+        N, K = dY.shape[:2]
+        d = dY.reshape(N, K, -1)                     # (N, K, H2 W2)
+        W = self.params["W"]
+        self.grads["W"] = np.tensordot(              # Eq. (10.29)
+            d, self.cols, axes=([0, 2], [0, 2])).reshape(W.shape)
+        self.grads["b"] = d.sum(axis=(0, 2))         # Eq. (10.30)
+        dcols = W.reshape(K, -1).T @ d               # Eq. (10.31)
+        return col2im(dcols, self.X_shape, self.F, self.S, self.P)
+\end{lstlisting}
+\footnotesize
+\texttt{build} draws the filters with the He initialisation, fan-in
+$CF^{2}$, and checks $F$, $S$ and $P$ against the shape of the input.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Pooling and the small layers}
+\begin{columns}[T]
+\begin{column}{0.4\textwidth}
+\small
+\textbf{Max pooling} (Eqs.~10.21, 10.33).  A reshape puts each window on
+the last axis; \texttt{argmax} finds the winners and remembers them;
+backward, \texttt{put\_along\_axis} sends each gradient to its winner.  No
+loop at all.
+
+\medskip
+\textbf{ReLU} keeps a mask.  \textbf{Flatten} keeps a shape.
+\textbf{Dense} is week 1:
+$\bm{Z}=\bm{X}\bm{W}+\bm{b}$,
+$\partial\mathcal{C}/\partial\bm{W}=\bm{X}^{\mathsf{T}}\bm{\delta}$,
+$\partial\mathcal{C}/\partial\bm{X}=\bm{\delta}\bm{W}^{\mathsf{T}}$.
+
+\medskip
+\textbf{Dropout} (Eq.~10.36), in training only:
+\[
+  \tilde{a}_j=\frac{m_j\,a_j}{1-p},\qquad
+  m_j\sim\mathrm{Bernoulli}(1-p)
+\]
+In evaluation it is the identity: hence the \texttt{training} argument of
+every \texttt{forward}.
+\end{column}
+\begin{column}{0.59\textwidth}
+\begin{lstlisting}[style=code]
+    def forward(self, X, training=False):
+        N, C, H, W = X.shape
+        F = self.F
+        win = X.reshape(N, C, H // F, F, W // F, F)
+        win = win.transpose(0, 1, 2, 4, 3, 5)        # windows last
+        win = win.reshape(N, C, H // F, W // F, F * F)
+        self.idx = win.argmax(axis=-1)               # the winners
+        self.X_shape = X.shape
+        Y = np.take_along_axis(win, self.idx[..., None], axis=-1)
+        return Y[..., 0]
+
+    def backward(self, dY):
+        N, C, H, W = self.X_shape
+        F = self.F
+        win = np.zeros((N, C, H // F, W // F, F * F))
+        np.put_along_axis(win, self.idx[..., None], dY[..., None],
+                          axis=-1)
+        win = win.reshape(N, C, H // F, W // F, F, F)
+        return win.transpose(0, 1, 2, 4, 3, 5).reshape(N, C, H, W)
+\end{lstlisting}
+\begin{lstlisting}[style=code]
+class ReLU(Layer):
+    def forward(self, X, training=False):
+        self.mask = X > 0
+        return X * self.mask
+
+    def backward(self, dY):
+        return dY * self.mask
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The cost and the model}
+\begin{columns}[T]
+\begin{column}{0.4\textwidth}
+\small
+The model is a list.  Forward: through the list.  Backward: through the
+list in reverse.  \texttt{fit} adds the loop over mini-batches and the
+call \texttt{optimizer.step(self.layers)}.
+
+\smallskip
+Softmax and cross-entropy are one function: the logarithm of the softmax
+is computed directly, and the gradient with respect to the logits is
+$(\bm{p}-\bm{y})/n$.
+
+\smallskip
+\begin{lstlisting}[style=code]
+model = CNN(input_shape=(1, 28, 28), seed=0)
+model.add(Conv2D(8, 3, padding="same"))
+model.add(ReLU())
+model.add(MaxPool2D(2))
+model.add(Flatten())
+model.add(Dense(10))
+model.summary()
+model.fit(x, y, epochs=1, batch=32,
+          optimizer=Adam(1e-3),
+          validation=(x_test, y_test))
+\end{lstlisting}
+\end{column}
+\begin{column}{0.59\textwidth}
+\begin{lstlisting}[style=code]
+    def add(self, layer):
+        """Shapes are checked here, when the layer is added."""
+        shape = layer.build(self.shapes[-1], self.rng)
+        self.shapes.append(tuple(shape))
+        self.layers.append(layer)
+        return self
+\end{lstlisting}
+\begin{lstlisting}[style=code]
+    def backward(self, d):
+        for layer in reversed(self.layers):
+            d = layer.backward(d)
+        return d                         # gradient w.r.t. the input
+
+    def loss_and_gradients(self, X, y, training=True):
+        """One forward and one backward pass; the gradients are left
+        in layer.grads.  Returns the cost."""
+        cost, d = softmax_cross_entropy(self.forward(X, training), y)
+        self.backward(d)
+        return cost
+\end{lstlisting}
+\begin{lstlisting}[style=code]
+def softmax_cross_entropy(logits, y):
+    """Mean cross-entropy of the softmax, and its gradient with
+    respect to the logits, (p - y) / n.  y: integer class labels."""
+    z = logits - logits.max(axis=1, keepdims=True)
+    logp = z - np.log(np.exp(z).sum(axis=1, keepdims=True))
+    n = len(y)
+    d = np.exp(logp)
+    d[np.arange(n), y] -= 1.0
+    return -logp[np.arange(n), y].mean(), d / n
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The model, and four mistakes it refuses (\texttt{cnn\_layers.py})}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+=== 1. the model, layer by layer ===
+  layer                               output shape  parameters
+  input                               (1, 28, 28)   
+  Conv2D(8, 3, stride=1, padding=1)   (8, 28, 28)           80
+  ReLU                                (8, 28, 28)            0
+  MaxPool2D(2)                        (8, 14, 14)            0
+  Conv2D(16, 3, stride=1, padding=1)  (16, 14, 14)        1168
+  ReLU                                (16, 14, 14)           0
+  MaxPool2D(2)                        (16, 7, 7)             0
+  Flatten                             (784,)                 0
+  Dense(10)                           (10,)               7850
+  total                                                   9098
+\end{lstlisting}
+\footnotesize
+Every shape follows from Eq.~10.17, and every count from Eq.~10.18:
+$8\,(1\cdot9+1)=80$, $16\,(8\cdot9+1)=1168$, $784\cdot10+10=7850$.
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+=== 2. errors that are caught when a layer is added ===
+  Dense without Flatten:
+    Dense needs a vector, got an input of shape (8, 26,
+    26); add a Flatten layer first
+  a kernel larger than the map:
+    a 7x7 kernel does not fit in a 4x4 input with padding 0
+  a stride that does not divide:
+    stride 2 does not divide H - F + 2P = 25: the last rows
+    would be dropped silently, Eq. (10.17)
+  Conv2D after Flatten:
+    Conv2D needs an input of shape (C, H, W), got (784,);
+    is there a Flatten before it?
+\end{lstlisting}
+\footnotesize
+The messages are raised by \texttt{add}, before any data is seen.  The
+third is the floor of Eq.~10.17 made loud: $F=3$, $S=2$ on $28$ pixels
+leaves a row that is never reached.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Checks before any training}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. checks before any training ===
+  the adjoint identity <A x, y> - <x, A* y>, layer by layer
+    Conv2D(4, 3, stride=1, padding=1)    0.0e+00
+    Conv2D(4, 3, stride=2, padding=1)    1.8e-14
+    MaxPool2D(2)                         1.8e-15
+    Dense(5)                             6.7e-16
+    Flatten                              0.0e+00
+  gradient check, central differences with h = 1e-6, on
+  eight MNIST images; largest relative error per array
+          conv1 W  conv1 b  conv2 W  conv2 b  dense W  dense b
+    tanh  2.9e-09  1.6e-08  1.0e-08  4.3e-10  9.3e-08  5.7e-09
+    ReLU  2.6e-08  4.9e-10  1.2e-07  5.8e-10  8.1e-07  4.9e-09
+  dropout, p = 0.5: mean in training 0.9980, values [0. 2.]
+    in evaluation the layer is the identity: True
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+\textbf{The adjoint identity}
+$\langle\mathcal{A}\bm{x},\bm{y}\rangle=\langle\bm{x},\mathcal{A}^{*}\bm{y}\rangle$,
+layer by layer: \texttt{backward} is the adjoint of \texttt{forward}, to
+rounding.  It tests one layer at a time and needs no cost.  (For max
+pooling: with the winners held fixed.)
+
+\medskip
+\textbf{The gradient check} tests the whole chain, cost included.  With
+$\tanh$ the error is at the level expected of central differences.  With
+the ReLU and max pooling it is up to a hundred times larger: a step of
+$10^{-6}$ can cross a kink or change a winner.  The code is the same;
+the function is less smooth.
+
+\medskip
+\textbf{Dropout:} the mean is preserved in training, and the layer is the
+identity in evaluation.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{One epoch on MNIST}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 4. one epoch on MNIST, Adam, batches of 32 ===
+  epoch 1: cost 0.1945   21 s   test accuracy 0.9767
+  9098 parameters, 233 errors on the 10000 test images
+  mean cost over batches 1-100, 901-1000 and 1776-1875:
+    1.1135   0.1193   0.0780
+\end{lstlisting}
+\centering
+\includegraphics[width=0.82\textwidth]{week8_cost}
+\end{column}
+\begin{column}{0.49\textwidth}
+\small
+$60\,000$ images, $1875$ mini-batches, Adam with $\gamma=10^{-3}$: a test
+accuracy of $0.977$ with $9098$ parameters, in less than half a minute of
+NumPy on two cores.  (The dense network of week 1, $784\to128\to10$, has
+$101\,770$ parameters.)
+
+\medskip
+\centering
+\includegraphics[width=\textwidth]{week8_errors}
+
+\raggedright\footnotesize
+Twelve of the errors on the test set.
+
+\smallskip
+The cost of single batches (grey) scatters over more than a decade around
+its mean (blue): the noise of the stochastic gradient, week 2.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Where the time goes}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 5. where the time goes: one batch of 32, milliseconds ===
+  layer                                 forward  backward
+  Conv2D(8, 3, stride=1, padding=1)        0.90      1.29
+  ReLU                                     0.26      0.18
+  MaxPool2D(2)                             1.42      0.92
+  Conv2D(16, 3, stride=1, padding=1)       1.27      2.49
+  ReLU                                     0.11      0.07
+  MaxPool2D(2)                             0.76      0.47
+  Flatten                                  0.00      0.00
+  Dense(10)                                0.05      0.06
+  total                                    4.77      5.49
+  the two convolutions: 58 % of the time
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\small
+\begin{itemize}
+  \item The convolutions do $97\,\%$ of the multiplications (week 7) and
+        take about three fifths of the time.  The multiplications
+        themselves run in BLAS; the rest is moving memory: \texttt{im2col},
+        \texttt{col2im}, padding
+  \item The backward pass of a convolution costs up to twice the forward
+        pass: two products instead of one, and \texttt{col2im}
+  \item Max pooling has no parameters and no multiplications, and takes
+        most of the remaining time.  The 2026 code made the same
+        observation
+  \item The dense layer, with $86\,\%$ of the parameters, takes one or
+        two per cent of the time
+\end{itemize}
+\textbf{Multiplications are not time either.}  In an array language, the
+cost is in the memory that is touched.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what would you change first?]
+\question{Our network needs about twenty seconds per epoch; PyTorch, with
+the same network, needs eight.  From the timing table: what would you
+change first in \texttt{cnn\_layers.py}, and what would you \emph{not}
+bother with?}
+\answer{\begin{itemize}
+  \item \textbf{Single precision.}  We compute in \texttt{float64}; the
+        libraries in \texttt{float32}.  Half the memory to move, in a code
+        whose cost is moving memory.
+  \item \textbf{The pooling layers:} a third of the time for no arithmetic.
+        A strided convolution, or pooling by slicing
+        (\texttt{X[:, :, ::2, ::2]} and three more, then
+        \texttt{np.maximum}) avoids the transposed copy.
+  \item \textbf{Not} the dense layer, and not the optimiser.  And not the
+        matrix product itself: it is already BLAS.
+\end{itemize}
+Measure first.  The table of the previous slide took fifteen lines to
+produce, and it contradicts the count of multiplications that we would
+otherwise have trusted.}
+\end{insight}
+
+\begin{frame}[fragile]{Four ways to compute one convolution (\texttt{four\_convolutions.py})}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.8}{7.0}\selectfont]
+=== one filter, four algorithms: 256 x 256, periodic ===
+  the Sobel filter is separable: (1,2,1)^T (-1,0,1) =
+      [-1.  0.  1.]
+      [-2.  0.  2.]
+      [-1.  0.  1.]
+  loops over the 65536 positions: 167 ms
+  largest difference from the loops:
+    patches    3.6e-15
+    separable  3.6e-15
+    FFT        7.1e-15
+
+=== Gaussian filters of growing size: milliseconds ===
+     F    patches  separable      FFT   difference
+     3       1.59       0.48     1.21   1.3e-15
+     5       2.74       0.53     1.29   6.7e-16
+     7       4.71       0.64     1.25   5.6e-16
+    11      13.17       0.80     1.23   3.3e-16
+    15      34.36       1.07     1.26   3.3e-16
+    31     135.98       2.41     1.27   2.1e-16
+  (best of five runs; the time of the FFT does not depend on F)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.45\textwidth}
+\footnotesize
+The 2026 lectures closed with a remark on speed.  One map, a
+$256\times256$ image with periodic boundaries:
+\begin{enumerate}
+  \item \textbf{loops} over the positions (week 7)
+  \item \textbf{patches} times the filter (im2col): $F^{2}$ per pixel
+  \item \textbf{separable} filters, $\bm{W}=\bm{u}\bm{v}^{\mathsf{T}}$:
+        two one-dimensional passes, $2F$ per pixel
+  \item \textbf{Fourier}: $\hat{Y}=\hat{X}\,\hat{W}^{*}$ (Eq.~10.11), a cost
+        that does not depend on $F$
+\end{enumerate}
+All four agree to rounding.  The patch product grows as $F^{2}$; the
+separable route wins when the filter allows it; the FFT is flat.
+
+\smallskip
+For one channel in NumPy the FFT is level with the patch product already
+at $F=3$.  Libraries still use direct algorithms for $3\times3$ filters:
+many channels, strides, filters that would have to be padded to the size
+of the image, and a non-linearity that needs the spatial domain after
+every layer.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What the first layer learned}
+\centering
+\includegraphics[width=0.9\textwidth]{week8_filters}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.3}\selectfont]
+=== 6. the eight learned filters of the first layer ===
+  filter  sum of weights  largest |W^(kx,ky)| at (kx, ky)/pi
+    1        +1.11          1.60 at (-0.62, 0.50)
+    2        -2.55          2.55 at (+0.00, 0.00)
+    3        +1.62          2.10 at (+0.38, 0.12)
+    4        -0.27          1.57 at (-0.12, 0.50)
+    5        +2.50          2.57 at (-0.88, 0.25)
+    6        +2.69          2.78 at (+0.38, 0.75)
+    7        -0.97          2.56 at (+0.62, 0.75)
+    8        +0.55          2.78 at (+0.00, 1.00)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+Eight filters after one epoch, their frequency responses (week 7), and
+what each makes of a seven.  Filter 2 has its largest response at zero
+frequency and a negative sum: a smoothing filter with the sign reversed,
+it lights up the background.  Filter 8 peaks at $k_y=\pi$: the finest
+structure across the rows.  The others are oriented: each prefers strokes
+in one direction.  None is the Sobel filter, and nobody designed them.
+\end{column}
+\end{columns}
+\end{frame}
+
+
+%% ======================================================================
+%% Part 2: PyTorch and Keras
+%% ======================================================================
+
+\begin{frame}[fragile]{PyTorch: the model is a class (Section 10.12.1, \texttt{cnn\_pytorch.py})}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\begin{lstlisting}[style=code]
+class SmallCNN(nn.Module):
+    def __init__(self, K1=8, K2=16):
+        super().__init__()
+        self.conv1 = nn.Conv2d(1, K1, kernel_size=3, padding=1)
+        self.conv2 = nn.Conv2d(K1, K2, kernel_size=3, padding=1)
+        self.pool = nn.MaxPool2d(2)
+        self.fc = nn.Linear(K2 * 7 * 7, 10)
+
+    def forward(self, x):                      # x: (N, 1, 28, 28)
+        x = self.pool(torch.relu(self.conv1(x)))   # (N, K1, 14, 14)
+        x = self.pool(torch.relu(self.conv2(x)))   # (N, K2, 7, 7)
+        return self.fc(torch.flatten(x, 1))        # logits (N, 10)
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== SmallCNN ===
+    conv1.weight  (8, 1, 3, 3)             72
+    conv1.bias    (8,)                      8
+    conv2.weight  (16, 8, 3, 3)          1152
+    conv2.bias    (16,)                    16
+    fc.weight     (10, 784)              7840
+    fc.bias       (10,)                    10
+    total                                9098
+\end{lstlisting}
+\end{column}
+\begin{column}{0.41\textwidth}
+\small
+\begin{itemize}
+  \item The layers with parameters are created in \texttt{\_\_init\_\_};
+        \texttt{forward} says how the data flow.  There is no
+        \texttt{backward}: automatic differentiation writes it
+  \item \texttt{nn.Conv2d(C, K, F, padding=P)}: the filters are
+        $(K,C,F,F)$, as ours
+  \item \texttt{nn.Linear} stores $(n_{\mathrm{out}},n_{\mathrm{in}})$,
+        the transpose of ours
+  \item The size $K_2\cdot7\cdot7$ of the dense layer is \emph{our}
+        arithmetic (Eq.~10.17).  PyTorch finds a mistake only when the
+        first batch arrives
+  \item The same $9098$ parameters
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{PyTorch: the training loop is written out}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\begin{lstlisting}[style=code]
+def train(model, train_set, test_set, epochs, batch=32, gamma=1e-3):
+    loader = DataLoader(TensorDataset(*train_set), batch_size=batch,
+                        shuffle=True)
+    cost_function = nn.CrossEntropyLoss()   # softmax + cross-entropy
+    optimizer = torch.optim.Adam(model.parameters(), lr=gamma)
+    history = []
+    for epoch in range(1, epochs + 1):
+        model.train()                       # dropout on
+        total, t0 = 0.0, time.time()
+        for xb, yb in loader:
+            optimizer.zero_grad()           # gradients accumulate
+            cost = cost_function(model(xb), yb)
+            cost.backward()                 # backpropagation
+            optimizer.step()
+            total += cost.item() * len(xb)
+        acc = accuracy(model, *test_set)
+        history.append((epoch, total / len(train_set[0]),
+                        time.time() - t0, acc))
+        print(f"    epoch {epoch}: cost {history[-1][1]:.4f}   "
+              f"{history[-1][2]:.0f} s   test accuracy {acc:.4f}",
+              flush=True)
+    return history
+\end{lstlisting}
+\end{column}
+\begin{column}{0.41\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+epoch 1: cost 0.1935   8 s   test accuracy 0.9782
+epoch 2: cost 0.0676   7 s   test accuracy 0.9827
+epoch 3: cost 0.0515   8 s   test accuracy 0.9853
+147 errors on the 10000 test images
+\end{lstlisting}
+\small
+The five lines inside the loop are the five lines of our \texttt{fit}:
+forward, cost, backward, step, and -- new -- \texttt{zero\_grad}, because
+PyTorch \emph{accumulates} gradients.
+
+\medskip
+\texttt{nn.CrossEntropyLoss} takes logits: the softmax is in the cost, as
+in ours.
+
+\medskip
+\texttt{model.train()} and \texttt{model.eval()} are the
+\texttt{training} argument of our layers.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Keras with TensorFlow: the model is a list (\texttt{cnn\_keras.py})}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\begin{lstlisting}[style=code]
+def small_cnn(K1=8, K2=16):
+    return keras.Sequential([
+        keras.Input(shape=(28, 28, 1)),
+        layers.Conv2D(K1, 3, padding="same", activation="relu"),
+        layers.MaxPooling2D(2),
+        layers.Conv2D(K2, 3, padding="same", activation="relu"),
+        layers.MaxPooling2D(2),
+        layers.Flatten(),
+        layers.Dense(10)])                     # logits
+\end{lstlisting}
+\begin{lstlisting}[style=code]
+def train(model, train_set, test_set, epochs, batch=32, gamma=1e-3):
+    cost = keras.losses.SparseCategoricalCrossentropy(
+        from_logits=True)                # the softmax is in the cost
+    optimizer = keras.optimizers.Adam(learning_rate=gamma)
+    model.compile(optimizer=optimizer, loss=cost,
+                  metrics=["accuracy"])
+    hist = model.fit(*train_set, epochs=epochs, batch_size=batch,
+                     validation_data=test_set, verbose=0,
+                     callbacks=[Report()])
+    return hist.history
+\end{lstlisting}
+\end{column}
+\begin{column}{0.41\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+Conv2D            (28, 28, 8)            80
+MaxPooling2D      (14, 14, 8)             0
+Conv2D            (14, 14, 16)         1168
+MaxPooling2D      (7, 7, 16)              0
+Flatten           (784,)                  0
+Dense             (10,)                7850
+total                                  9098
+epoch 1: cost 0.1903   9 s   test accuracy 0.9771
+epoch 2: cost 0.0704   9 s   test accuracy 0.9823
+epoch 3: cost 0.0538   9 s   test accuracy 0.9838
+162 errors on the 10000 test images
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item Images are $(N,H,W,C)$: \textbf{channels last}
+  \item Shapes are inferred from \texttt{Input}: no arithmetic by hand
+  \item \texttt{compile} attaches cost and optimiser; \texttt{fit} is the
+        loop.  \texttt{from\_logits=True}, or the softmax is applied twice
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The network of the 2026 lectures: a wide dense layer and dropout}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=\textwidth]{10-arch}
+
+\raggedright\footnotesize
+Figure 10.11.  $3\,241\,354$ parameters, of which the convolutions hold
+$0.58\,\%$.  Dropout with $p=0.5$ sits after the dense layer, where the
+parameters are.  The classes \texttt{LectureCNN} (PyTorch) and
+\texttt{lecture\_cnn} (Keras) are in the two programs.
+
+\smallskip
+After one epoch the three small networks, each from its own random start,
+are within two errors per thousand of each other.  $356$ times the
+parameters buy the large network about half a percentage point.
+\end{column}
+\begin{column}{0.49\textwidth}
+PyTorch:
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.7}{6.8}\selectfont]
+epoch 1: cost 0.1204   60 s   test accuracy 0.9879
+epoch 2: cost 0.0468   68 s   test accuracy 0.9900
+100 errors on the 10000 test images
+\end{lstlisting}
+Keras:
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.7}{6.8}\selectfont]
+epoch 1: cost 0.1148   42 s   test accuracy 0.9877
+epoch 2: cost 0.0451   42 s   test accuracy 0.9909
+91 errors on the 10000 test images
+\end{lstlisting}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+code & network & epochs & s/epoch & accuracy\\
+\midrule
+ours & small & 1 & 21 & 0.9767\\
+PyTorch & small & 1 & 7--8 & 0.9782\\
+Keras & small & 1 & 9 & 0.9771\\
+PyTorch & small & 3 & & 0.9853\\
+Keras & small & 3 & & 0.9838\\
+PyTorch & large & 2 & 60--68 & 0.9900\\
+Keras & large & 2 & 42 & 0.9909\\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% Part 3: do they agree?
+%% ======================================================================
+
+\begin{frame}[fragile]{Do the three codes agree?  First, the layouts (\texttt{three\_codes.py})}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the same numbers in three layouts ===
+  array      ours            PyTorch         Keras
+  conv1 W    (8, 1, 3, 3)    (8, 1, 3, 3)    (3, 3, 1, 8)
+  conv1 b    (8,)            (8,)            (8,)
+  conv2 W    (16, 8, 3, 3)   (16, 8, 3, 3)   (3, 3, 8, 16)
+  conv2 b    (16,)           (16,)           (16,)
+  dense W    (784, 10)       (10, 784)       (784, 10)
+  dense b    (10,)           (10,)           (10,)
+  images     (N, 1, 28, 28)  (N, 1, 28, 28)  (N, 28, 28, 1)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.44\textwidth}
+\footnotesize
+The same numbers are stored in three layouts.  To compare the codes, one
+set of weights is drawn by our code and \emph{copied} into the other two,
+in double precision.
+
+\smallskip
+\textbf{The trap is the dense layer.}  Its shape is the same in Keras and
+in ours, $(784,10)$, but the $784$ inputs are in a different \emph{order}:
+Keras flattens $(H,W,C)$, we flatten $(C,H,W)$.  Copy without the
+permutation and nothing fails -- the network computes something else.
+\end{column}
+\end{columns}
+\begin{lstlisting}[style=code,linewidth=0.97\textwidth]
+def keras_arrays(ours):
+    """Conv: ours (K, C, F, F), Keras (F, F, C, K).  Dense: Keras
+    flattens (H, W, C), we flatten (C, H, W): permute the rows."""
+    conv1, conv2, dense = (ours.layers[i] for i in (0, 3, 7))
+    Wd = dense.params["W"].reshape(K2, 7, 7, 10).transpose(1, 2, 0, 3)
+    return [conv1.params["W"].transpose(2, 3, 1, 0), conv1.params["b"],
+            conv2.params["W"].transpose(2, 3, 1, 0), conv2.params["b"],
+            Wd.reshape(K2 * 49, 10), dense.params["b"]]
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Logits, gradients and two hundred steps of gradient descent}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. logits and gradients, 16 images ===
+  cost: ours 2.693277317735
+        PyTorch 2.693277317735  Keras 2.693277317735
+  largest |difference| of the logits: PyTorch 3.8e-15
+                                      Keras   3.4e-15
+  gradients, largest relative difference from ours
+    array        PyTorch    Keras
+    conv1 W      4.0e-16    6.1e-16
+    conv1 b      3.2e-16    1.4e-15
+    conv2 W      3.9e-16    6.1e-16
+    conv2 b      2.4e-16    1.1e-15
+    dense W      2.5e-16    7.4e-16
+    dense b      1.8e-16    4.7e-16
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+  gradient descent, gamma = 0.05
+    step   cost (ours)   ours-PyTorch   ours-Keras
+       1   2.817397      0.0e+00        4.4e-16
+       2   4.581600      8.9e-16        0.0e+00
+       5   2.196990      8.9e-16        4.4e-16
+      10   1.591052      2.2e-16        0.0e+00
+      50   0.317705      0.0e+00        2.8e-16
+     100   0.164323      0.0e+00        5.6e-17
+     200   0.052339      6.9e-17        4.9e-17
+\end{lstlisting}
+\small
+Three derivations of the backward pass -- ours by hand, two by automatic
+differentiation -- give the same gradients to sixteen digits.
+
+\smallskip
+With plain gradient descent and the same mini-batches, the three costs
+stay together to rounding through two hundred steps of training.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Adam: the same optimiser, twice}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+  Adam, gamma = 0.001, eps = 1e-8
+    step   cost (ours)   ours-PyTorch   ours-Keras
+       1   2.817397      0.0e+00        4.4e-16
+       2   2.877534      4.4e-16        9.6e-07
+       5   2.278373      0.0e+00        2.4e-07
+      10   1.835619      2.2e-16        1.0e-05
+      50   0.672310      1.1e-16        8.6e-05
+     100   0.274074      1.1e-16        3.4e-04
+     200   0.139136      5.6e-17        9.5e-05
+  Adam, our code following Keras
+    step   cost (ours)   ours-PyTorch   ours-Keras
+       1   2.817397      0.0e+00        4.4e-16
+       2   2.877535      9.6e-07        4.4e-16
+       5   2.278373      2.4e-07        0.0e+00
+      10   1.835629      1.0e-05        2.2e-16
+      50   0.672396      8.6e-05        1.1e-16
+     100   0.273732      3.4e-04        1.1e-16
+     200   0.139041      9.5e-05        1.9e-16
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\centering
+\includegraphics[width=0.88\textwidth]{week8_agreement}
+
+\raggedright\small
+Same $\gamma$, $\beta_1$, $\beta_2$, $\epsilon$.  Ours and PyTorch agree
+to rounding.  Keras leaves in the sixth digit at the second step -- until
+we write Adam the way Keras does.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which code is wrong?]
+\question{All three codes ``implement Adam with $\gamma=10^{-3}$,
+$\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$''.  Two agree to
+sixteen digits, the third to six.  Which one is wrong?}
+\answer{None.  ``Adam'' does not fix the arithmetic.
+\begin{itemize}
+  \item PyTorch and our code divide by $\sqrt{\hat v}+\epsilon$, with the
+        bias-corrected $\hat v=v/(1-\beta_2^{t})$.  Keras divides by
+        $\sqrt{v}+\epsilon$ and corrects afterwards: an effective
+        $\epsilon$ larger by $1/\sqrt{1-\beta_2^{t}}$, a factor $32$ at the
+        first step.
+  \item Keras $3.16$ computes $\beta^{t}$ with $\beta_1$, $\beta_2$ rounded
+        to single precision, also when the weights are in double precision.
+\end{itemize}
+With those two changes in our optimiser (\texttt{AdamAsKeras}, a dozen
+lines in \texttt{three\_codes.py}) we agree with Keras to sixteen digits, and
+with PyTorch to six.  The defaults differ too: $\epsilon=10^{-8}$ in
+PyTorch, $10^{-7}$ in Keras.
+
+\smallskip
+None of this changes a test accuracy.  It decides whether a result can be
+\emph{reproduced}, and it is why the comparison went in this order:
+forward map, gradients, the simplest optimiser, then Adam.}
+\end{insight}
+
+%% ======================================================================
+%% Part 4: a digit that moved
+%% ======================================================================
+
+\begin{frame}[fragile]{A digit that moved (\texttt{shift\_experiment.py})}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+test accuracy, mean of 3 seeds, 3 epochs, Adam; 265 s
+  shift           dense        CNN   CNN, GAP   CNN, aug
+  parameters     101770       9098       5130       9098
+  0 px           0.9734     0.9851     0.8876     0.9658
+  1 px           0.9500     0.9773     0.8866     0.9657
+  2 px           0.7916     0.9501     0.8819     0.9634
+  3 px           0.5386     0.8584     0.8799     0.9559
+  4 px           0.3424     0.6807     0.8749     0.9410
+  6 px           0.1037     0.2674     0.8411     0.7914
+  8 px           0.0523     0.1441     0.7516     0.3575
+  largest standard deviation over seeds, per network
+                 0.0230     0.0212     0.0341     0.0365
+\end{lstlisting}
+\footnotesize
+Four networks trained on the centred digits (PyTorch, three epochs, three
+seeds) and tested on the test digits moved to the right.
+\textbf{GAP}: the flatten and dense layers replaced by the mean of each
+feature map and a dense layer on the means.  \textbf{aug}: the first
+network trained on digits moved at random by up to four pixels.
+\end{column}
+\begin{column}{0.46\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week8_shift}
+
+\raggedright\footnotesize
+Last week's question, answered.  At four pixels: dense $0.34$, the
+convolutional network with a dense layer on the flattened maps $0.68$, with
+global average pooling $0.87$, trained on moved digits $0.94$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[reading the table]
+\question{(a) Global average pooling is almost flat, but ten points lower
+when nothing has moved.  (b) Neither the dense network nor the
+convolutional network with a flatten layer is invariant, yet the second
+loses accuracy half as fast.  (c) The network trained on moved digits is
+the best at four pixels and collapses at eight.  Why?}
+\answer{\begin{itemize}
+  \item[(a)] The mean over positions forgets \emph{where}: invariance by
+        construction (what slope remains is the border, and digits leaving
+        the frame).  It also forgets how the parts are arranged, and this
+        network has $5130$ parameters and three epochs behind it.
+  \item[(b)] Two poolings: one pixel is a quarter of a cell of the
+        $7\times7$ map, and the features are the same wherever the digit
+        is.  The dense layer sees a slowly changing input -- until the
+        shift is a whole cell.
+  \item[(c)] It has seen shifts up to four pixels.  Invariance learned
+        from data holds where there were data, and at eight pixels part of
+        the digit has left the image.
+\end{itemize}
+Equivariant layers give the classifier the \emph{means} to be invariant.
+Whether it is, is decided by the last layers and by the training set.}
+\end{insight}
+
+\begin{frame}{Regularisation, and the three codes side by side}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.36\textwidth}
+\begin{block}{Three ways to regularise}
+\begin{itemize}
+  \item \textbf{Dropout} (Eq.~10.36), after the dense layers, where the
+        parameters are.  Convolutions are regularised by sharing
+  \item \textbf{Weight decay}: $\lambda\bm{w}$ added to the gradient
+        (an $L_2$ penalty).  The 2026 lectures scanned a grid of learning
+        rates and $\lambda$; it is an exercise for the lab
+  \item \textbf{Augmentation}: the training set is told about a symmetry
+        that the architecture does not have (previous slide)
+\end{itemize}
+\end{block}
+\end{column}
+\begin{column}{0.63\textwidth}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+ & ours & PyTorch & Keras\\
+\midrule
+images & $(N,C,H,W)$ & $(N,C,H,W)$ & $(N,H,W,C)$\\
+filters & $(K,C,F,F)$ & $(K,C,F,F)$ & $(F,F,C,K)$\\
+model & \texttt{add(layer)} & class, \texttt{forward} & list of layers\\
+shapes & checked by \texttt{add} & by hand & inferred\\
+cost & on logits & on logits & \texttt{from\_logits=True}\\
+gradients & \texttt{backward} & \texttt{cost.backward()} & inside \texttt{fit}\\
+step & \texttt{optimizer.step} & \texttt{zero\_grad}, \texttt{step} & inside \texttt{fit}\\
+dropout on/off & \texttt{training=} & \texttt{train()}, \texttt{eval()} & automatic\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\textbf{Four mistakes that raise no error:} a softmax in the model
+\emph{and} in the cost; evaluating with dropout still on; forgetting
+\texttt{zero\_grad}; moving weights between libraries without the
+permutation of the flatten order.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% summary, lab, references
+%% ======================================================================
+
+\begin{frame}{Summary of weeks 7 and 8}
+\footnotesize
+\begin{itemize}
+  \item \textbf{The mathematics.}  Local and shared is Toeplitz; linear and
+        equivariant is convolution; a filter is a frequency response; the
+        backward pass is the adjoint
+  \item \textbf{Our own code.}  \texttt{im2col} turns the layer into a
+        matrix product, and its adjoint \texttt{col2im} gives the backward
+        pass.  Layers share one interface; the model checks shapes when a
+        layer is added.  $0.977$ on MNIST after one epoch, with $9098$
+        parameters
+  \item \textbf{Check, then train.}  The adjoint identity for every layer,
+        the gradient check for the chain.  Kinks make the second less
+        sharp, not the code less correct
+  \item \textbf{Measure, then optimise.}  Convolutions: $97\,\%$ of the
+        multiplications, three fifths of the time; pooling: none of the
+        one, a third of the other.  The FFT is flat in the filter size; a
+        separable filter costs $2F$
+  \item \textbf{Three codes, one network.}  Logits, gradients and gradient
+        descent agree to sixteen digits once the layouts are right.  Adam
+        agrees to sixteen digits with PyTorch and to six with Keras, for
+        reasons that fit in two lines
+  \item \textbf{Equivariance is not invariance.}  At a shift of four
+        pixels: dense $0.34$, convolutional $0.68$, global average pooling
+        $0.87$, augmentation $0.94$
+\end{itemize}
+\begin{block}{Next week}
+Autoencoders and principal component analysis: networks that learn a
+representation instead of a label.  The decoder will need the transposed
+convolution of last week.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the lab session next week (Friday March 19, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} project 1
+  \item \textbf{Run the notebook of the week} (\texttt{week8.ipynb}, about
+        ten minutes; it needs \texttt{mnist.npz}, PyTorch and
+        TensorFlow).  Then
+  \begin{itemize}
+    \item write an \texttt{AvgPool2D} layer, pass \texttt{adjoint\_check},
+          and train with it.  Then replace pooling by a convolution with
+          $F=4$, $S=2$, $P=1$ (why not $F=3$?)
+    \item train \texttt{lecture\_network(n\_dense=64, dropout=0.5)} for one
+          epoch, with and without the dropout
+    \item add weight decay to \texttt{Adam}, and repeat the grid of the
+          2026 lectures: learning rates and $\lambda$ on a logarithmic
+          grid, $5000$ training images, the test accuracy as a heat map
+    \item run \texttt{three\_codes.py} in single precision.  At which step
+          do the three costs part, and by how much after $200$ steps?
+    \item in the shift experiment: move the digits up instead of to the
+          right, and train the network with global average pooling for ten
+          epochs.  Does it reach the flatten network at zero shift?
+    \item give the FFT route of \texttt{four\_convolutions.py} $C$
+          channels and $K$ filters.  For which $F$ does it win?
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 10:} warm-up exercises 10 (the
+        three-way check) and 13 (reading a learned filter), and the
+        project-style exercise (a convolutional network from scratch)
+  \item \textbf{For those who prefer one library:} port the weights of a
+        trained \texttt{LectureCNN} from PyTorch to Keras, and check the
+        logits
+  \item \textbf{Read} Chapter 12 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item Lecture notes, Chapter 10, Sections 10.9--10.12
+  \item E.~Reber and G.~Kajda, the object-oriented NumPy code for
+        convolutional networks of the 2026 lectures
+        (\texttt{doc/src/week4} of the course repository)
+  \item K.~Chellapilla, S.~Puri and P.~Simard, \emph{High performance
+        convolutional neural networks for document processing}, IWFHR
+        (2006) -- convolution as a matrix product
+  \item A.~Paszke et al., \emph{PyTorch: an imperative style,
+        high-performance deep learning library}, NeurIPS (2019);
+        M.~Abadi et al., \emph{TensorFlow: a system for large-scale machine
+        learning}, OSDI (2016); F.~Chollet, \emph{Deep Learning with
+        Python}, 2nd edition, Manning (2021)
+  \item D.~P.~Kingma and J.~Ba, \emph{Adam: a method for stochastic
+        optimization}, ICLR (2015); N.~Srivastava et al., \emph{Dropout: a
+        simple way to prevent neural networks from overfitting}, JMLR
+        \textbf{15}, 1929 (2014)
+  \item M.~Lin, Q.~Chen and S.~Yan, \emph{Network in network}, ICLR (2014)
+        -- global average pooling; R.~Zhang, \emph{Making convolutional
+        networks shift-invariant again}, ICML (2019)
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning},
+        MIT Press (2016), Chapter 9; S.~Raschka, Y.~Liu and V.~Mirjalili,
+        \emph{Machine Learning with PyTorch and Scikit-Learn}, Packt (2022),
+        Chapter 14
+\end{itemize}
+\end{frame}
+
+\end{document}

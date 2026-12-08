@@ -1,0 +1,20 @@
+=== one filter, four algorithms: 256 x 256, periodic ===
+  the Sobel filter is separable: (1,2,1)^T (-1,0,1) =
+      [-1.  0.  1.]
+      [-2.  0.  2.]
+      [-1.  0.  1.]
+  loops over the 65536 positions: 167 ms
+  largest difference from the loops:
+    patches    3.6e-15
+    separable  3.6e-15
+    FFT        7.1e-15
+
+=== Gaussian filters of growing size: milliseconds ===
+     F    patches  separable      FFT   difference
+     3       1.59       0.48     1.21   1.3e-15
+     5       2.74       0.53     1.29   6.7e-16
+     7       4.71       0.64     1.25   5.6e-16
+    11      13.17       0.80     1.23   3.3e-16
+    15      34.36       1.07     1.26   3.3e-16
+    31     135.98       2.41     1.27   2.1e-16
+  (best of five runs; the time of the FFT does not depend on F)
