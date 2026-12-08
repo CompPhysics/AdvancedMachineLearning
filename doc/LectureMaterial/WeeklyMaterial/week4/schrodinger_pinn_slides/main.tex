@@ -1,0 +1,448 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm,booktabs,graphicx,listings}
+\graphicspath{{figures/}}
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+keywordstyle=\color{blue!70!black},commentstyle=\color{green!40!black},
+stringstyle=\color{red!60!black},showstringspaces=false,columns=fullflexible,
+breaklines=true,frame=single,framerule=0pt,xleftmargin=4pt,xrightmargin=4pt}
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{navigation symbols}{}
+\newcommand{\ps}{\psi_\theta}
+\title{Quantum tunnelling with a physics-informed neural network}
+\subtitle{The model, automatic differentiation, training and physical validation\\
+FYS5429/9429 Advanced Machine Learning}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education\\University of Oslo}
+\date{Week 4}
+\begin{document}
+\begin{frame}\titlepage\end{frame}
+\begin{frame}{The stationary scattering problem}
+\begin{columns}[T]
+\column{0.53\textwidth}
+\[
+-\psi''+V\psi=E\psi,\qquad \frac{\hbar^2}{2m}=1.
+\]
+\[
+V(x)=\begin{cases}V_0,&0<x<a,\\0,&x<0\ \text{or}\ x>a.\end{cases}
+\]
+\begin{itemize}
+\item Prescribed positive energy \(E\).
+\item A unit-amplitude wave enters from the left.
+\item Learn the complex function \(\psi(x)\).
+\item Defaults: \(V_0=10,\ a=1,\ x\in[-3,4]\).
+\end{itemize}
+\column{0.44\textwidth}\includegraphics[width=\linewidth]{barrier.pdf}
+\end{columns}
+\medskip Each energy and barrier width defines a separate training problem.
+\end{frame}
+
+\begin{frame}{Incoming, reflected and transmitted waves}
+Outside the barrier,
+\[
+\psi_L=e^{ikx}+r e^{-ikx},\qquad
+\psi_R=t e^{ik(x-a)},\qquad k=\sqrt E.
+\]
+Eliminating the reflection amplitude gives
+\[
+\psi_L'+ik\psi_L=2ik e^{ikx}.
+\]
+The transmitted wave satisfies \(\psi_R'-ik\psi_R=0\).
+\begin{block}{Boundary conditions used in training}
+\[
+\psi'(x_L)+ik\psi(x_L)=2ik e^{ikx_L},\quad
+\psi'(x_R)-ik\psi(x_R)=0.
+\]
+\end{block}
+These conditions prescribe the incident wave and allow waves to leave the domain.
+\end{frame}
+
+\begin{frame}{Two real outputs for a complex wavefunction}
+Write \(\ps(x)=u_\theta(x)+i\,v_\theta(x)\).
+For a real potential,
+\[
+r_u=-u_\theta''+(V-E)u_\theta,\qquad
+r_v=-v_\theta''+(V-E)v_\theta,\qquad
+|r_\theta|^2=r_u^2+r_v^2.
+\]
+\begin{itemize}
+\item One network with shared hidden layers produces \(u_\theta\) and \(v_\theta\).
+\item All weights and biases are real.
+\item The complex boundary conditions couple the two outputs.
+\item Scattering states use a prescribed incident amplitude rather than
+normalization of \(\int|\psi|^2\,\mathrm{d}x\) to one.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Input features}
+The default, \texttt{inputs="xfk"}, maps one coordinate to
+\[
+\bm\phi(x)=\left[\frac{x}{3},\ \sin(kx),\ \cos(kx),\
+x_+^2,\ (x-a)_+^2\right],\quad z_+=\max(z,0).
+\]
+\begin{center}\begin{tabular}{cll}
+\toprule Option & Features & Physical structure\\\midrule
+\texttt{x} & \(x/3\) & Position\\
+\texttt{xf} & \(x/3,\sin(kx),\cos(kx)\) & Exterior oscillations\\
+\texttt{xk} & \(x/3,x_+^2,(x-a)_+^2\) & Interface regularity\\
+\texttt{xfk} & All five & Both contributions\\\bottomrule
+\end{tabular}\end{center}
+Amplitudes and phases remain trainable. Energy enters as a fixed
+parameter, including through \(k=\sqrt E\).
+\end{frame}
+
+\begin{frame}{Network architecture and parameter count}
+The default architecture is
+\(5\longrightarrow32\longrightarrow32\longrightarrow32\longrightarrow2\).
+\[
+\bm h^{(0)}=\bm\phi(x),\quad
+\bm h^{(\ell)}=\tanh(\bm h^{(\ell-1)}W^{(\ell)}+\bm b^{(\ell)}).
+\]
+The final layer is linear:
+\((u_\theta,v_\theta)=\bm h^{(3)}W^{(4)}+\bm b^{(4)}\).
+\begin{center}\begin{tabular}{lrr}
+\toprule Layer & Weight shape & Parameters, including biases\\\midrule
+First hidden & \(5\times32\) & 192\\
+Second hidden & \(32\times32\) & 1056\\
+Third hidden & \(32\times32\) & 1056\\
+Output & \(32\times2\) & 66\\\midrule
+Total & & 2370\\\bottomrule
+\end{tabular}\end{center}
+\end{frame}
+
+\begin{frame}[fragile]{The forward pass in \texttt{make\_model()}}
+\begin{lstlisting}
+def psi(P, x):
+    h = features(x)
+    for W, b in P[:-1]:
+        h = jnp.tanh(h @ W + b)
+    u = h @ P[-1][0] + P[-1][1]
+    return u[0] + 1j * u[1]
+\end{lstlisting}
+\texttt{P} is a list of \texttt{(W, b)} pairs, initialized with
+\[
+W_{ij}^{(\ell)}\sim\mathcal N\left(0,\frac{2}{n_{\ell-1}+n_\ell}\right),
+\qquad b_i^{(\ell)}=0.
+\]
+\begin{itemize}
+\item \texttt{width=32}: units in each hidden layer.
+\item \texttt{depth=3}: number of hidden layers.
+\item \texttt{seed}: initialization seed. JAX uses 64-bit arithmetic.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Regularity at the barrier interfaces}
+For a finite step in \(V\), both \(\psi\) and \(\psi'\) are continuous.
+The equation determines the one-sided second derivatives:
+\[
+\psi''=(V-E)\psi,\qquad [\psi'']_{x_*}=[V]_{x_*}\psi(x_*).
+\]
+For \(g(x)=x_+^2\),
+\[
+g'(x)=2x_+,\qquad g''(x)=\begin{cases}0,&x<0,\\2,&x>0.\end{cases}
+\]
+\begin{itemize}
+\item A smooth network composed with these features is continuously differentiable.
+\item Its second derivative can jump at \(0\) and \(a\).
+\item The residual determines the required one-sided curvature.
+\item Collocation points omit the interfaces themselves.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Spatial derivatives by automatic differentiation}
+\begin{lstlisting}
+re = lambda P, x: jnp.real(psi(P, x))
+im = lambda P, x: jnp.imag(psi(P, x))
+d1 = lambda P, x: (
+    jax.grad(re, 1)(P, x) + 1j * jax.grad(im, 1)(P, x)
+)
+d2 = lambda P, x: (
+    jax.grad(jax.grad(re, 1), 1)(P, x)
+    + 1j * jax.grad(jax.grad(im, 1), 1)(P, x)
+)
+\end{lstlisting}
+\begin{itemize}
+\item Argument index \texttt{1} selects the spatial coordinate \(x\).
+\item Nested differentiation applies the chain rule through network and features.
+\item Training separately evaluates \(\nabla_\theta\mathcal L\), including
+derivatives through \(\psi_\theta''\).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Collocation points and available information}
+With \(N=400\) candidate points,
+\[
+h=\frac{x_R-x_L}{N},\quad x_j=x_L+(j+\tfrac12)h,\quad j=0,\ldots,N-1.
+\]
+\begin{itemize}
+\item \texttt{interior\_points()} removes points coinciding with an interface.
+\item Evaluate the equation on the current network at each retained point.
+\item Training requires \(V(x)\), \(E\) and the scattering boundary conditions.
+\item Exact wavefunction values are reserved for benchmarking the PINN.
+\end{itemize}
+\begin{block}{A separate validation grid}
+The default is 2001 candidate midpoints. Points shared with training
+are removed. One-sided probes near \(0\) and \(a\) supplement the
+maximum-residual check.
+\end{block}
+\end{frame}
+
+\begin{frame}[fragile]{The equation residual in \texttt{physics\_terms()}}
+\begin{lstlisting}
+def residual(P, x):
+    V = jnp.where((x > 0) & (x < a), V0, 0.0)
+    return (-d2(P, x) + (V - E) * psi(P, x)) / E
+\end{lstlisting}
+\[
+\widetilde r_\theta(x)=\frac{-\ps''(x)+(V(x)-E)\ps(x)}{E}.
+\]
+\texttt{jax.vmap} evaluates this expression over the collocation points.
+\[
+\mathcal L_{\rm eq}=\frac1{N_c}\sum_{j=1}^{N_c}|\widetilde r_\theta(x_j)|^2.
+\]
+Division by \(E\) scales the residual without changing its exact zero.
+\end{frame}
+
+\begin{frame}{Boundary residuals and the full loss}
+\[
+\widetilde b_L=\frac{\ps'(x_L)+ik\ps(x_L)-2ik e^{ikx_L}}{k},\quad
+\widetilde b_R=\frac{\ps'(x_R)-ik\ps(x_R)}{k}.
+\]
+\[
+\boxed{\mathcal L(\theta)=
+\underbrace{\frac1{N_c}\sum_j|\widetilde r_\theta(x_j)|^2}_{\mathcal L_{\rm eq}}
++\underbrace{\lambda(|\widetilde b_L|^2+|\widetilde b_R|^2)}_{\mathcal L_{\rm bc}},
+\quad\lambda=10.}
+\]
+\begin{itemize}
+\item Boundary conditions are enforced through a penalty.
+\item The incoming-wave source fixes the scattering amplitude.
+\item For \(\psi_\theta=0\), \(\mathcal L_{\rm eq}=0\) but
+\(\mathcal L_{\rm bc}=4\lambda\).
+\item Equation loss and boundary losses are returned separately.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Training in \texttt{pinn()} and \texttt{minimise()}}
+\begin{lstlisting}
+def loss(P):
+    res = residual(P, xc)
+    left, right = boundary(P)
+    return (jnp.mean(jnp.abs(res)**2)
+            + lam * (jnp.abs(left)**2 + jnp.abs(right)**2))
+P, final, optimizer = minimise(
+    loss, init([n_in] + [width] * depth + [2], seed)
+)
+\end{lstlisting}
+\begin{enumerate}
+\item Adam: 2000 steps, \(\eta_i=3\times10^{-3}\,0.5^{i/1000}\).
+\item L-BFGS-B: up to 5000 iterations, using the JAX loss gradient.
+\item Evaluate the trained model on independent points.
+\end{enumerate}
+The optimizer record includes status, message, iteration count and gradient norm.
+Its success flag describes optimizer termination.
+\end{frame}
+
+\begin{frame}{An exact reference across the barrier threshold}
+For \(q^2=V_0-E\), use
+\[
+C(x)=\cosh(qx),\quad S(x)=\frac{\sinh(qx)}{q},\quad
+\psi_{\rm in}(x)=A C(x)+B S(x).
+\]
+The continuous limits are
+\[
+q\to0:\quad C(x)\to1,\quad S(x)\to x,\quad\psi_{\rm in}(x)\to A+Bx.
+\]
+Here \(A=\psi(0)\), \(B=\psi'(0)\).
+Continuity of \(\psi,\psi'\) at both interfaces determines \(r,A,B,t\).
+\[
+T(E)=\left[1+\frac{V_0^2}{4E}\left|\frac{\sinh(qa)}{q}\right|^2\right]^{-1}.
+\]
+At \(E=V_0\),
+\[
+T=\frac{1}{1+V_0a^2/4}=\frac27\quad(V_0=10,\ a=1).
+\]
+\end{frame}
+
+\begin{frame}{Transmission, reflection and probability current}
+Equal exterior wave numbers and unit incident amplitude give
+\[
+T=|t|^2=|\psi(x_R)|^2,\qquad R=|r|^2.
+\]
+Extract the reflected amplitude:
+\[
+r_\theta=\frac12\left[\ps(x_L)-\frac{\ps'(x_L)}{ik}\right]e^{ikx_L}.
+\]
+The probability current divided by the incident current is
+\[
+J_\theta(x)=\frac{\operatorname{Im}(\ps^*(x)\ps'(x))}{k}.
+\]
+\begin{block}{Physical checks}
+\[
+R_\theta+T_\theta\simeq1,\qquad J_\theta(x)\simeq T_\theta
+\quad\text{throughout the domain}.
+\]
+\end{block}
+Endpoint amplitude and current agree as the outgoing condition is satisfied.
+\end{frame}
+
+\begin{frame}{The wavefunction at \(E=5\)}
+\centering
+\includegraphics[width=0.93\linewidth,height=0.70\textheight,keepaspectratio]{wavefunction.pdf}
+\par\smallskip{\small Exact solution and default PINN, \(V_0=10,\ a=1\), seed 0.
+The shaded region is the barrier.}
+\end{frame}
+
+\begin{frame}{Input features and approximation accuracy}
+\centering
+\includegraphics[width=0.93\linewidth,height=0.69\textheight,keepaspectratio]{features.pdf}
+\par\smallskip{\small \(E=8\), three hidden layers of 32 units, identical budgets
+and seed. Feature choices change the input dimension and parameter count.}
+\end{frame}
+
+\begin{frame}{Transmission as a function of energy}
+\centering
+\includegraphics[width=0.93\linewidth,height=0.69\textheight,keepaspectratio]{transmission.pdf}
+\par\smallskip{\small Each marker comes from a separate training run.
+The curve is exact. Above the barrier, transmission exhibits interference resonances.}
+\end{frame}
+
+\begin{frame}{Independent accuracy diagnostics}
+\small\input{tables/energy.tex}
+\medskip
+\begin{itemize}
+\item \(\mathcal E_{\rm val}\): mean squared scaled residual on independent points.
+\item \(R+T-1\): probability-conservation defect.
+\item Assess residuals together with boundary conditions and exact benchmarks.
+\item Results use one initialization, architecture and optimization budget.
+\item Displayed PINN runs reached the 5000-iteration L-BFGS budget.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Small transmission probabilities}
+\begin{columns}[T]
+\column{0.51\textwidth}\includegraphics[width=\linewidth]{thickness.pdf}
+\column{0.47\textwidth}\small\input{tables/thickness.tex}
+\medskip
+
+For \(T=|t|^2\) and a small \(\delta t\),
+\[
+\frac{\delta T}{T}\simeq2\operatorname{Re}\frac{\delta t}{t}.
+\]
+A small absolute wavefunction error can give a significant relative
+transmission error when \(|t|\) is small.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Supervised learning with matched features}
+\[
+\mathcal L_{\rm data}=\frac1{N_d}\sum_j|\ps(x_j)-y_j|^2,\quad
+y_j=\psi_{\rm exact}(x_j)+\sigma(\xi_j+i\eta_j).
+\]
+\begin{itemize}
+\item \(x_j\) are uniformly sampled positions.
+\item \(\xi_j,\eta_j\) are independent standard normal variables.
+\item Compare \texttt{x} with \texttt{x}, and \texttt{xfk} with \texttt{xfk}.
+\item Within each comparison, use identical architecture, initialization
+and Adam/L-BFGS iteration budgets.
+\item The PINN uses the equation and prescribed scattering conditions.
+The supervised fit uses wavefunction samples.
+\end{itemize}
+Equal iteration budgets do not imply equal computational cost:
+PINN training differentiates the spatial derivatives.
+\end{frame}
+
+\begin{frame}{Data fitting and equation fitting at \(E=8\)}
+\small\input{tables/supervised.tex}
+\medskip
+Entries use seed 0. RMS is the absolute complex-wavefunction error on
+the 701-point reporting grid. Both feature choices use three hidden layers of 32 units.
+\medskip
+
+Inspect independent equation and boundary residuals for supervised fits
+as well as their sample loss.
+\end{frame}
+
+\begin{frame}{Code organization}
+\small
+\begin{tabular}{p{0.30\linewidth}p{0.62\linewidth}}
+\toprule Function & Responsibility\\\midrule
+\texttt{make\_model()} & Features, forward pass and spatial derivatives\\[3pt]
+\texttt{physics\_terms()} & Equation and scattering boundary residuals\\[3pt]
+\texttt{pinn()} & Physics loss, initialization and training\\[3pt]
+\texttt{minimise()} & Adam and L-BFGS-B, with termination diagnostics\\[3pt]
+\texttt{evaluate\_model()} & Independent residuals, current, \(R,T\), exact errors\\[3pt]
+\texttt{supervised()} & Data loss with the same model construction\\[3pt]
+\texttt{exact\_psi()}, \texttt{exact\_T()} & Analytical benchmarks\\\bottomrule
+\end{tabular}
+\medskip The exact benchmark enters PINN evaluation after optimization.
+\end{frame}
+
+\begin{frame}[fragile]{Using the solver}
+\begin{lstlisting}
+from schrodinger_tunnelling import pinn
+result = pinn(E=8.0, inputs="xfk", seed=0)
+print(result["T"], result["T_exact"])
+print(result["optimizer"]["message"])
+print(result["diagnostics"]["validation_residual_mse"])
+print(result["diagnostics"]["probability_defect"])
+\end{lstlisting}
+\medskip
+\begin{lstlisting}[language=bash]
+python schrodinger_tunnelling.py 1 2
+python schrodinger_tunnelling.py --output-dir results_seed0
+python schrodinger_tunnelling.py 2 --seed 1 --output-dir results_seed1
+python -m unittest -v test_schrodinger_tunnelling
+\end{lstlisting}
+The program saves JSON diagnostics and NPZ plot data.
+A complete run also saves the overview figures.
+\end{frame}
+
+\begin{frame}{Assessing a numerical PINN solution}
+\begin{enumerate}
+\item Inspect equation and boundary losses separately.
+\item Evaluate the equation on points excluded from training, including
+one-sided probes near interfaces.
+\item Check the incident amplitude, \(R+T\), and the spatial current.
+\item Compare \(T\) and the wavefunction with the available reference.
+\item Repeat selected runs with different seeds, more collocation
+points or larger optimization budgets.
+\end{enumerate}
+\medskip Optimizer termination, sampled residuals and physical observables
+provide different information about the approximate solution.
+\end{frame}
+
+\begin{frame}{Discussion}
+\begin{enumerate}
+\item Why does the equation residual alone admit the zero wavefunction,
+and how do the scattering conditions fix its amplitude?
+\item Why can an accurate wavefunction give a poor relative estimate
+of an exponentially small transmission probability?
+\item How do squared positive-part features encode the regularity required
+by a finite potential step?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References and accompanying material}
+\small
+\begin{itemize}
+\item M. Raissi, P. Perdikaris and G. E. Karniadakis,
+\emph{Physics-informed neural networks: A deep learning framework for solving
+forward and inverse problems involving nonlinear partial differential equations},
+Journal of Computational Physics \textbf{378}, 686--707 (2019).
+\href{https://doi.org/10.1016/j.jcp.2018.10.045}{doi:10.1016/j.jcp.2018.10.045}.
+\item JAX documentation:
+\url{https://docs.jax.dev/en/latest/automatic-differentiation.html}.
+\item Program: \texttt{schrodinger\_tunnelling.py}.
+Project idea: P. S. Gund, E. Sundstrom and R. N. Youssef,
+FYS-STK3155/4155, autumn 2026.
+\item \texttt{build\_results.py} generates tables and figures from
+the program's JSON and NPZ outputs.
+\end{itemize}
+\end{frame}
+
+\end{document}
+

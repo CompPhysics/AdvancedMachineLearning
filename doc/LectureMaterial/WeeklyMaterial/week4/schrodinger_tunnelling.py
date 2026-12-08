@@ -1,37 +1,42 @@
-"""Week 4, an aside: quantum tunnelling with a physics-informed network.
+"""FYS5429/9429 Week 4, quantum mechanical example of PINNs applications: quantum tunnelling with a physics-informed network.
 
 A particle of energy E meets a rectangular barrier,
 
     -psi''(x) + V(x) psi(x) = E psi(x),   V = V0 for 0 < x < a, 0 otherwise,
 
 in units where hbar^2 / 2m = 1.  A wave of unit amplitude comes in from
-the left; psi is complex, and the conditions at the two ends of the domain
-say that nothing else comes in:
+the left. The complex wavefunction satisfies scattering conditions:
+the incident amplitude is one at the left and no wave enters from the right.
 
     psi' + i k psi = 2 i k exp(i k x)   at x = x_L   (k = sqrt(E)),
     psi' - i k psi = 0                  at x = x_R .
 
-The transmission probability is T = |psi(x_R)|^2.  The exact solution is
-known, so every number below can be checked.
+The transmission probability is T = |psi(x_R)|^2 when the outgoing condition
+is satisfied. The exact solution provides an independent benchmark.
 
   1. the exact solution and a finite-difference solution
-  2. the physics-informed network, and what its inputs must contain:
-     the oscillation (Fourier features, Section 9.13 of the lecture
-     notes) and the kink of the solution at the edges of the barrier
+  2. the physics-informed network, comparing useful input features:
+     oscillations (Fourier features) and squared positive parts that allow
+     jumps in psi'' while preserving continuity of psi and psi'
   3. the transmission probability against the energy
   4. thicker barriers: how small a T can the network resolve?
   5. width and depth of the network
-  6. a network trained on data only, against the network trained on the
-     equation only
+  6. data fitting and equation fitting with matched features and budgets
 
-Run:  python3 schrodinger_tunnelling.py          (about eleven minutes)
+Run:  python3 schrodinger_tunnelling.py          (several minutes on a CPU)
       python3 schrodinger_tunnelling.py 1 2      (only parts 1 and 2)
-Writes schrodinger_tunnelling.pdf and .png when all parts are run.
+Writes figures when all parts are run, plus JSON diagnostics and NPZ plot
+data. Use --output-dir to choose their directory (default: this file's folder).
+The exact reference is used only for evaluation, never in the PINN loss.
+Optimizer termination and physical accuracy are reported separately.
 The project idea is that of P. S. Gund, E. Sundstrom and R. N. Youssef,
 FYS-STK3155/4155, autumn 2026.
 """
 import sys
 import time
+import argparse
+import json
+from pathlib import Path
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -47,23 +52,53 @@ X_L, X_R = -3.0, 4.0             # the computational domain
 
 
 # ------------------------------------------------- the exact solution
+def validate_problem(E, a, domain=False):
+    """A positive scattering energy and a finite positive barrier width."""
+    if not np.isfinite(E) or E <= 0:
+        raise ValueError("E must be finite and strictly positive.")
+    if not np.isfinite(a) or a <= 0:
+        raise ValueError("a must be finite and strictly positive.")
+    if domain and not X_L < 0 < a < X_R:
+        raise ValueError("The barrier must lie strictly inside (X_L, X_R).")
+
+
+def barrier_basis(E, x):
+    """C=cosh(q*x), S=sinh(q*x)/q, including S=x when q=0.
+
+    np.sinc(z)=sin(pi*z)/(pi*z) evaluates the continuous limit directly.
+    For E>V0 these become cos(p*x), sin(p*x)/p, p=sqrt(E-V0).
+    """
+    q = np.sqrt(complex(V0 - E))
+    x = np.asarray(x, dtype=float)
+    return np.cosh(q * x), x * np.sinc(1j * q * x / np.pi)
+
+
 def exact_coefficients(E, a=WIDTH):
-    """r, A, B, t of  exp(ikx) + r exp(-ikx) | A exp(qx) + B exp(-qx) |
-    t exp(ik(x-a)),  with q = sqrt(V0 - E), imaginary above the barrier."""
-    k, q = np.sqrt(E), np.sqrt(complex(V0 - E))
-    ep, em = np.exp(q * a), np.exp(-q * a)
-    M = np.array([[1, -1, -1, 0],
-                  [-1j * k, -q, q, 0],
-                  [0, ep, em, -1],
-                  [0, q * ep, -q * em, -1j * k]], dtype=complex)
+    """Return r, A, B, t for the three spatial regions.
+
+    left:   exp(ikx) + r exp(-ikx)
+    inside: A cosh(qx) + B sinh(qx)/q, q^2=V0-E
+    right:  t exp(ik(x-a))
+
+    A=psi(0), B=psi'(0). At E=V0 the inside solution is A+B*x.
+    This basis is regular on both sides of, and at, the barrier threshold.
+    """
+    validate_problem(E, a)
+    k, q2 = np.sqrt(E), V0 - E
+    C, S = barrier_basis(E, a)
+    M = np.array([[1, -1, 0, 0],
+                  [-1j * k, 0, -1, 0],
+                  [0, C, S, -1],
+                  [0, q2 * S, C, -1j * k]], dtype=complex)
     return np.linalg.solve(M, np.array([-1, -1j * k, 0, 0], dtype=complex))
 
 
 def exact_psi(E, x, a=WIDTH):
-    k, q = np.sqrt(E), np.sqrt(complex(V0 - E))
     r, A, B, t = exact_coefficients(E, a)
+    x, k = np.asarray(x, dtype=float), np.sqrt(E)
     left = np.exp(1j * k * x) + r * np.exp(-1j * k * x)
-    inside = A * np.exp(q * x) + B * np.exp(-q * x)
+    C, S = barrier_basis(E, np.clip(x, 0.0, a))
+    inside = A * C + B * S
     right = t * np.exp(1j * k * (x - a))
     return np.where(x < 0, left, np.where(x <= a, inside, right))
 
@@ -76,6 +111,9 @@ def exact_T(E, a=WIDTH):
 def finite_differences(E, n, a=WIDTH):
     """Central differences on n intervals; the two end conditions with
     ghost points; V0 / 2 on the two grid points at the barrier edges."""
+    validate_problem(E, a, domain=True)
+    if n < 2:
+        raise ValueError("Use at least two grid intervals.")
     x = np.linspace(X_L, X_R, n + 1)
     h, k = x[1] - x[0], np.sqrt(E)
     V = np.where((x > 1e-12) & (x < a - 1e-12), V0, 0.0)
@@ -105,6 +143,9 @@ def make_model(E, inputs, a=WIDTH):
     'x' the coordinate alone; 'f' adds sin(kx) and cos(kx); 'k' adds
     max(x, 0)^2 and max(x - a, 0)^2, whose second derivatives jump at
     the edges of the barrier, as psi'' does."""
+    validate_problem(E, a, domain=True)
+    if inputs not in ("x", "xf", "xk", "xfk"):
+        raise ValueError("inputs must be 'x', 'xf', 'xk', or 'xfk'.")
     k = np.sqrt(E)
 
     def features(x):
@@ -131,8 +172,14 @@ def make_model(E, inputs, a=WIDTH):
     return psi, d1, d2, n_in
 
 
-def minimise(loss, P, adam=2000, lbfgs=5000):
-    """Adam with a decaying learning rate, then L-BFGS."""
+def minimise(loss, P, adam=2000, lbfgs=5000, gtol=1e-10):
+    """Return parameters, final loss and explicit optimizer diagnostics.
+
+    Reaching a budget is reported as such; the success flag is an optimizer
+    criterion, not a certificate of accuracy of the differential equation.
+    """
+    if adam < 0 or lbfgs < 1 or gtol <= 0:
+        raise ValueError("Require adam >= 0, lbfgs >= 1, gtol > 0.")
     opt_init, opt_update, get = optimizers.adam(
         optimizers.exponential_decay(3e-3, 1000, 0.5))
     state = opt_init(P)
@@ -145,59 +192,168 @@ def minimise(loss, P, adam=2000, lbfgs=5000):
                           for q in vg(jnp.asarray(z)))
     res = minimize(fun, np.asarray(flat), jac=True, method="L-BFGS-B",
                    options={"maxiter": lbfgs, "maxfun": 2 * lbfgs,
-                            "ftol": 0.0, "gtol": 1e-14})
-    return unravel(jnp.asarray(res.x)), float(res.fun)
+                            "ftol": 0.0, "gtol": gtol})
+    info = {"success": bool(res.success), "status": int(res.status),
+            "message": str(res.message), "adam_steps": int(adam),
+            "lbfgs_iterations": int(res.nit), "function_evaluations": int(res.nfev),
+            "gradient_inf_norm": float(np.max(np.abs(res.jac)))}
+    return unravel(jnp.asarray(res.x)), float(res.fun), info
 
 
-def pinn(E, inputs="xfk", width=32, depth=3, n_col=400, lam=10.0, a=WIDTH,
-         seed=0, **kw):
-    """Solve the scattering problem at energy E.  The cost is the mean
-    squared residual of the equation on n_col points, divided by E^2, plus
-    lam times the squared mismatch of the two end conditions."""
+def interior_points(n, a):
+    """Midpoints excluding interfaces, where the classical psi'' can jump."""
+    if n < 3:
+        raise ValueError("Use at least three candidate collocation points.")
+    x = X_L + (X_R - X_L) * (np.arange(n) + 0.5) / n
+    tol = 32 * np.finfo(float).eps * max(1.0, abs(X_L), abs(X_R))
+    return x[(np.abs(x) > tol) & (np.abs(x - a) > tol)]
+
+
+def physics_terms(E, psi, d1, d2, a=WIDTH):
+    """Scaled equation residual and boundary residuals, shared with validation."""
     k = np.sqrt(E)
-    psi, d1, d2, n_in = make_model(E, inputs, a)
-    h = (X_R - X_L) / n_col
-    xc = jnp.asarray(X_L + h * (np.arange(n_col) + 0.5))   # never on an edge
-    V = lambda x: jnp.where((x > 0) & (x < a), V0, 0.0)
 
-    def loss(P):
-        res = jax.vmap(lambda x: -d2(P, x) + (V(x) - E) * psi(P, x))(xc) / E
+    def residual(P, x):
+        V = jnp.where((x > 0) & (x < a), V0, 0.0)
+        return (-d2(P, x) + (V - E) * psi(P, x)) / E
+
+    def boundary(P):
         left = (d1(P, X_L) + 1j * k * psi(P, X_L)
                 - 2j * k * jnp.exp(1j * k * X_L)) / k
         right = (d1(P, X_R) - 1j * k * psi(P, X_R)) / k
+        return left, right
+
+    return jax.vmap(residual, in_axes=(None, 0)), boundary
+
+
+def evaluate_model(E, a, P, model, xc=None, lam=10.0, n_validate=2001):
+    """Independent diagnostics; exact values are used only in this function.
+
+    Validation midpoints use a different grid resolution from training.
+    One-sided interface probes supplement the maximum-residual check.
+    Scattering coefficients use the prescribed unit incident amplitude.
+    """
+    psi, d1, d2, _ = model
+    k = np.sqrt(E)
+    x = np.linspace(X_L, X_R, 701)
+    ps = np.asarray(jax.jit(jax.vmap(lambda z: psi(P, z)))(jnp.asarray(x)))
+    dps = np.asarray(jax.jit(jax.vmap(lambda z: d1(P, z)))(jnp.asarray(x)))
+    incoming = 0.5 * (ps[0] + dps[0] / (1j * k)) * np.exp(-1j * k * X_L)
+    r = 0.5 * (ps[0] - dps[0] / (1j * k)) * np.exp(1j * k * X_L)
+    flux = np.imag(np.conj(ps) * dps) / k
+    T, R = float(abs(ps[-1]) ** 2), float(abs(r) ** 2)
+    residual, boundary = physics_terms(E, psi, d1, d2, a)
+    xv = interior_points(n_validate, a)
+    if xc is not None:
+        # Remove any coincidences even when a custom validation size is used.
+        i = np.searchsorted(xc, xv)
+        near = np.minimum(abs(xv - xc[np.clip(i, 0, len(xc)-1)]),
+                          abs(xv - xc[np.clip(i-1, 0, len(xc)-1)]))
+        xv = xv[near > 1e-12]
+    if len(xv) == 0:
+        raise ValueError("Validation and training grids must contain distinct points.")
+    rv = np.asarray(jax.jit(residual)(P, jnp.asarray(xv)))
+    eps = 1e-6 * min(-X_L, a, X_R-a)
+    probes = jnp.asarray([-eps, eps, a-eps, a+eps])
+    rp = np.asarray(jax.jit(residual)(P, probes))
+    left, right = boundary(P)
+    bc_left, bc_right = float(abs(left) ** 2), float(abs(right) ** 2)
+    Te = exact_T(E, a)
+    diagnostics = {
+        "validation_points": int(len(xv)),
+        "validation_residual_mse": float(np.mean(abs(rv) ** 2)),
+        "validation_residual_max": float(np.max(abs(rv))),
+        "interface_residual_max": float(np.max(abs(rp))),
+        "bc_left_mse": bc_left, "bc_right_mse": bc_right,
+        "bc_weighted": lam * (bc_left + bc_right),
+        "incoming_amplitude_error": float(abs(incoming - 1)),
+        "probability_defect": R + T - 1,
+        "flux_max_deviation": float(np.max(abs(flux - T))),
+        "T_from_current": float(flux[-1]),
+    }
+    if xc is not None:
+        rc = np.asarray(jax.jit(residual)(P, jnp.asarray(xc)))
+        diagnostics["training_residual_mse"] = float(np.mean(abs(rc) ** 2))
+    return {"x": x, "psi": ps, "T": T, "R": R, "flux": flux,
+            "T_exact": Te, "relative_T_error": T / Te - 1,
+            "n_par": sum(int(W.size + b.size) for W, b in P),
+            "rms": float(np.sqrt(np.mean(abs(ps - exact_psi(E, x, a)) ** 2))),
+            "diagnostics": diagnostics}
+
+
+def pinn(E, inputs="xfk", width=32, depth=3, n_col=400, lam=10.0, a=WIDTH,
+         seed=0, n_validate=2001, **kw):
+    """Solve the scattering problem at energy E.  The cost is the mean
+    squared residual of the equation on n_col points, divided by E^2, plus
+    lam times the squared mismatch of the two end conditions."""
+    if width < 1 or depth < 1 or not np.isfinite(lam) or lam <= 0:
+        raise ValueError("width, depth and lam must be positive.")
+    model = make_model(E, inputs, a)
+    psi, d1, d2, n_in = model
+    points = interior_points(n_col, a)
+    xc = jnp.asarray(points)
+    residual, boundary = physics_terms(E, psi, d1, d2, a)
+
+    def loss(P):
+        res = residual(P, xc)
+        left, right = boundary(P)
         return (jnp.mean(jnp.abs(res) ** 2)
                 + lam * (jnp.abs(left) ** 2 + jnp.abs(right) ** 2))
 
-    P, final = minimise(loss, init([n_in] + [width] * depth + [2], seed), **kw)
-    x = np.linspace(X_L, X_R, 701)
-    ps = np.asarray(jax.vmap(lambda z: psi(P, z))(jnp.asarray(x)))
-    dps = np.asarray(jax.vmap(lambda z: d1(P, z))(jnp.asarray(x)))
-    r = 0.5 * (ps[0] - dps[0] / (1j * k)) * np.exp(1j * k * X_L)
-    flux = np.imag(np.conj(ps) * dps) / k          # should equal T everywhere
-    ex = exact_psi(E, x, a)
-    n_par = sum(int(W.size + b.size) for W, b in P)
-    return {"x": x, "psi": ps, "loss": final, "T": abs(ps[-1]) ** 2,
-            "R": abs(r) ** 2, "flux": flux, "n_par": n_par,
-            "rms": float(np.sqrt(np.mean(np.abs(ps - ex) ** 2)))}
+    P, final, optimizer = minimise(
+        loss, init([n_in] + [width] * depth + [2], seed), **kw)
+    result = evaluate_model(E, a, P, model, points, lam, n_validate)
+    result.update(loss=final, optimizer=optimizer, params=P,
+                  config={"E": E, "a": a, "inputs": inputs, "width": width,
+                          "depth": depth, "n_col": len(points), "lam": lam,
+                          "seed": seed})
+    return result
 
 
-def supervised(E, n_data, noise, inputs="x", width=32, depth=3, seed=0):
+def supervised(E, n_data, noise, inputs="xfk", width=32, depth=3, seed=0,
+               a=WIDTH, n_validate=2001, **kw):
     """The same network fitted to n_data values of the exact solution at
     random points, with Gaussian noise; no equation in the cost."""
+    if n_data < 1 or not np.isfinite(noise) or noise < 0:
+        raise ValueError("Require n_data >= 1 and finite noise >= 0.")
+    model = make_model(E, inputs, a)
     rng = np.random.default_rng(seed)
     xd = np.sort(rng.uniform(X_L, X_R, n_data))
-    yd = exact_psi(E, xd) + noise * (rng.standard_normal(n_data)
+    yd = exact_psi(E, xd, a) + noise * (rng.standard_normal(n_data)
                                      + 1j * rng.standard_normal(n_data))
-    psi, _, _, n_in = make_model(E, inputs)
+    psi, _, _, n_in = model
     xd, yd = jnp.asarray(xd), jnp.asarray(yd)
     loss = lambda P: jnp.mean(jnp.abs(jax.vmap(lambda z: psi(P, z))(xd)
                                       - yd) ** 2)
-    P, _ = minimise(loss, init([n_in] + [width] * depth + [2], seed),
-                    adam=2000, lbfgs=2000)
-    x = np.linspace(X_L, X_R, 701)
-    ps = np.asarray(jax.vmap(lambda z: psi(P, z))(jnp.asarray(x)))
-    return {"x": x, "psi": ps, "T": abs(ps[-1]) ** 2,
-            "rms": float(np.sqrt(np.mean(np.abs(ps - exact_psi(E, x)) ** 2)))}
+    P, final, optimizer = minimise(
+        loss, init([n_in] + [width] * depth + [2], seed), **kw)
+    result = evaluate_model(E, a, P, model, n_validate=n_validate)
+    result.update(loss=final, optimizer=optimizer, params=P,
+                  config={"E": E, "a": a, "inputs": inputs, "width": width,
+                          "depth": depth, "n_data": n_data, "noise": noise,
+                          "seed": seed})
+    return result
+
+
+def report_diagnostics(result):
+    """Show optimization status alongside independent physical diagnostics."""
+    d, opt = result["diagnostics"], result["optimizer"]
+    print(f"      validation MSE={d['validation_residual_mse']:.2e}; "
+          f"BC MSE(L,R)=({d['bc_left_mse']:.1e},{d['bc_right_mse']:.1e}); "
+          f"R+T-1={d['probability_defect']:+.2e}; "
+          f"max|J-T|={d['flux_max_deviation']:.2e}")
+    print(f"      optimizer success={opt['success']}, "
+          f"iterations={opt['lbfgs_iterations']}: {opt['message']}", flush=True)
+
+
+def demo_pinn(out, E, inputs="xfk", **kw):
+    """Reuse identical runs across demonstration parts, without retraining."""
+    kw.setdefault("seed", out.get("_seed", 0))
+    key = (E, inputs, tuple(sorted(kw.items())))
+    cache = out.setdefault("_pinn_cache", {})
+    if key not in cache:
+        cache[key] = pinn(E, inputs, **kw)
+    return cache[key]
 
 
 # ------------------------------------------------------- the six parts
@@ -207,7 +363,7 @@ def part1(out):
           " units hbar^2/2m = 1")
     print("      E     T exact      R + T    T, finite differences")
     print("                                   n = 700      n = 5600")
-    for E in (1.0, 2.0, 5.0, 8.0, 12.0, 16.0, V0 + np.pi ** 2):
+    for E in (1.0, 2.0, 5.0, 8.0, V0, 12.0, 16.0, V0 + np.pi ** 2):
         r, _, _, t = exact_coefficients(E)
         Tfd = [abs(finite_differences(E, n)[1][-1]) ** 2 for n in (700, 5600)]
         T, R = abs(t) ** 2, abs(r) ** 2
@@ -223,16 +379,17 @@ def part1(out):
 
 def part2(out):
     E = 8.0
-    print(f"\n=== 2. what the inputs of the network must contain, E = {E} ===")
+    print(f"\n=== 2. comparing input features, E = {E} ===")
     print("  3 hidden layers of 32 units, 400 collocation points;")
     print(f"  exact T = {exact_T(E):.5f}")
     print("  inputs                    cost      rms error      T")
-    names = {"x": "x", "xf": "x, sin kx, cos kx", "xk": "x, kinks",
-             "xfk": "x, sin kx, cos kx, kinks"}
+    names = {"x": "x", "xf": "x, sin kx, cos kx", "xk": "x, squared features",
+             "xfk": "x, Fourier, squared"}
     for inputs in ("x", "xf", "xk", "xfk"):
-        res = pinn(E, inputs)
+        res = demo_pinn(out, E, inputs)
         print(f"  {names[inputs]:24s} {res['loss']:.1e}    {res['rms']:.1e}"
               f"    {res['T']:.5f}", flush=True)
+        report_diagnostics(res)
         out[f"abl_{inputs}"] = res["psi"]
     out["x"] = res["x"]
     out["abl_exact"] = exact_psi(E, res["x"])
@@ -240,20 +397,21 @@ def part2(out):
 
 def part3(out):
     print("\n=== 3. the transmission probability against the energy ===")
-    print("  inputs x, sin kx, cos kx and the kinks; R is read off at x_L,")
+    print("  inputs x, sin kx, cos kx and squared positive parts; R at x_L,")
     print("  and the current Im(psi* psi')/k should equal T everywhere")
     print("      E    T exact    T network   rel. error   R + T"
           "   current")
-    energies = (2.0, 5.0, 8.0, 12.0, 16.0, V0 + np.pi ** 2)
+    energies = (2.0, 5.0, 8.0, V0, 12.0, 16.0, V0 + np.pi ** 2)
     rows = []
     for E in energies:
-        res = pinn(E)
+        res = demo_pinn(out, E)
         Te = exact_T(E)
         spread = np.max(np.abs(res["flux"] - res["T"]))
         rows.append((E, Te, res["T"], res["rms"]))
         print(f"   {E:6.3f}  {Te:.5f}    {res['T']:.5f}     "
               f"{res['T'] / Te - 1:+.1e}"
               f"   {res['R'] + res['T']:.4f}   {spread:.0e}", flush=True)
+        report_diagnostics(res)
         if E == 5.0:
             out["psi_E5"] = res["psi"]
             out["psi_E5_exact"] = exact_psi(E, res["x"])
@@ -266,11 +424,12 @@ def part4(out):
     print("     a      T exact     T network   rel. error   rms error")
     rows = []
     for a in (1.0, 1.5, 2.0, 3.0):
-        res = pinn(E, a=a)
+        res = demo_pinn(out, E) if a == WIDTH else demo_pinn(out, E, a=a)
         Te = exact_T(E, a)
         rows.append((a, Te, res["T"]))
         print(f"   {a:4.1f}   {Te:.3e}   {res['T']:.3e}    "
               f"{res['T'] / Te - 1:+.1e}     {res['rms']:.1e}", flush=True)
+        report_diagnostics(res)
     out["thick"] = np.array(rows)
 
 
@@ -279,32 +438,39 @@ def part5(out):
     print(f"\n=== 5. width and depth of the network, E = {E} ===")
     print("   layers  units  parameters    cost     rms error     T")
     for depth, width in ((2, 8), (2, 16), (2, 32), (3, 16), (3, 32), (4, 32)):
-        res = pinn(E, width=width, depth=depth)
+        res = (demo_pinn(out, E) if (width, depth) == (32, 3)
+               else demo_pinn(out, E, width=width, depth=depth))
         print(f"   {depth:4d}   {width:4d}    {res['n_par']:6d}    "
               f"{res['loss']:.1e}    {res['rms']:.1e}   {res['T']:.5f}",
               flush=True)
+        report_diagnostics(res)
     print(f"   exact T = {exact_T(E):.5f}")
 
 
 def part6(out):
     E = 8.0
     print(f"\n=== 6. data only against equation only, E = {E} ===")
-    print("  a network fitted to values of the exact solution at random")
-    print("  points, without the equation (inputs: x alone)")
-    print("   data points   noise    rms error      T")
-    for n_data, noise in ((10, 0.0), (20, 0.0), (40, 0.0), (80, 0.0),
-                          (40, 0.05), (80, 0.05)):
-        res = supervised(E, n_data, noise)
-        print(f"   {n_data:6d}       {noise:4.2f}     {res['rms']:.1e}    "
-              f"{res['T']:.5f}", flush=True)
-        if (n_data, noise) == (20, 0.0):
-            out["sup20"] = res["psi"]
-    res = pinn(E)
-    print(f"   the equation and no data:   {res['rms']:.1e}    {res['T']:.5f}")
+    print("  Within each feature choice: identical architecture, initialization,")
+    print("  Adam/L-BFGS budgets. Data loss uses exact samples; PINN uses")
+    print("  the equation and prescribed boundary conditions. Costs differ.")
+    for inputs in ("x", "xfk"):
+        print(f"  inputs={inputs}; 3 hidden layers of 32 units")
+        print("   data points   noise    rms error      T")
+        for n_data, noise in ((10, 0.0), (20, 0.0), (40, 0.0), (80, 0.0),
+                              (40, 0.05), (80, 0.05)):
+            res = supervised(E, n_data, noise, inputs=inputs,
+                             seed=out.get("_seed", 0))
+            out.setdefault("_supervised", []).append(res)
+            print(f"   {n_data:6d}       {noise:4.2f}     {res['rms']:.1e}    "
+                  f"{res['T']:.5f}", flush=True)
+            report_diagnostics(res)
+        res = demo_pinn(out, E, inputs)
+        print(f"   equation + boundary conditions: {res['rms']:.1e}    {res['T']:.5f}")
+        report_diagnostics(res)
     print(f"   exact T = {exact_T(E):.5f}")
 
 
-def figure(out):
+def figure(out, directory):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -330,7 +496,7 @@ def figure(out):
     ax = axs[0, 1]
     for key, lab, col in (("abl_x", "$x$ alone", GREY),
                           ("abl_xf", "with $\\sin kx,\\ \\cos kx$", YEL),
-                          ("abl_xk", "with the kinks", RED),
+                          ("abl_xk", "with squared features", RED),
                           ("abl_xfk", "with both", BLUE)):
         ax.semilogy(x, np.abs(out[key] - out["abl_exact"]) + 1e-16, color=col,
                     lw=1.3, label=lab)
@@ -362,18 +528,46 @@ def figure(out):
     ax.set_title("(d) thicker barriers at $E=5$")
     ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig("schrodinger_tunnelling.pdf", bbox_inches="tight")
-    fig.savefig("schrodinger_tunnelling.png", dpi=200, bbox_inches="tight")
+    fig.savefig(directory / "schrodinger_tunnelling.pdf", bbox_inches="tight")
+    fig.savefig(directory / "schrodinger_tunnelling.png", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
+def save_results(out, directory):
+    """Machine-readable metrics and plot arrays, excluding model parameters."""
+    def metrics(result):
+        return {k: v for k, v in result.items()
+                if k not in ("x", "psi", "flux", "params")}
+
+    summary = {"versions": {"numpy": np.__version__, "jax": jax.__version__},
+               "pinn": [metrics(r) for r in out.get("_pinn_cache", {}).values()],
+               "supervised": [metrics(r) for r in out.get("_supervised", [])]}
+    (directory / "schrodinger_tunnelling_results.json").write_text(
+        json.dumps(summary, indent=2, allow_nan=False) + "\n")
+    arrays = {k: v for k, v in out.items() if isinstance(v, np.ndarray)}
+    np.savez_compressed(directory / "schrodinger_tunnelling_data.npz", **arrays)
 
 
 if __name__ == "__main__":
     t0 = time.time()
     parts = {"1": part1, "2": part2, "3": part3, "4": part4, "5": part5,
              "6": part6}
-    which = sys.argv[1:] or list(parts)
-    out = {}
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("parts", nargs="*", metavar="PART",
+                        help="Parts 1 through 6; omit to run all parts.")
+    parser.add_argument("--seed", type=int, default=0,
+                        help="Initialization seed for sensitivity studies.")
+    parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent)
+    args = parser.parse_args()
+    if set(args.parts) - parts.keys():
+        parser.error("PART must be one of 1, 2, 3, 4, 5, 6.")
+    which = args.parts or list(parts)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    out = {"_seed": args.seed}
     for key in which:
         parts[key](out)
-    if len(which) == len(parts):
-        figure(out)
+        save_results(out, args.output_dir)
+    if {"x", "psi_E5", "abl_exact", "abl_xfk", "scan", "thick"} <= out.keys():
+        figure(out, args.output_dir)
     print(f"run time {time.time() - t0:.0f} s", file=sys.stderr)
