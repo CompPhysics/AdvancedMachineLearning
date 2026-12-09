@@ -1,0 +1,121 @@
+=== 1. PCA by hand: 10000 points of a 2-d Gaussian ===
+  sample mean           [-1.028   1.9964]   (exact -1, 2)
+  S = X^T X / N         [4.0226 1.9795] [1.9795 1.9703]
+  np.cov divides by N-1: largest difference 4.0e-04
+  eigenvalues of S      [5.2261 0.7667]
+  of the exact Sigma    [5.2361 0.7639]  (3 +- sqrt 5)
+  first direction [-0.8545 -0.5195], 0.42 degrees from exact
+  variance along it: 0.8721 of the total  (exact 0.8727)
+  covariance of the codes z = U^T x:
+      [ 5.2261 -0.    ] [-0.      0.7667]
+  error of the rank-one reconstruction 0.766713 = lambda_2
+  without centring, X^T X / N is
+      [ 5.0794 -0.0729] [-0.0729  5.956 ]
+    first direction [-0.0823  0.9966]: not u_1, not the mean
+    (exactly: Sigma + mu mu^T = [[5, 0], [0, 6]])
+
+=== 2. three routes to PCA: cancer data, 569 x 30 ===
+  eigenvalues: |lambda_i - sigma_i^2 / N|   3.2e-14
+  projector, p = 2: |U U^T - V V^T|          2.0e-16
+  scikit-learn PCA: |projector difference|   3.5e-16
+    its explained_variance_ uses N-1: ratio  1.001761
+  variance captured by the first p directions
+    p = 1, 2, 3, 5, 10: 0.443 0.632 0.726 0.847 0.952
+  condition number of X 316.0, of X^T X 99828.1
+
+=== 3. the two lemmas, on the cancer data, p = 2 ===
+  Lemma 12.1: a rank-2 map A against the projector onto
+  its row space          error(A)   error(P)
+    random A number 1      31.553     28.714
+    random A number 2      31.371     27.433
+    random A number 3      36.460     28.001
+    random A number 4      31.770     28.308
+  Lemma 12.2 for a random subspace:
+    error 26.690844 = Tr S - Tr B^T S B = 30.000000 - 3.309156
+    difference 7.1e-15
+  the principal subspace: error 11.027038, captured 18.972962
+
+=== 4. Ky Fan, Eq. (12.13): 20000 random subspaces, p = 3 ===
+  captured variance Tr B^T S B: smallest 0.718,
+    mean 3.005, largest 8.480
+  the bound lambda_1 + lambda_2 + lambda_3 = 21.791 (total 30)
+  attained by B = U_3: 21.791
+
+=== 5. Eckart-Young on the cancer data ===
+     p   |X - X_p|^2/N   tail of sigma^2/N   tail of lambda
+     1      16.718392        16.718392        16.718392
+     2      11.027038        11.027038        11.027038
+     5       4.579718         4.579718         4.579718
+    10       1.452936         1.452936         1.452936
+  X_2 is X projected: |X_2 - X V_2 V_2^T| = 9.1e-15
+
+=== 6. a linear autoencoder 8 - 3 - 8, gradient descent ===
+  eigenvalues of S:
+      8.358 2.813 1.119 0.027 0.025 0.023 0.022 0.019
+  cost after 20000 steps    0.1160525625
+  PCA error, Eq. (12.14)    0.1160525625
+  excess over the floor     7.5e-14
+  principal angles to span(U_3), degrees:
+      [0.     0.     0.0001]
+  singular values of W_e W_d:
+      1.000000 1.000000 1.000000  then 1.1e-16
+  |W_e W_d - U_3 U_3^T|     8.2e-07
+  |W_e - U_3|               0.977   (not small)
+  covariance of the autoencoder's codes:
+      [ 1.5013 -0.3476 -3.1258]
+      [-0.3476  2.0819  2.0569]
+      [-3.1258  2.0569  9.4073]
+  covariance of the PCA codes: diagonal [8.3583 2.8131 1.1195]
+    largest off-diagonal element 2.4e-15
+  the directions, recovered afterwards: diagonalise B^T S B
+  (3 x 3) with B = qr(W_e): [8.3583 2.8131 1.1195]
+    |u_i . (B v_i)| = [1. 1. 1.]
+
+=== 7. the landscape of the linear autoencoder ===
+  at the projector onto eigenvectors 1, 2 and 4:
+    cost 1.208106 = the sum of the other eigenvalues, 1.208106
+    largest gradient element 7.9e-15  (a critical point)
+  rotating eigenvector 4 towards 3 by the angle theta:
+    theta    cost       c - sin^2(theta) (lambda_3 - lambda_4)
+    0.100   1.197222   1.197222
+    0.300   1.112735   1.112735
+    1.571   0.116053   0.116053
+  a direction of descent: the point is a saddle
+  gradient descent from a start of size eps = 1e-4,
+  gamma = 0.02; mode i grows by 1 + 2 gamma lambda_i per step:
+    steps to grow from eps to 1: 32 86 210
+    plateaus predicted at the tails sum_{i>k} lambda_i:
+      12.4069 4.0487 1.2355 0.1161
+    step    cost
+       0   12.4069
+      30   11.0087
+      60   4.0365
+      90   1.6872
+     120   1.2350
+     160   1.2178
+     200   0.8099
+     250   0.1175
+     300   0.1161
+    1399   0.1161
+
+=== 8. PCA of MNIST: 60000 images, d = 784 ===
+  directions needed for 80, 90, 95 and 99 % of the variance:
+      [44, 87, 154, 331]
+  pixels that never vary: 67; eigenvalues below 1e-10: 72
+  mean squared error per pixel of the rank-p reconstruction
+      p    training set (tail / 784)    test set
+      2        0.05595                0.05567
+      8        0.03787                0.03744
+     16        0.02729                0.02686
+     32        0.01724                0.01683
+     64        0.00928                0.00905
+    128        0.00427                0.00421
+
+=== 9. PCA and symmetry: all cyclic shifts of 50 signals ===
+  1600 samples of length 32; mean of every column 2.2e-16
+  |S - circulant(first column of S)| = 2.7e-15
+  eigenvalues against the mean power spectrum: 7.1e-14
+  direction 1: 100.0 % of its norm at frequency k = 1
+  direction 3: 100.0 % of its norm at frequency k = 2
+  direction 5: 100.0 % of its norm at frequency k = 3
+  the principal directions are plane waves (week 7)

@@ -1,0 +1,1036 @@
+%% FYS5429/9429, spring 2027.  Week 9, Friday March 19, 2027.
+%% Autoencoders and principal component analysis: the structure of an
+%% autoencoder, PCA by three routes, the theorem that a linear autoencoder
+%% finds the principal subspace (two lemmas, Ky Fan, Eckart-Young), what
+%% gradient descent finds (non-uniqueness, saddles, learning one direction
+%% at a time), PCA of real data and of data with a symmetry.
+%% Sources: Chapter 12 of the lecture notes, Sections 12.1--12.4 and 12.8.3,
+%% and doc/src/week8/week8.do.txt of the FYS5429 repository (the 2026
+%% lecture: autoencoders, the PCA theorem, our own PCA code, scikit-learn
+%% and the cancer data).
+%% Equation, figure and section numbers are those of chapter12.tex as of
+%% 2026-12-09 (Eqs. 12.1--12.24, Figures 12.1--12.7).
+%% Figures: three from doc/BookML/BookFigures/chapter12_autoencoders
+%% (copied into this folder) and five from week9_figures.py.  Every block of
+%% program output is copied from pca_and_linear_ae.txt.
+%% Build:  pdflatex week9.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter12_autoencoders/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.8}{7.0}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 9: Autoencoders and Principal Component Analysis}
+\subtitle{Networks without labels, principal component analysis by three
+  routes, and the theorem that a linear autoencoder finds the principal
+  subspace -- with what it does not find, and how gradient descent gets
+  there\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday March 19, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 9}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Autoencoders:} a network whose target is its own input;
+        encoder, decoder, bottleneck, costs (Sections 12.1--12.2)
+  \item \textbf{Principal component analysis:} variance maximisation, the
+        algorithm by hand, three routes to the same answer, centring and
+        scaling
+  \item \textbf{The linear autoencoder is PCA:} two lemmas, the theorem of
+        Ky Fan, and the theorem that assembles them (Section 12.3);
+        Eckart--Young and the singular value decomposition
+  \item \textbf{What gradient descent finds:} the principal subspace but not
+        the principal directions; a landscape with saddles and no bad
+        minima; learning one direction at a time (Sections 12.3--12.4)
+  \item \textbf{PCA of real data}, and PCA of data with a symmetry
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project 1, and the notebook of week 8.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 12, Sections 12.1--12.4 and 12.8.3.
+Goodfellow et al., Chapter 14 (and Section 2.12 for PCA).\\[3pt]
+\textbf{Next lecture, Friday April 2} (March 26 is Good Friday): beyond PCA
+-- nonlinear, regularised and convolutional autoencoders, with codes.
+\end{frame}
+
+\begin{frame}{From labels to no labels}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Weeks 1--8.}  Every network had a target from outside: a function
+value, a class, a differential equation, the next element of a sequence.
+
+\medskip
+\textbf{Today.}  Remove the labels and ask the network to reproduce its
+input, through a representation of restricted size or form (Eq.~12.1):
+\[
+  \bm{x}\;\longmapsto\;\bm{z}=f_\theta(\bm{x})\;\longmapsto\;
+  \hat{\bm{x}}=g_\phi(\bm{z})
+\]
+\begin{block}{The cost (Eq.~12.2)}
+\vspace{-6pt}
+\[
+  \mathcal{L}(\theta,\phi)=\frac1N\sum_{n=1}^{N}
+  \big\|\bm{x}_n-g_\phi\big(f_\theta(\bm{x}_n)\big)\big\|_2^{2}
+\]
+\end{block}
+The target of example $n$ is example $n$: \emph{self-supervised}.  The
+identity map is free; everything of interest comes from the constraint.
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\includegraphics[width=0.86\textwidth]{12-ae}
+
+\footnotesize\raggedright
+Figure 12.1.  The feed-forward network of week 1 with two changes: a narrow
+layer in the middle, and a target that is the input.
+
+\smallskip
+\textbf{Why now.}  The second half of the course is generative: Boltzmann
+machines, variational autoencoders, diffusion models.  All of them learn a
+representation $\bm{z}$ of the data.  The autoencoder is the deterministic
+starting point, and its linear case can be solved completely.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Structure: encoder, decoder and the bottleneck (Section 12.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Encoder $f_\theta:\mathbb{R}^{d}\to\mathbb{R}^{p}$, decoder
+$g_\phi:\mathbb{R}^{p}\to\mathbb{R}^{d}$, trained together.  The width $p$
+of the code is the most important choice.
+\begin{itemize}
+  \item \textbf{Undercomplete}, $p<d$: the code cannot hold the input, so
+        the network must decide what to discard.  Today
+  \item \textbf{Complete}, $p=d$: nothing is forced
+  \item \textbf{Overcomplete}, $p>d$: $f=g=\mathrm{id}$ gives zero error and
+        learns nothing.  The constraint must come from elsewhere: noise,
+        sparsity, contraction.  Next lecture
+\end{itemize}
+The two halves are usually \textbf{mirrored}: the layer widths of the
+decoder are those of the encoder in reverse.
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{12-regimes}
+
+\footnotesize\raggedright
+Figure 12.2.
+\begin{block}{The output layer and the cost}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+data & output & cost\\
+\midrule
+real, unbounded & identity & squared error, Eq.~12.2\\
+in $[0,1]$ (pixels) & sigmoid & cross-entropy, Eq.~12.3\\
+non-negative & ReLU & squared error\\
+\bottomrule
+\end{tabular}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What is being asked (Section 12.2, Eqs.~12.4--12.5)}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+An optimisation over function classes:
+\[
+  \min_{f\in\mathcal{F},\,g\in\mathcal{G}}\ \sum_{n=1}^{N}
+  \big\|\bm{x}_n-g(f(\bm{x}_n))\big\|_2^{2}
+\]
+Linear $\mathcal{F}$, $\mathcal{G}$: a quadratic problem with a closed-form
+solution.  Networks: non-convex, expressive, and no guarantees.
+
+\medskip
+One decomposition runs through the whole lecture:
+\[
+  \big\|\bm{X}-\hat{\bm{X}}\big\|_F^{2}
+  =\underbrace{\text{total variance}}_{\text{fixed by the data}}
+  -\underbrace{\text{explained variance}}_{\text{what the code captures}}
+\]
+Minimising the reconstruction error and maximising the captured variance
+are the same problem.  It is Pythagoras at every data point, summed.
+\end{column}
+\begin{column}{0.42\textwidth}
+\centering
+\includegraphics[width=0.6\textwidth]{12-proj}
+
+\footnotesize\raggedright
+Figure 12.3.
+\begin{block}{Reconstruction is not representation}
+\footnotesize
+The cost scores $\hat{\bm{x}}$, never $\bm{z}$.  Nothing asks the code to
+be ordered, smooth or interpretable.  A low error says that the information
+survived the bottleneck, not that it survived in a useful form.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% PCA
+%% ======================================================================
+
+\begin{frame}{PCA as variance maximisation (Proposition 12.3)}
+\small
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+Data as the rows of $\bm{X}\in\mathbb{R}^{N\times d}$, \emph{centred};
+covariance $\bm{S}=\bm{X}^{\mathsf{T}}\bm{X}/N$.  The variance of the data
+projected on a unit vector $\bm{w}$ is $\bm{w}^{\mathsf{T}}\bm{S}\bm{w}$.
+\begin{block}{Proposition 12.3}
+The maximiser of $\bm{w}^{\mathsf{T}}\bm{S}\bm{w}$ subject to
+$\|\bm{w}\|_2=1$ is the eigenvector $\bm{u}_1$ of the largest eigenvalue
+$\lambda_1$ of $\bm{S}$, and the maximum is $\lambda_1$.
+\end{block}
+\textbf{Proof.}  Without the constraint the objective is unbounded.  With a
+multiplier,
+$J(\bm{w})=\bm{w}^{\mathsf{T}}\bm{S}\bm{w}+\lambda(1-\bm{w}^{\mathsf{T}}\bm{w})$,
+\[
+  \frac{\partial J}{\partial\bm{w}}=2\bm{S}\bm{w}-2\lambda\bm{w}=\bm{0}
+  \iff\bm{S}\bm{w}=\lambda\bm{w} .
+\]
+Every stationary point is an eigenvector, and there
+$\bm{w}^{\mathsf{T}}\bm{S}\bm{w}=\lambda$. \hfill$\square$
+\end{column}
+\begin{column}{0.45\textwidth}
+\footnotesize
+\begin{block}{The content of PCA in one sentence}
+The direction of largest variance is an eigenvector of the covariance
+matrix, and the variance it captures is the eigenvalue.
+\end{block}
+Repeat in the orthogonal complement: $\bm{u}_2,\bm{u}_3,\dots$ with
+$\lambda_1\ge\lambda_2\ge\dots\ge\lambda_d\ge0$ (Eq.~12.9),
+\[
+  \bm{S}=\bm{U}\bm{\Lambda}\bm{U}^{\mathsf{T}} .
+\]
+\begin{block}{The algorithm}
+\begin{enumerate}
+  \item centre: $\bm{x}_n\to\bm{x}_n-\bar{\bm{x}}$
+  \item form $\bm{S}$ and diagonalise (or take the SVD of $\bm{X}$)
+  \item keep the first $p$ columns $\bm{U}_p$
+  \item codes $\bm{z}=\bm{U}_p^{\mathsf{T}}\bm{x}$, reconstruction
+        $\hat{\bm{x}}=\bm{U}_p\bm{U}_p^{\mathsf{T}}\bm{x}$
+\end{enumerate}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{PCA by hand (\texttt{pca\_and\_linear\_ae.py}, part 1)}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. PCA by hand: 10000 points of a 2-d Gaussian ===
+  sample mean           [-1.028   1.9964]   (exact -1, 2)
+  S = X^T X / N         [4.0226 1.9795] [1.9795 1.9703]
+  np.cov divides by N-1: largest difference 4.0e-04
+  eigenvalues of S      [5.2261 0.7667]
+  of the exact Sigma    [5.2361 0.7639]  (3 +- sqrt 5)
+  first direction [-0.8545 -0.5195], 0.42 degrees from exact
+  variance along it: 0.8721 of the total  (exact 0.8727)
+  covariance of the codes z = U^T x:
+      [ 5.2261 -0.    ] [-0.      0.7667]
+  error of the rank-one reconstruction 0.766713 = lambda_2
+\end{lstlisting}
+\footnotesize
+The example of the 2026 lectures: mean $(-1,2)$, covariance
+$\begin{pmatrix}4&2\\2&2\end{pmatrix}$ with eigenvalues $3\pm\sqrt5$.  The
+codes are uncorrelated, with variances $\lambda_1$ and $\lambda_2$; the
+error of the rank-one reconstruction is the discarded eigenvalue.
+\end{column}
+\begin{column}{0.44\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week9_gauss}
+
+\footnotesize\raggedright
+The principal axes, and twelve points with their projections on the first
+(green): the feet of the perpendiculars of Figure 12.3.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Three routes to the same PCA, and why the SVD is the one to use}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. three routes to PCA: cancer data, 569 x 30 ===
+  eigenvalues: |lambda_i - sigma_i^2 / N|   3.2e-14
+  projector, p = 2: |U U^T - V V^T|          2.0e-16
+  scikit-learn PCA: |projector difference|   3.5e-16
+    its explained_variance_ uses N-1: ratio  1.001761
+  variance captured by the first p directions
+    p = 1, 2, 3, 5, 10: 0.443 0.632 0.726 0.847 0.952
+  condition number of X 316.0, of X^T X 99828.1
+\end{lstlisting}
+\footnotesize
+The Wisconsin breast-cancer data of the 2026 lectures: $569$ samples, $30$
+features in different units, hence standardised.  Two directions carry
+$63\,\%$ of the variance, ten carry $95\,\%$.
+\end{column}
+\begin{column}{0.45\textwidth}
+\small
+\begin{enumerate}
+  \item eigenvectors of $\bm{S}=\bm{X}^{\mathsf{T}}\bm{X}/N$
+  \item the SVD $\bm{X}=\bm{U}_x\bm{\Sigma}\bm{V}^{\mathsf{T}}$: the
+        directions are the columns of $\bm{V}$, and
+        $\sigma_i^{2}=N\lambda_i$
+  \item \texttt{sklearn.decomposition.PCA} (an SVD inside; it centres, and
+        normalises by $N-1$)
+\end{enumerate}
+The three agree to rounding.
+
+\medskip
+\textbf{Use the SVD.}  Forming $\bm{X}^{\mathsf{T}}\bm{X}$ squares the
+condition number: $316$ becomes $10^{5}$ here.  With nearly dependent
+features, half the digits are lost before the eigensolver starts.
+
+\medskip
+For data that do not fit in memory there is \texttt{IncrementalPCA}, and
+randomised SVDs when only the first few directions are needed.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[centre? standardise?]
+\question{(a) What does ``PCA'' find if the data are not centred?  Try the
+Gaussian of the previous slides, with mean $(-1,2)$.  (b) The cancer data
+were standardised.  Should the pixels of MNIST be?}
+\answer{\begin{itemize}
+  \item[(a)] Without centring one diagonalises
+        $\bm{\Sigma}+\bm{\mu}\bm{\mu}^{\mathsf{T}}$, not $\bm{\Sigma}$.
+        Usually the mean dominates and the first direction points at it.
+        Here the numbers conspire:
+        $\bm{\Sigma}+\bm{\mu}\bm{\mu}^{\mathsf{T}}=
+        \begin{pmatrix}5&0\\0&6\end{pmatrix}$, and the ``first direction''
+        is the $x_2$ axis -- neither $\bm{u}_1$ nor the mean.  The program
+        finds $(-0.08,\,1.00)$.  The theorem of today assumes centred data,
+        and a network without biases does not centre for you.
+  \item[(b)] Standardise when the features have incomparable units,
+        otherwise the feature measured in the smallest unit wins.  Pixels
+        share a unit, so do not: $67$ of the $784$ pixels of MNIST never
+        vary, and dividing by their standard deviation divides by zero;
+        pixels that vary a little would be blown up into noise.
+\end{itemize}
+Scaling is part of the model: it decides what ``variance'' means.}
+\end{insight}
+
+%% ======================================================================
+%% the linear autoencoder
+%% ======================================================================
+
+\begin{frame}{The linear autoencoder (Section 12.3, Eqs.~12.6--12.8)}
+\small
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+Linear encoder and decoder, no biases, centred data:
+\[
+  \bm{z}=\bm{W}_e^{\mathsf{T}}\bm{x},\qquad
+  \hat{\bm{x}}=\bm{W}_d^{\mathsf{T}}\bm{z},\qquad
+  \bm{W}_e\in\mathbb{R}^{d\times p},\ \bm{W}_d\in\mathbb{R}^{p\times d}
+\]
+With the data as rows, $\hat{\bm{X}}=\bm{X}\bm{A}$,
+$\bm{A}=\bm{W}_e\bm{W}_d$, and the map factors through $\mathbb{R}^{p}$:
+$\operatorname{rank}(\bm{A})\le p$.
+\begin{block}{The training problem (Eq.~12.8)}
+\vspace{-6pt}
+\[
+  \min_{\bm{W}_e,\bm{W}_d}\big\|\bm{X}-\bm{X}\bm{W}_e\bm{W}_d\big\|_F^{2}
+  =\min_{\operatorname{rank}(\bm{A})\le p}\big\|\bm{X}-\bm{X}\bm{A}\big\|_F^{2}
+\]
+\end{block}
+The equality is the first step: \emph{any} matrix of rank at most $p$ is a
+product of a $d\times p$ and a $p\times d$ factor.
+\end{column}
+\begin{column}{0.45\textwidth}
+\begin{block}{Training a linear autoencoder is a rank-constrained
+approximation problem}
+The objective is quartic in the weights and \textbf{not convex}: the two
+factors can be traded against each other.
+\end{block}
+\textbf{The plan} (Sections 12.3.1--12.3.4):
+\begin{enumerate}
+  \item the best $\bm{A}$ may be taken to be an orthogonal projector
+        (Lemma 12.1)
+  \item for a projector, error $=$ total variance $-$ captured variance
+        (Lemma 12.2)
+  \item the captured variance is largest on the leading eigenvectors (Ky
+        Fan, Theorem 12.4)
+  \item assemble (Theorem 12.5)
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Two lemmas: projection is optimal, and error is variance not captured}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\footnotesize
+\begin{block}{Lemma 12.1}
+Let $\operatorname{rank}(\bm{A})\le p$ and $\bm{P}$ the orthogonal projector
+onto the row space of $\bm{A}$.  Then
+\[
+  \|\bm{X}-\bm{X}\bm{P}\|_F^{2}\le\|\bm{X}-\bm{X}\bm{A}\|_F^{2} .
+\]
+\end{block}
+\textbf{Proof.}  Row $n$ of $\bm{X}\bm{A}$ lies in the row space, and row
+$n$ of $\bm{X}\bm{P}$ is the point of that space \emph{closest} to
+$\bm{x}_n$.  Sum over $n$. \hfill$\square$
+
+\smallskip
+So optimise over subspaces only: $\bm{P}=\bm{B}\bm{B}^{\mathsf{T}}$,
+$\bm{B}^{\mathsf{T}}\bm{B}=\bm{I}_p$ (Eq.~12.11).
+\begin{block}{Lemma 12.2}
+\vspace{-8pt}
+\[
+  \|\bm{X}-\bm{X}\bm{P}\|_F^{2}
+  =N\big[\operatorname{Tr}\bm{S}
+  -\operatorname{Tr}(\bm{B}^{\mathsf{T}}\bm{S}\bm{B})\big]
+\]
+\end{block}
+\textbf{Proof.}  $\bm{P}^{\mathsf{T}}=\bm{P}=\bm{P}^{2}$ and cyclicity of
+the trace. \hfill$\square$
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. the two lemmas, on the cancer data, p = 2 ===
+  Lemma 12.1: a rank-2 map A against the projector onto
+  its row space          error(A)   error(P)
+    random A number 1      31.553     28.714
+    random A number 2      31.371     27.433
+    random A number 3      36.460     28.001
+    random A number 4      31.770     28.308
+  Lemma 12.2 for a random subspace:
+    error 26.690844 = Tr S - Tr B^T S B = 30.000000 - 3.309156
+    difference 7.1e-15
+  the principal subspace: error 11.027038, captured 18.972962
+\end{lstlisting}
+\footnotesize
+Lemma 12.1 replaces a search over matrices with $p(2d-p)$ parameters by a
+search over subspaces.  Lemma 12.2 is Eq.~12.5 made exact: $30$ units of
+variance, of which a random plane captures $3.3$ and the principal plane
+$19.0$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The theorem of Ky Fan (Theorem 12.4, Eq.~12.13)}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\small
+\begin{block}{Theorem 12.4}
+\vspace{-6pt}
+\[
+  \max_{\bm{B}^{\mathsf{T}}\bm{B}=\bm{I}_p}
+  \operatorname{Tr}\big(\bm{B}^{\mathsf{T}}\bm{S}\bm{B}\big)
+  =\sum_{i=1}^{p}\lambda_i ,
+\]
+attained at $\bm{B}=\bm{U}_p$, and at $\bm{U}_p\bm{Q}$ for any orthogonal
+$\bm{Q}$.
+\end{block}
+\textbf{Proof.}  With $\bm{C}=\bm{U}^{\mathsf{T}}\bm{B}$,
+\[
+  \operatorname{Tr}\big(\bm{B}^{\mathsf{T}}\bm{S}\bm{B}\big)
+  =\sum_{i=1}^{d}\lambda_i\,m_i,\qquad m_i=\sum_{j=1}^{p}C_{ij}^{2} .
+\]
+$\bm{C}$ has orthonormal columns, so $0\le m_i\le1$ and $\sum_im_i=p$.  A
+linear function on that polytope is largest with all the weight on the
+largest $\lambda_i$: $m_1=\dots=m_p=1$. \hfill$\square$
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+=== 4. Ky Fan, Eq. (12.13): 20000 random subspaces, p = 3 ===
+  captured variance Tr B^T S B: smallest 0.718,
+    mean 3.005, largest 8.480
+  the bound lambda_1 + lambda_2 + lambda_3 = 21.791 (total 30)
+  attained by B = U_3: 21.791
+\end{lstlisting}
+\footnotesize
+Twenty thousand random three-dimensional subspaces of the cancer data: none
+captures more than $8.5$ of the $30$ units of variance.  The bound is
+$21.8$, and only the eigenvectors reach it.  In thirty dimensions a random
+subspace is almost orthogonal to everything that matters.
+
+\smallskip
+The $m_i$ are occupation numbers: how much of eigen-direction $i$ lies in
+the subspace.  $p$ units to distribute, at most one per direction -- fill
+from the top.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Linear autoencoders perform PCA (Theorem 12.5, Eq.~12.14)}
+\small
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\begin{block}{Theorem 12.5}
+For centred data and a linear autoencoder with code width $p\le d$:
+\begin{enumerate}
+  \item the minimum of the reconstruction error is the sum of the
+        discarded eigenvalues,
+        \[
+          \min_{\bm{W}_e,\bm{W}_d}\frac1N
+          \big\|\bm{X}-\bm{X}\bm{W}_e\bm{W}_d\big\|_F^{2}
+          =\sum_{i=p+1}^{d}\lambda_i
+        \]
+  \item at any global minimum
+        $\bm{W}_e\bm{W}_d=\bm{U}_p\bm{U}_p^{\mathsf{T}}$: the
+        reconstruction \emph{is} the rank-$p$ PCA reconstruction
+  \item the column space of $\bm{W}_e$ is
+        $\operatorname{span}\{\bm{u}_1,\dots,\bm{u}_p\}$ (if
+        $\lambda_p>\lambda_{p+1}$)
+\end{enumerate}
+\end{block}
+\end{column}
+\begin{column}{0.43\textwidth}
+\textbf{Proof.}  Eq.~12.8: the problem is over rank-$p$ matrices.  Lemma
+12.1: over projectors $\bm{B}\bm{B}^{\mathsf{T}}$.  Lemma 12.2: the cost is
+$N[\operatorname{Tr}\bm{S}-\operatorname{Tr}(\bm{B}^{\mathsf{T}}\bm{S}\bm{B})]$.
+Ky Fan: the second trace is at most $\sum_{i\le p}\lambda_i$, at
+$\bm{B}=\bm{U}_p\bm{Q}$.  And
+$\bm{B}\bm{B}^{\mathsf{T}}=\bm{U}_p\bm{U}_p^{\mathsf{T}}$ whatever
+$\bm{Q}$. \hfill$\square$
+
+\begin{block}{Why it matters}
+\footnotesize
+It is one of the few places in deep learning where the global optimum of a
+network is known in closed form.  It gives every nonlinear autoencoder an exact
+baseline: whatever it gains over $\sum_{i>p}\lambda_i$ is what the
+nonlinearity is worth.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Eckart--Young, the SVD, and where physicists have met this}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== 5. Eckart-Young on the cancer data ===
+     p   |X - X_p|^2/N   tail of sigma^2/N   tail of lambda
+     1      16.718392        16.718392        16.718392
+     2      11.027038        11.027038        11.027038
+     5       4.579718         4.579718         4.579718
+    10       1.452936         1.452936         1.452936
+  X_2 is X projected: |X_2 - X V_2 V_2^T| = 9.1e-15
+\end{lstlisting}
+\footnotesize
+\textbf{Eckart--Young:} the best rank-$p$ approximation of $\bm{X}$ in the
+Frobenius norm is the truncated SVD, with error $\sum_{i>p}\sigma_i^{2}$.
+With $\sigma_i^{2}=N\lambda_i$ this is the floor of Theorem 12.5.
+
+\smallskip
+The two theorems are not the same statement.  Eckart--Young allows
+\emph{any} low-rank matrix; the autoencoder must apply \emph{one} linear map
+to every sample.  That they agree is Lemma 12.1: the truncated SVD
+\emph{is} $\bm{X}$ projected.
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+\begin{block}{The same theorem, other names}
+\begin{itemize}
+  \item \textbf{Karhunen--Lo\`eve} expansion; \textbf{proper orthogonal
+        decomposition} in fluid dynamics; empirical orthogonal functions in
+        climate science
+  \item \textbf{Schmidt decomposition}: the SVD of the coefficient matrix
+        of a bipartite quantum state.  Keeping the $p$ largest Schmidt
+        values is Eckart--Young, and it is the truncation step of the
+        density-matrix renormalisation group
+  \item \textbf{Natural orbitals}: the eigenvectors of the one-body
+        density matrix
+\end{itemize}
+\end{block}
+\footnotesize
+In each case: a spectrum that falls off, and a truncation whose error is
+the discarded tail.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% what gradient descent finds
+%% ======================================================================
+
+\begin{frame}[fragile]{Training the linear autoencoder by gradient descent}
+\begin{columns}[T]
+\begin{column}{0.57\textwidth}
+\begin{lstlisting}[style=code]
+def linear_ae_gradients(X, We, Wd):
+    """Cost C = ||X - X We Wd||_F^2 / N and its gradients.
+    We: (d, p) encoder, Wd: (p, d) decoder."""
+    N = len(X)
+    Z = X @ We                          # the codes
+    R = Z @ Wd - X                      # Xhat - X
+    cost = np.sum(R ** 2) / N
+    grad_Wd = 2.0 / N * Z.T @ R
+    grad_We = 2.0 / N * X.T @ (R @ Wd.T)
+    return cost, grad_We, grad_Wd
+\end{lstlisting}
+\footnotesize
+The backpropagation of week 1 for two linear layers with the target equal
+to the input.  With residual $\bm{R}=\bm{X}\bm{W}_e\bm{W}_d-\bm{X}$:
+\[
+  \nabla_{\bm{W}_d}=\tfrac2N(\bm{X}\bm{W}_e)^{\mathsf{T}}\bm{R},\qquad
+  \nabla_{\bm{W}_e}=\tfrac2N\bm{X}^{\mathsf{T}}\bm{R}\,\bm{W}_d^{\mathsf{T}}
+\]
+Data: $600$ points in $\mathbb{R}^{8}$ near a three-dimensional subspace,
+plus noise.  Plain gradient descent, $\gamma=0.02$, random start.
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+=== 6. a linear autoencoder 8 - 3 - 8, gradient descent ===
+  eigenvalues of S:
+      8.358 2.813 1.119 0.027 0.025 0.023 0.022 0.019
+  cost after 20000 steps    0.1160525625
+  PCA error, Eq. (12.14)    0.1160525625
+  excess over the floor     7.5e-14
+  principal angles to span(U_3), degrees:
+      [0.     0.     0.0001]
+  singular values of W_e W_d:
+      1.000000 1.000000 1.000000  then 1.1e-16
+  |W_e W_d - U_3 U_3^T|     8.2e-07
+\end{lstlisting}
+\footnotesize
+The floor of Eq.~12.14 is reached to thirteen digits and never crossed.
+The trained product has three singular values equal to one and five at
+rounding level: an orthogonal projector of rank three, as Lemma 12.1 said
+it could be taken to be.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What the autoencoder does \emph{not} recover (Proposition 12.7)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\small
+\begin{block}{Proposition 12.7}
+If $(\bm{W}_e,\bm{W}_d)$ is a global minimiser, so is
+$(\bm{W}_e\bm{M},\,\bm{M}^{-1}\bm{W}_d)$ for every invertible $p\times p$
+matrix $\bm{M}$.
+\end{block}
+\textbf{Proof.}
+$(\bm{W}_e\bm{M})(\bm{M}^{-1}\bm{W}_d)=\bm{W}_e\bm{W}_d$. \hfill$\square$
+
+\medskip
+The weights are fixed only up to $GL(p)$.  The autoencoder finds the
+principal \textbf{subspace}, not the principal \textbf{directions}.  Its
+codes are not uncorrelated, not ordered by variance, not of unit norm.
+
+\medskip
+PCA gives an orthonormal basis ordered by variance, so truncating to
+$q<p$ makes sense.  If the directions matter, use PCA -- or diagonalise
+the $p\times p$ matrix $\bm{B}^{\mathsf{T}}\bm{S}\bm{B}$ in the learned
+subspace afterwards.
+\end{column}
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+  |W_e - U_3|               0.977   (not small)
+  covariance of the autoencoder's codes:
+      [ 1.5013 -0.3476 -3.1258]
+      [-0.3476  2.0819  2.0569]
+      [-3.1258  2.0569  9.4073]
+  covariance of the PCA codes: diagonal [8.3583 2.8131 1.1195]
+    largest off-diagonal element 2.4e-15
+  the directions, recovered afterwards: diagonalise B^T S B
+  (3 x 3) with B = qr(W_e): [8.3583 2.8131 1.1195]
+    |u_i . (B v_i)| = [1. 1. 1.]
+\end{lstlisting}
+\footnotesize
+The encoder weights differ from the eigenvectors by order one, and the
+codes are strongly correlated.  A reader who trained a linear autoencoder
+to read principal directions off its weights would get nonsense, and the
+reconstruction error would give no hint of it.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The landscape: saddles, and no bad minima (Proposition 12.6)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\small
+Theorem 12.5 is about the global minimum.  What does gradient descent find
+on a non-convex cost?
+\begin{block}{Proposition 12.6}
+Every critical point of full rank has
+$\bm{W}_e\bm{W}_d=\bm{U}_{\mathcal{I}}\bm{U}_{\mathcal{I}}^{\mathsf{T}}$:
+the projector onto \emph{some} set $\mathcal{I}$ of $p$ eigenvectors.  It
+is a global minimum if $\mathcal{I}=\{1,\dots,p\}$ and a \textbf{saddle}
+otherwise.
+\end{block}
+\textbf{Why a saddle.}  Take $k\in\mathcal{I}$, $j\notin\mathcal{I}$ with
+$\lambda_j>\lambda_k$ and rotate $\bm{u}_k$ towards $\bm{u}_j$ by
+$\vartheta$:
+\[
+  E(\vartheta)=E(0)-\sin^{2}\!\vartheta\,(\lambda_j-\lambda_k)
+\]
+$E'(0)=0$ and $E''(0)<0$: a direction of descent.
+\end{column}
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+=== 7. the landscape of the linear autoencoder ===
+  at the projector onto eigenvectors 1, 2 and 4:
+    cost 1.208106 = the sum of the other eigenvalues, 1.208106
+    largest gradient element 7.9e-15  (a critical point)
+  rotating eigenvector 4 towards 3 by the angle theta:
+    theta    cost       c - sin^2(theta) (lambda_3 - lambda_4)
+    0.100   1.197222   1.197222
+    0.300   1.112735   1.112735
+    1.571   0.116053   0.116053
+  a direction of descent: the point is a saddle
+\end{lstlisting}
+\footnotesize
+The wrong projector is a critical point to rounding, and the cost along
+the rotation follows the formula to six digits.
+
+\smallskip
+\textbf{This is what licenses ``a linear autoencoder does PCA''.}  Not
+convexity, which fails, but the absence of any place to get stuck: the
+only non-global critical points are saddles, and first-order methods with
+any noise leave them.  For hardly any other architecture of this
+course can we say that.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{From a small start: one direction at a time}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+  gradient descent from a start of size eps = 1e-4,
+  gamma = 0.02; mode i grows by 1 + 2 gamma lambda_i per step:
+    steps to grow from eps to 1: 32 86 210
+    plateaus predicted at the tails sum_{i>k} lambda_i:
+      12.4069 4.0487 1.2355 0.1161
+    step    cost
+       0   12.4069
+      30   11.0087
+      60   4.0365
+      90   1.6872
+     120   1.2350
+     160   1.2178
+     200   0.8099
+     250   0.1175
+     300   0.1161
+    1399   0.1161
+\end{lstlisting}
+\footnotesize
+Near $\bm{W}=\bm{0}$ the gradient flow is linear,
+$\dot{\bm{W}}_e=2\bm{S}\bm{W}_d^{\mathsf{T}}$,
+$\dot{\bm{W}}_d=2\bm{W}_e^{\mathsf{T}}\bm{S}$: the component along
+$\bm{u}_i$ grows at the rate $2\lambda_i$.
+\end{column}
+\begin{column}{0.54\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week9_training}
+
+\raggedright\footnotesize
+Right: the cost sits on the plateau $\sum_{i>k}\lambda_i$ -- a saddle of
+Proposition 12.6 -- until the next direction has grown out of the noise,
+after $\ln(1/\epsilon)/\ln(1+2\gamma\lambda_i)$ steps: $32$, $86$ and $210$.
+The network learns the directions in the order of their eigenvalues, and
+\emph{stopping early is truncating the PCA}.
+
+\smallskip
+The same mechanism as the spectral bias of week 2: what has the largest
+eigenvalue is learned first.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[getting the directions back]
+\question{You have trained a linear autoencoder with $p=3$ and need the
+three principal directions, ordered, with their variances.  The weights
+$\bm{W}_e$ are a non-orthogonal basis of the right subspace.  What is the
+cheapest way to get the directions, and could the network have been made
+to deliver them itself?}
+\answer{\begin{itemize}
+  \item \textbf{Afterwards} (Rayleigh--Ritz): orthonormalise,
+        $\bm{B}=\texttt{qr}(\bm{W}_e)$, and diagonalise the $3\times3$ matrix
+        $\bm{B}^{\mathsf{T}}\bm{S}\bm{B}$.  Its eigenvalues are
+        $\lambda_1,\lambda_2,\lambda_3$ and $\bm{B}\bm{v}_i=\bm{u}_i$.  The
+        program does it: $8.3583$, $2.8131$, $1.1195$, and overlaps of
+        $1.0000$.  A $p\times p$ problem instead of a $d\times d$ one.
+  \item \textbf{During training:} break the $GL(p)$ symmetry.  Train
+        nested autoencoders (the first $q$ code units must reconstruct on
+        their own, for every $q\le p$).  Weight decay is not enough: it
+        reduces $GL(p)$ to the rotations, and a rotated basis is still not
+        the eigenbasis.  The small start of the previous slide does it
+        approximately for free: the directions arrive one by one.
+\end{itemize}
+The symmetry is in the cost, so only a change of the cost, or of the
+dynamics, can remove it.}
+\end{insight}
+
+%% ======================================================================
+%% real data, symmetry
+%% ======================================================================
+
+\begin{frame}[fragile]{PCA of real data: how many directions?}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+=== 8. PCA of MNIST: 60000 images, d = 784 ===
+  directions needed for 80, 90, 95 and 99 % of the variance:
+      [44, 87, 154, 331]
+  pixels that never vary: 67; eigenvalues below 1e-10: 72
+  mean squared error per pixel of the rank-p reconstruction
+      p    training set (tail / 784)    test set
+      2        0.05595                0.05567
+      8        0.03787                0.03744
+     16        0.02729                0.02686
+     32        0.01724                0.01683
+     64        0.00928                0.00905
+    128        0.00427                0.00421
+\end{lstlisting}
+\footnotesize
+The training-set column is Eq.~12.14: no linear autoencoder of that width
+can do better, however long it is trained.  The test error is not larger
+(it is slightly \emph{smaller}): with $60\,000$ samples and $784$ dimensions there is
+nothing to overfit.  These numbers are the floor that next week's
+nonlinear autoencoders have to beat (Table 12.2).
+\end{column}
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week9_spectra}
+
+\raggedright\footnotesize
+Left: thirty correlated measurements of a tumour are essentially ten.
+Right: MNIST needs $87$ directions for $90\,\%$ of the variance and $331$
+for $99\,\%$: the spectrum falls slowly, because the digits do not lie
+near a \emph{linear} subspace.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The principal directions of MNIST, and what truncation does}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week9_digits}
+\end{column}
+\begin{column}{0.39\textwidth}
+\small
+Top: the mean image and the first eight eigenvectors of the covariance
+(red positive, blue negative).  They are not digits and not strokes: they
+are global patterns, each using every pixel.
+
+\medskip
+Below: eight test images and their reconstructions
+$\hat{\bm{x}}=\bar{\bm{x}}+\bm{U}_p\bm{U}_p^{\mathsf{T}}(\bm{x}-\bar{\bm{x}})$.
+With $p=2$ every digit is a blurred blend; with $p=64$ the digits are
+legible and ringed by ripples.
+
+\medskip
+\textbf{A linear code adds and subtracts global patterns.}  It cannot say
+``a stroke here''.  That is the limitation the nonlinear and the
+convolutional autoencoders of next week remove.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{PCA and symmetry: translation invariance gives Fourier modes}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+=== 9. PCA and symmetry: all cyclic shifts of 50 signals ===
+  1600 samples of length 32; mean of every column 2.2e-16
+  |S - circulant(first column of S)| = 2.7e-15
+  eigenvalues against the mean power spectrum: 7.1e-14
+  direction 1: 100.0 % of its norm at frequency k = 1
+  direction 3: 100.0 % of its norm at frequency k = 2
+  direction 5: 100.0 % of its norm at frequency k = 3
+  the principal directions are plane waves (week 7)
+\end{lstlisting}
+\footnotesize
+If the ensemble is invariant under translations, the covariance depends on
+the distance only: $S_{ij}=s_{(i-j)\bmod n}$, a \textbf{circulant} matrix.
+By the convolution theorem of week 7 its eigenvectors are the plane waves,
+and its eigenvalues are the power spectrum.
+\end{column}
+\begin{column}{0.55\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week9_fourier}
+
+\raggedright\footnotesize
+\textbf{PCA does not discover the Fourier basis here; the symmetry dictates
+it.}  The data only set the eigenvalues.  The same argument, with other
+groups: rotation-invariant ensembles give spherical harmonics, and a
+translation-invariant Hamiltonian has momentum eigenstates.
+
+\smallskip
+It is also why the principal directions of small patches of natural
+images are close to plane waves: the statistics of natural images are
+nearly translation invariant.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[when a subspace is the wrong shape]
+\question{A pendulum swings through all angles; the data are the positions
+$(x,y)=(\sin\theta,-\cos\theta)$ of the bob, uniformly in $\theta$.  There
+is one degree of freedom.  (a) What does PCA with $p=1$ give?  (b) Can a
+nonlinear autoencoder with a one-dimensional code do better, and is there
+a catch?}
+\answer{\begin{itemize}
+  \item[(a)] The covariance is $\tfrac12\bm{I}$: both eigenvalues are
+        $\tfrac12$.  Every direction is as good as any other, and the best
+        rank-one reconstruction loses half the variance.  The data lie on
+        a curve of dimension one that spans the whole plane.  No linear
+        subspace of the dimension of the data follows it.
+  \item[(b)] A nonlinear decoder can bend its one-dimensional image onto
+        the circle, and the error can be made small.  The catch is
+        topology: a circle cannot be mapped continuously and one-to-one
+        onto an interval.  The code must jump somewhere, and points close
+        on the circle get distant codes.  The honest codes are the angle
+        with periodic identification, or two numbers
+        $(\cos\theta,\sin\theta)$.
+\end{itemize}
+Reconstruction can be excellent while the coordinate is poor.  Figure 12.5
+of the lecture notes shows exactly this on a helix, and it is where next
+week starts.}
+\end{insight}
+
+%% ======================================================================
+%% summary, lab, references
+%% ======================================================================
+
+\begin{frame}{Summary of week 9}
+\footnotesize
+\begin{itemize}
+  \item \textbf{An autoencoder} approximates the identity through a
+        constrained factorisation $\bm{x}\to\bm{z}\to\hat{\bm{x}}$.
+        Everything of interest follows from the constraint, not from the
+        cost
+  \item \textbf{PCA}: the directions of largest variance are the
+        eigenvectors of the covariance; compute them by the SVD of the
+        centred data; decide about scaling before, not after
+  \item \textbf{The linear autoencoder is solved completely.}  Projection
+        is optimal (Lemma 12.1); error is variance not captured (Lemma
+        12.2); the captured variance is largest on the leading
+        eigenvectors (Ky Fan).  The minimum error is
+        $\sum_{i>p}\lambda_i$ and the learned map is the PCA projector
+        (Theorem 12.5).  Measured: the floor to thirteen digits
+  \item \textbf{The caveat}: the subspace, not the directions.  The weights
+        are fixed up to $GL(p)$; codes are correlated and unordered
+  \item \textbf{The landscape} is not convex but has no bad minima: every
+        other critical point is a saddle with an explicit direction of
+        descent.  From a small start, gradient descent visits them in
+        turn and learns one direction at a time
+  \item \textbf{Symmetry dictates the basis}: a translation-invariant
+        ensemble has a circulant covariance and Fourier modes as principal
+        directions
+\end{itemize}
+\begin{block}{Next lecture (Friday April 2)}
+Give up linearity.  Deep, denoising, sparse, contractive and convolutional
+autoencoders; probabilistic PCA; our own code, PyTorch and Keras; and the
+floor of today as the baseline for all of them.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the next lab session (Friday April 2, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} project 1 and the plans for project 2
+  \item \textbf{Run the notebook of the week} (\texttt{week9.ipynb}, under a
+        minute).  Then
+  \begin{itemize}
+    \item change the mean and the covariance of the Gaussian of part 1,
+          and repeat with \texttt{StandardScaler}.  How do the eigenvalues
+          and directions change?
+    \item compute the PCA of the cancer data \emph{without} standardising.
+          Which feature is the first direction, and why?
+    \item train the $8\to3\to8$ autoencoder from three different random
+          starts.  Compare the three $\bm{W}_e$, the three projectors
+          $\bm{W}_e\bm{W}_d$, and the three sets of principal angles
+    \item start gradient descent exactly at the saddle of part 7, and then
+          with a perturbation of size $10^{-8}$.  How many steps until it
+          leaves, and how does that number depend on
+          $\lambda_3-\lambda_4$?
+    \item \emph{tie} the weights, $\bm{W}_d=\bm{W}_e^{\mathsf{T}}$.  Is the
+          trained $\bm{W}_e$ orthonormal?  Does it give the directions?
+    \item repeat part 9 with random shifts of the \emph{rows of MNIST
+          images} in place of random walks
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 12:} warm-up exercises 1--8 (the
+        rank factorisation, projection is optimal, trace identities, Ky
+        Fan by hand, the non-uniqueness, overcomplete, the landscape,
+        principal angles)
+  \item \textbf{Read} Sections 12.5--12.8 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+  \item Lecture notes, Chapter 12, Sections 12.1--12.4 and 12.8.3
+  \item H.~Bourlard and Y.~Kamp, \emph{Auto-association by multilayer
+        perceptrons and singular value decomposition}, Biological
+        Cybernetics \textbf{59}, 291 (1988); P.~Baldi and K.~Hornik,
+        \emph{Neural networks and principal component analysis: learning
+        from examples without local minima}, Neural Networks \textbf{2},
+        53 (1989)
+  \item C.~Eckart and G.~Young, \emph{The approximation of one matrix by
+        another of lower rank}, Psychometrika \textbf{1}, 211 (1936);
+        K.~Fan, \emph{On a theorem of Weyl concerning eigenvalues of linear
+        transformations}, Proc.\ Natl.\ Acad.\ Sci.\ \textbf{35}, 652 (1949)
+  \item A.~M.~Saxe, J.~L.~McClelland and S.~Ganguli, \emph{Exact solutions
+        to the nonlinear dynamics of learning in deep linear neural
+        networks}, ICLR (2014)
+  \item I.~T.~Jolliffe, \emph{Principal Component Analysis}, 2nd edition,
+        Springer (2002)
+  \item G.~E.~Hinton and R.~R.~Salakhutdinov, \emph{Reducing the
+        dimensionality of data with neural networks}, Science \textbf{313},
+        504 (2006)
+  \item I.~Goodfellow, Y.~Bengio and A.~Courville, \emph{Deep Learning},
+        MIT Press (2016), Chapter 14 and Section 2.12
+\end{itemize}
+\end{frame}
+
+\end{document}

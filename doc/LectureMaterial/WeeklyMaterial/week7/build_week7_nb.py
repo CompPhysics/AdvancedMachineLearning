@@ -161,7 +161,7 @@ $$
 \bar{\bm{A}}=\frac1n\sum_{s=0}^{n-1}\bm{T}_s^{-1}\bm{A}\,\bm{T}_s .
 $$
 
-Then $\bar{\bm{A}}\bm{T}_r=\bm{T}_r\bar{\bm{A}}$ for every $r$, so $\bar{\bm{A}}$ is a circular convolution; it is the closest matrix to $\bm{A}$, in the Frobenius norm, that commutes with the translations. The symmetry takes the $n^2$ free numbers to $n$, and locality takes them to $F$. With another group in place of the translations the same average gives the equivariant layers for that symmetry, and in week 11 the group is the permutations of the nodes of a graph.''')))
+Then $\bar{\bm{A}}\bm{T}_r=\bm{T}_r\bar{\bm{A}}$ for every $r$, so $\bar{\bm{A}}$ is a circular convolution; it is the closest matrix to $\bm{A}$, in the Frobenius norm, that commutes with the translations. The symmetry takes the $n^2$ free numbers to $n$, and locality takes them to $F$. With another group in place of the translations the same average gives the equivariant layers for that symmetry, and for the graph networks of Chapter 14 of the lecture notes the group is the permutations of the nodes of a graph.''')))
 C.append(code("res7 = CM.part_7()"))
 C.append(code(r'''fig, axs = plt.subplots(1, 2, figsize=(6.0, 3.0))
 vmax = np.abs(res7["A"]).max()

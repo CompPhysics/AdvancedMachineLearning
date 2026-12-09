@@ -1,0 +1,80 @@
+=== 1. a helix in R^3: PCA against a 3-16-p-16-3 autoencoder ===
+  800 training and 400 test points; total variance per point 1.2873
+   p  method                  train    test   test, range
+   1  PCA                     0.7855  0.7914
+   1  autoencoder, 3 seeds    0.0431  0.0668   0.0433 to 0.0907
+   2  PCA                     0.3208  0.3316
+   2  autoencoder, 3 seeds    0.0019  0.0058   0.0017 to 0.0137
+  the code z of the p = 1 autoencoder (seed 0) against the
+  position t on the curve: rank correlation 0.37, and 2 jumps
+  of more than 0.3 of its range between neighbouring t
+
+=== 2. the local reconstruction operator J_r = J_g J_f ===
+  test error, and medians over the 400 test points of the
+  largest |eigenvalue| and singular value of J_r and of the
+  angles between the tangent of the helix and the range (where
+  J_r sends) and the row space (what J_r listens to) of J_r
+   model                     test  |eig|  s_max  range  row sp.
+   PCA, p = 1                0.791  1.00   1.00   43.5    43.5 deg
+   autoencoder, p = 1        0.091  0.99   1.70   10.5    50.1 deg
+     trained with noise 0.1  0.097  1.00   1.11    9.2    24.8 deg
+   autoencoder, p = 2        0.002  1.00   1.04    1.1     7.6 deg
+  PCA: one orthogonal projector for all points.  The
+  autoencoder: a rank-p map with eigenvalue 1 at every point,
+  whose range follows the curve.  It is an oblique projector
+  (s_max > 1) until noise makes it listen along the tangent
+
+=== 3. denoising is contraction: Eq. (12.21), one more term ===
+  E|x - r(x + s xi)|^2  against  A = |x - r|^2 + s^2 |J_r|_F^2
+  and  B = A - s^2 (x - r) . Laplacian(r)
+  (a) an untrained 3-16-2-16-3 network, one point x:
+      |x - r|^2 = 0.5012, |J_r|_F^2 = 3.5533,
+      (x - r).Lap r = -0.2401
+        s      exact E      exact - A    exact - B
+      0.200   0.66450312     2.11e-02     1.15e-02
+      0.100   0.54095390     4.18e-03     1.77e-03
+      0.050   0.51086029     7.32e-04     1.32e-04
+      0.025   0.50362433     1.59e-04     8.51e-06
+      halving s divides exact - A by about 4: a term of order
+      s^2 is missing; exact - B by about 16: the rest is s^4
+  (b) the trained p = 2 autoencoder of part 1, means over the
+      400 test points:
+      |x - r|^2 = 0.00170, |J_r|_F^2 = 1.732,
+      (x - r).Lap r = +0.051
+        s     exact E    s^2 |J_r|^2  -s^2 (x-r).Lap r  exact - B
+      0.020   0.002384     0.000693      -0.000020     1.1e-05
+      0.010   0.001870     0.000173      -0.000005     6.5e-07
+      0.005   0.001743     0.000043      -0.000001     4.0e-08
+
+=== 4. a denoising autoencoder learns the score, Eq. (12.18) ===
+  (a) Gaussian data, covariance [[4, 2], [2, 2]], linear 2-2-2
+      network; the optimum is R = Sigma (Sigma + s^2 I)^-1,
+      and (R - I) / s^2 = -(Sigma + s^2 I)^-1 is the score
+      matrix of the smoothed density
+        s    |R_trained - R|   |(R - I)/s^2 + Sigma^-1|
+       1.00         0.017                 0.545
+       0.50         0.012                 0.236
+       0.25         0.009                 0.072
+      in the eigenbasis of Sigma: R shrinks direction i by
+      lam_i / (lam_i + s^2), the Wiener filter
+  (b) three Gaussians in the plane, network 2-64-64-2 (the
+      code is wider than the data), s = 0.3
+        training         |r(x) - x|, mean  cosine with score
+        without noise          0.0043           -0.144
+        with noise s           0.2539            0.996
+      (r(x) - x) / s^2 against the exact score of the smoothed
+      density, relative error over 2000 points: 0.179
+
+=== 5. probabilistic PCA on the data of week 9 (d = 8) ===
+  the noise has variance 0.15^2 = 0.0225 in every direction
+   p   sigma^2, Eq. (12.24)   test error   log-likelihood (test)
+   0           1.5477          13.8305         -13.5667
+   1           0.5778           4.2946         -10.7803
+   2           0.2052           1.1776          -8.1730
+   3           0.0223           0.1114          -3.5770
+   4           0.0215           0.0904          -3.5875
+   5           0.0207           0.0668          -3.5884
+   6           0.0199           0.0454          -3.5932
+   7           0.0187           0.0225          -3.5947
+  the reconstruction error falls with every p; the likelihood
+  of new data is largest at p = 3

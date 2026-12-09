@@ -9,7 +9,7 @@ New in 2027 is a stronger focus on the solution of differential
 equations with neural networks, in particular physics-informed neural
 networks (PINNs) and their extensions, which occupy the first weeks of
 the semester.  We move then on to recurrent NNs (RNNs), convolutional
-NNs (CNNs), autoencoders, transformers and graph neural networks, to finally discuss
+NNs (CNNs), autoencoders and transformers, to finally discuss
 generative methods. These include Boltzmann machines, variational
 autoencoders, diffusion models, normalizing flows and generative
 adversarial networks.
@@ -57,7 +57,7 @@ on your own projects related to for example your thesis or research.
 - Convolutional neural networks (CNNs)
 - Autoencoders and principal component analysis
 - Transformers
-- Graph neural networks
+- Graph neural networks (not lectured in spring 2027, see chapter 14 of the lecture notes)
 
 ### Deep learning, generative methods
 - Basics of generative models
@@ -149,26 +149,33 @@ on your own projects related to for example your thesis or research.
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 10, sections 10.9-10.12 (and section 10.13 for filters in Fourier space). See also Goodfellow et al chapter 9 and Raschka et al chapter 14
 
 ## Week 9, Friday March 19, 2027. Autoencoders and Principal Component Analysis
-  - Autoencoders (AEs) and links with principal component analysis (PCA)
-  - Discussion of implementations of autoencoders
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 12. See also Goodfellow et al chapter 14
+  - Autoencoders: networks without labels, encoder, decoder and bottleneck
+  - Principal component analysis (PCA): variance maximization, the algorithm by hand, three routes to the same answer, centering and scaling
+  - Linear autoencoders perform PCA: two lemmas, the theorem of Ky Fan, and the link to the singular value decomposition (Eckart-Young)
+  - What gradient descent finds: the principal subspace but not the principal directions, a landscape with saddles and no bad minima, and learning one direction at a time
+  - PCA of real data, and of data with a symmetry
+  - Lab/exercise session: work on the first project, and the notebook of week 8
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week9/week9.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week9/week9.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 12, sections 12.1-12.4 and 12.8.3. See also Goodfellow et al chapter 14 (and section 2.12 for PCA)
 
 ## Friday March 26, 2027. Good Friday (Easter break), public holiday in Norway, no classes
 
-## Week 10, Friday April 2, 2027. Transformers
-  - Summary of autoencoders
+## Week 10, Friday April 2, 2027. Beyond PCA: Nonlinear, Regularized and Convolutional Autoencoders with Codes
+  - Nonlinear autoencoders: what the nonlinearity buys over PCA, and the local reconstruction operator
+  - Regularized autoencoders: denoising, sparse and contractive; denoising as contraction, and as an estimate of the score of the data (the link to diffusion models)
+  - Probabilistic PCA and the road to variational autoencoders
+  - Convolutional autoencoders and the transposed convolution, building our own code
+  - Implementations with PyTorch and with Keras/TensorFlow, a comparison of the three codes with identical weights, and a look at the latent space
+  - Lab/exercise session: work on the projects, and the notebook of week 9
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week10/week10.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week10/week10.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 12, sections 12.5-12.8. See also Goodfellow et al chapter 14
+
+## Week 11, Friday April 9, 2027. Transformers
   - Attention and the mathematics of transformers
   - Discussion of codes
+  - Lab/exercise session: work on the projects, and the notebook of week 10
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 13. See also Raschka et al chapter 16
-
-## Week 11, Friday April 9, 2027. Graph Neural Networks
-  - Graphs, permutation symmetry and the mathematics of message passing
-  - The graph Laplacian and the link to the diffusion equation
-  - Energies and forces of clusters of atoms: learned force fields and molecular dynamics
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 14. See also Gilmer et al, Neural message passing for quantum chemistry, ICML (2017), and Battaglia et al, Relational inductive biases, deep learning, and graph networks, https://arxiv.org/abs/1806.01261
 
 ## Week 12, Friday April 16, 2027. Deep Generative Models and Boltzmann Machines
   - Generative models, basic equations and survey of the methods to be covered

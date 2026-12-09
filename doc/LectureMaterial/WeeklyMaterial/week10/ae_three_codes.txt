@@ -1,0 +1,37 @@
+torch 2.15.0, keras 3.16.0 (tensorflow), float64
+
+=== 1. the same numbers in three layouts ===
+  array      ours            PyTorch         Keras
+  conv1 W    (8, 1, 4, 4)    (8, 1, 4, 4)    (4, 4, 1, 8)
+  conv2 W    (16, 8, 4, 4)   (16, 8, 4, 4)   (4, 4, 8, 16)
+  dense_e W  (784, 32)       (32, 784)       (784, 32)
+  dense_d W  (32, 784)       (784, 32)       (32, 784)
+  convT1 W   (16, 8, 4, 4)   (16, 8, 4, 4)   (4, 4, 8, 16)
+  convT2 W   (8, 1, 4, 4)    (8, 1, 4, 4)    (4, 4, 1, 8)
+  images     (N, 1, 28, 28)  (N, 1, 28, 28)  (N, 28, 28, 1)
+
+=== 2. one transposed convolution, (16, 7, 7) to (8, 14, 14) ===
+  largest |difference| from ours: PyTorch 0.0e+00, Keras 1.8e-15
+  our ConvTranspose2D against the conv2d of PyTorch:
+    |<conv y, z> - <y, convT z>| / |<conv y, z>| = 2.1e-16
+    conv(convT z) is not z: |conv(convT z) - z| / |z| = 3.6
+
+=== 3. reconstruction, cost and gradients, 16 images ===
+  cost: ours 542.1075925034
+        PyTorch 542.1075925034  Keras 542.1075925034
+  largest |difference| of the logits: PyTorch 1.1e-15, Keras 1.4e-15
+  gradients, largest relative difference from ours
+    array        PyTorch    Keras
+    conv1 W      8.4e-16    5.0e-16
+    conv1 b      5.2e-16    2.0e-15
+    conv2 W      6.6e-16    7.2e-16
+    conv2 b      6.2e-16    9.0e-16
+    dense_e W    4.0e-16    6.4e-16
+    dense_e b    4.5e-16    6.7e-16
+    dense_d W    3.3e-16    4.1e-16
+    dense_d b    3.4e-16    2.1e-16
+    convT1 W     3.0e-16    4.5e-16
+    convT1 b     2.1e-16    9.4e-16
+    convT2 W     4.8e-16    4.8e-16
+    convT2 b     1.9e-16    4.7e-15
+  worst: 4.7e-15

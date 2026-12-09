@@ -1,0 +1,37 @@
+=== 1. the transposed convolution is the adjoint ===
+  Conv2D (C,H,W) -> (K,H2,W2), ConvTranspose2D back, one W
+    input         F  S  P   conv out      back          adjoint
+    (1, 28, 28)   4  2  1   (8, 14, 14)   (1, 28, 28)     6.3e-16
+    (8, 14, 14)   4  2  1   (16, 7, 7)    (8, 14, 14)     0.0e+00
+    (3, 9, 9)     3  2  1   (5, 5, 5)     (3, 9, 9)       2.6e-16
+    (2, 12, 12)   3  1  0   (4, 10, 10)   (2, 12, 12)     0.0e+00
+    (2, 11, 11)   5  3  0   (4, 3, 3)     (2, 11, 11)     4.6e-14
+  adjoint: |<Cx,y> - <x,C*y>| / |<Cx,y>|, random x and y
+  size: H2 = (H - F + 2P)/S + 1 down, (H2 - 1) S - 2P + F up
+  gradient check of a small convolutional autoencoder,
+  largest relative error against central differences:
+    cost mse                 2.5e-08
+    cost bce                 7.9e-07
+    cost mse + 0.05 |z|_1    2.3e-08
+
+=== 2. autoencoders on MNIST with our own code, p = 32 ===
+  test error per image, and per pixel (divide by 784)
+    model                     param.  ep.   error   /pixel   time
+    PCA, Eq. (12.14)                       13.193  0.01683
+    linear 784-32-784           50992   8  13.296  0.01696    9 s
+    dense 784-256-32-256-784   419120   8   5.246  0.00669   53 s
+    convolutional, 8 and 16     55377   3   6.248  0.00797   56 s
+  ratio PCA / dense 2.52,  PCA / convolutional 2.11
+
+=== 3. denoising on MNIST, sigma = 0.5 ===
+  error per image against the clean test images
+    the noisy images themselves                    195.91
+    PCA projection of the noisy image, p = 16       25.05
+    PCA projection of the noisy image, p = 32       21.19
+    PCA projection of the noisy image, p = 64       23.08
+    PCA projection of the noisy image, p = 128      35.25
+    best linear map (Wiener filter), measured       15.54
+      predicted, sum lam s^2 / (lam + s^2)          15.72
+    denoising convolutional autoencoder, p = 64     10.50
+      (3 epochs, 59 s)
+  Wiener / autoencoder: 1.48

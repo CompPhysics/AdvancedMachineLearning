@@ -1,0 +1,25 @@
+torch 2.15.0+cu132
+=== 1. PyTorch: the two networks of ae_layers.py, p = 32 ===
+    model                     param.  ep.   error   /pixel   time
+    dense 784-256-32-256-784   419120   8   5.153  0.00657   19 s
+    convolutional, 8 and 16     55377   3   5.392  0.00688   19 s
+
+=== 2. PyTorch: regularised variants, 784-256-64-256-784 ===
+  the code has a ReLU; a unit is active if its code is > 0
+    variant                  error   /pixel  mean |z|_1  active
+    plain                    5.988  0.00764     319.21    44.9
+    denoising, s = 0.3       6.292  0.00803     275.83    47.7
+    denoising, s = 0.6       9.047  0.01154     187.91    49.1
+    sparse, lambda = 0.01    5.700  0.00727     158.66    45.1
+    sparse, lambda = 0.1     6.003  0.00766      46.51    40.6
+    sparse, lambda = 1      18.457  0.02354       6.00     8.4
+    sparse, lambda = 10     52.929  0.06751       0.00     0.0
+    the mean image          52.897  0.06747
+
+=== 3. PyTorch: a code of two numbers, 784-256-2-256-784 ===
+  test error per image: PCA 43.64, autoencoder 34.09
+  how well do the two numbers separate the ten digits?  the
+  class of the nearest of 2000 other test codes is the same for
+    PCA          36.2 % of the images
+    autoencoder  56.9 % of the images
+  the codes: mean (4.8, -2.4), standard deviation (6.8, 5.5)
