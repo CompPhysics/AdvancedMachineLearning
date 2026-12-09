@@ -1,0 +1,32 @@
+torch 2.15.0, keras 3.16.0 (tensorflow), float64
+
+=== 1. the same numbers in three layouts ===
+  d = 16, H = 4, d_k = 4
+  array   ours          PyTorch                 Keras
+  W_Q     (4, 16, 4)    rows 0-15 of (48, 16)   (16, 4, 4)
+  W_K     (4, 16, 4)    rows 16-31              (16, 4, 4)
+  W_V     (4, 16, 4)    rows 32-47              (16, 4, 4)
+  W_O     (16, 16)      (16, 16), transposed    (4, 4, 16)
+  mask    add -inf      True = forbidden        True = allowed
+
+=== 2. multi-head attention, Eq. (13.13) ===
+  largest |difference| from ours     PyTorch    Keras
+    the output                       8.9e-16    6.7e-16
+    the attention matrices           3.3e-16    3.3e-16
+    with the causal mask, Eq. (13.8) 5.6e-16    5.6e-16
+
+=== 3. the gradient through a whole block, Eq. (13.14) ===
+  cost: ours 498.8184995606, PyTorch 498.8184995606
+  gradients: ours by hand, PyTorch by autograd
+    array       shape          largest relative difference
+    W_Q         (4, 16, 4)     4.8e-16
+    W_K         (4, 16, 4)     5.4e-16
+    W_V         (4, 16, 4)     4.3e-16
+    W_O         (16, 16)       3.7e-16
+    W_1         (16, 32)       3.4e-16
+    b_1         (32,)          3.4e-16
+    W_2         (32, 16)       3.5e-16
+    LN 1 gain   (16,)          4.6e-16
+    LN 1 bias   (16,)          3.2e-16
+    LN 2 gain   (16,)          3.8e-16
+  worst: 5.4e-16

@@ -1,0 +1,72 @@
+=== 1. what attention is: Proposition 13.1, Theorem 13.2 ===
+  4 heads, 7 tokens, d = 16: A has shape (4, 7, 7)
+  rows of A sum to 1, largest deviation: 2.2e-16;  all A_ij > 0: True
+  every head output inside the bounding box of its values: True
+  permutation equivariance, max |Att(P X) - P Att(X)|:
+    permutation 0: 4.4e-16
+    permutation 1: 2.2e-16
+    permutation 2: 4.4e-16
+  with the causal mask of Eq. (13.8):      1.499
+    attention above the diagonal: 0.0e+00
+  with the positional encoding, Eq. (13.9): 0.988
+
+=== 2. why 1/sqrt(d_k): Proposition 13.4 and the softmax ===
+   d_k   var(q.k)   var(q.k/sqrt(d_k))   entropy of a row of A
+                                        scaled   unscaled
+     4       3.90         0.9749           3.697     2.811
+    16      15.97         0.9979           3.731     1.456
+    64      64.76         1.0120           3.710     0.552
+   256     244.35         0.9545           3.699     0.205
+  1024    1022.13         0.9982           3.678     0.150
+  a uniform row of 64 has entropy log 64 = 4.159
+  the softmax Jacobian diag(a) - a a^T for scores N(0, c^2),
+  64 entries, medians over 200 draws
+      c    largest a   entropy   |Jacobian|_F
+    0.25     0.0271     4.1287      1.28e-01
+    1.00     0.0956     3.7077      1.80e-01
+    4.00     0.5897     1.3550      3.31e-01
+   16.00     0.9886     0.0636      2.00e-02
+   64.00     1.0000     0.0000      1.06e-08
+
+=== 3. the sinusoidal encoding is a relative code, Prop. 13.5 ===
+  64 positions, d = 32
+  shift is a fixed rotation, max |PE(m + k) - R_k PE(m)| over m:
+    k =  1: 3.7e-15   |R_k^T R_k - I| = 2.2e-16
+    k =  5: 3.3e-15   |R_k^T R_k - I| = 1.1e-16
+    k = 20: 3.4e-15   |R_k^T R_k - I| = 1.1e-16
+  PE(m).PE(m') = sum_r cos(w_r (m - m')):  max difference 8.9e-15
+  the kernel PE(m).PE(m + k), the same for every m:
+    k        0      1      2      4      8     16     32
+    value  16.00  15.31  13.73  11.66  10.52   7.92   9.63
+
+=== 4. the gradients, written by hand, against differences ===
+  two blocks, d = 16, H = 4, 4688 parameters, cross-entropy
+  largest relative error per kind of parameter array:
+    TokenLinear W               5.5e-06
+    Layer P                     3.9e-08
+    LayerNorm g                 2.4e-07
+    LayerNorm b                 7.1e-08
+    MultiHeadAttention WQ       2.1e-08
+    MultiHeadAttention WK       1.0e-07
+    MultiHeadAttention WV       4.2e-07
+    MultiHeadAttention WO       2.5e-08
+    TokenLinear b               2.4e-07
+  worst: 5.5e-06
+
+=== 5. associative recall with our own code, Table 13.1 ===
+  d = 32, H = 2, d_ff = 64; Adam, gamma = 0.003, 3000 updates of
+  64 fresh sequences; accuracy on 400 new ones; chance is 0.125
+   L   T  model             parameters  accuracy, two seeds
+   2   5  1 block               8928   1.000  (1.000, 1.000)    24 s
+   4   9  1 block               8928   0.366  (0.357, 0.375)    40 s
+   4   9  2 blocks             17344   0.990  (0.980, 1.000)    75 s
+
+=== 6. reading the attention of the trained two-block model ===
+  2000 new sequences, accuracy 1.000; positions 0, 2, 4, 6
+  hold the keys, 1, 3, 5, 7 the values, 8 the repeated key
+  mean attention, the larger of the two heads:
+    block 1, a value on the key before it          0.810
+    block 1, the last token on the matching key    0.086
+    block 2, the last token on the matching key    0.030
+    block 2, the last token on the wanted value    0.939
+  a uniform row would give 1/9 = 0.111

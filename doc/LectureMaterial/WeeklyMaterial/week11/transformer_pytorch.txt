@@ -1,0 +1,21 @@
+torch 2.15.0+cu132
+=== 1. PyTorch: associative recall, Table 13.2 ===
+  L = 4 pairs, 9 tokens; Adam, gamma = 0.003, 3000 updates;
+  accuracy on 400 new sequences; chance is 0.125
+  model                      parameters  accuracy, two seeds
+  transformer, 1 block             9128   0.355  (0.335, 0.375)   27 s
+  transformer, 2 blocks           17672   0.995  (0.995, 0.995)   42 s
+  2 blocks, learned positions     17960   0.403  (0.400, 0.405)   36 s
+  LSTM (weeks 5 and 6)            16392   0.902  (0.907, 0.897)   18 s
+
+=== 2. PyTorch: the cost of attention, Proposition 13.3 ===
+  one block, d = 64, H = 4, one sequence of n tokens, forward
+       n    time (ms)   A in memory, 4 heads
+     128         0.5           0.2 MiB
+     256         1.0           1.0 MiB
+     512         2.3           4.0 MiB
+    1024         8.4          16.0 MiB
+    2048        40.9          64.0 MiB
+  n from 512 to 2048, a factor 4: time grows by 18, memory by 16
+  a field on a 256 x 256 grid is n = 65536 tokens: A alone
+  would need 64 GiB

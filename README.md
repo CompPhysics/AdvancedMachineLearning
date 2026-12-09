@@ -170,12 +170,16 @@ on your own projects related to for example your thesis or research.
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week10/week10.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week10/week10.ipynb)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 12, sections 12.5-12.8. See also Goodfellow et al chapter 14
 
-## Week 11, Friday April 9, 2027. Transformers
-  - Attention and the mathematics of transformers
-  - Discussion of codes
+## Week 11, Friday April 9, 2027. Transformers: Attention and its Mathematics, Codes, and Attention for Differential Equations
+  - From fixed couplings to couplings computed from the data: tokens, queries, keys and values, and scaled dot-product attention
+  - The mathematics of attention: attention as an average, permutation equivariance, the quadratic cost, why the scores are divided by the square root of the key dimension, masks and positional encodings
+  - Multi-head attention and the transformer block, building our own code with the gradients written by hand
+  - What one attention layer cannot do: associative recall, and reading the mechanism from the attention matrices
+  - Implementations with PyTorch and with Keras/TensorFlow, and a comparison of the three codes with identical weights
+  - Transformers and differential equations: the heat equation as one attention layer, a learned Green's function for the Poisson equation, and the characteristics of the Burgers equation; applications that fit the course and ideas for the projects
   - Lab/exercise session: work on the projects, and the notebook of week 10
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 13. See also Raschka et al chapter 16
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week11/week11.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week11/week11.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 13. See also Raschka et al chapter 16 and Vaswani et al, [Attention is all you need](https://arxiv.org/abs/1706.03762)
 
 ## Week 12, Friday April 16, 2027. Deep Generative Models and Boltzmann Machines
   - Generative models, basic equations and survey of the methods to be covered
