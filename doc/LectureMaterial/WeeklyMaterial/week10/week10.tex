@@ -387,10 +387,10 @@ Training with noise $\sigma$ is training without noise plus the
 contractive penalty at $\lambda=\sigma^{2}$ -- on $\bm{J}_r$, the round
 trip, not on the encoder $\bm{J}_f$ alone.
 \end{block}
-\textbf{The third term.}  Eq.~12.21 of the lecture notes has the first
-two terms.  The term $-\sigma^{2}\bm{e}\cdot\Delta r$ is of the same
-order in $\sigma$; it is small when the residual $\bm{e}$ is small, that
-is for a network that reconstructs well, and absent when $r$ is linear.
+\textbf{The third term} is easy to lose: the second-order term of the
+expansion of $r$ times the residual.  It is of the same order in
+$\sigma$, small when the residual $\bm{e}$ is small, that is for a
+network that reconstructs well, and absent when $r$ is linear.
 
 \medskip
 \textbf{Consequences.}  Doubling $\sigma$ quadruples the penalty.  A
@@ -408,9 +408,9 @@ Tikhonov regularisation.
 \begin{columns}[T]
 \begin{column}{0.54\textwidth}
 \begin{lstlisting}[style=out]
-=== 3. denoising is contraction: Eq. (12.21), one more term ===
+=== 3. denoising is contraction: the terms of Eq. (12.21) ===
   E|x - r(x + s xi)|^2  against  A = |x - r|^2 + s^2 |J_r|_F^2
-  and  B = A - s^2 (x - r) . Laplacian(r)
+  and  B = A - s^2 (x - r) . Laplacian(r), Eq. (12.21)
   (a) an untrained 3-16-2-16-3 network, one point x:
       |x - r|^2 = 0.5012, |J_r|_F^2 = 3.5533,
       (x - r).Lap r = -0.2401
@@ -444,8 +444,8 @@ it, the error falls as $\sigma^{4}$.
 
 \medskip
 \textbf{(b) A trained network.}  The residual is small and the third
-term is $3\,\%$ of the contractive one: here the two-term formula of the
-notes is what one measures.
+term is $3\,\%$ of the contractive one: here the two-term formula is what
+one measures.
 
 \medskip
 \begin{block}{}

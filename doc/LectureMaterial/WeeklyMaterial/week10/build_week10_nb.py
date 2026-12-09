@@ -142,7 +142,7 @@ $$
 \mathbb{E}_{\bm{\xi}}\big\|\bm{x}-r(\bm{x}+\sigma\bm{\xi})\big\|^{2}=\|\bm{e}\|^{2}+\sigma^{2}\big\|\bm{J}_r\big\|_F^{2}-\sigma^{2}\,\bm{e}\cdot\Delta r+\mathcal{O}(\sigma^{4}),
 $$
 
-where $\Delta r$ is the Laplacian of the components of $r$. The first two terms are Eq. 12.21 of the lecture notes: training with noise $\sigma$ is training without noise plus the contractive penalty at $\lambda=\sigma^2$, applied to the round trip $\bm{J}_r$ and not to the encoder alone. The third term is of the same order in $\sigma$. It is small when the residual $\bm{e}$ is small, that is for a network that reconstructs well, and it vanishes when $r$ is linear.
+where $\Delta r$ is the Laplacian of the components of $r$. This is Eq. 12.21 of the lecture notes. The second term says that training with noise $\sigma$ is training without noise plus the contractive penalty at $\lambda=\sigma^2$, applied to the round trip $\bm{J}_r$ and not to the encoder alone. The third term is of the same order in $\sigma$ and is easy to lose: it is the second-order term of the expansion of $r$ times the residual. It is small when the residual $\bm{e}$ is small, that is for a network that reconstructs well, and it vanishes when $r$ is linear.
 
 The check below computes the expectation exactly, by Gauss-Hermite quadrature in three dimensions.''')))
 C.append(md(show(BP.denoising_cost_exact, BP.laplacian)))

@@ -219,9 +219,9 @@ def part_2(models):
 
 def part_3(models):
     X, t, Xte, tte = helix_data()
-    print("=== 3. denoising is contraction: Eq. (12.21), one more term ===")
+    print("=== 3. denoising is contraction: the terms of Eq. (12.21) ===")
     print("  E|x - r(x + s xi)|^2  against  A = |x - r|^2 + s^2 |J_r|_F^2")
-    print("  and  B = A - s^2 (x - r) . Laplacian(r)")
+    print("  and  B = A - s^2 (x - r) . Laplacian(r), Eq. (12.21)")
     ae, x = helix_autoencoder(2, seed=5), Xte[0]
     r, J = ae.reconstruct(x[None])[0], ae.jacobian(x)
     res2, jf2 = np.sum((x - r) ** 2), np.sum(J ** 2)
