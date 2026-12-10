@@ -1,0 +1,1505 @@
+%% FYS5429/9429, spring 2027.  Week 12, Friday April 16, 2027.
+%% Deep generative models and Boltzmann machines: a map of the
+%% generative methods of the course and how they relate, energy models
+%% and the partition function, maximum likelihood as a difference of
+%% two expectations, Markov chains (detailed balance, Metropolis,
+%% Gibbs), Boltzmann machines, what hidden units buy, and the
+%% restricted Boltzmann machine.
+%% Sources: Chapter 15 of the lecture notes (chapter15.tex, Sections
+%% 15.1--15.4) and doc/src/week11/week11.do.txt and
+%% doc/src/week12/week12.do.txt of the FYS5429 repository (the 2026
+%% lectures on energy models and Boltzmann machines).
+%% Equation, theorem and section numbers are those of chapter15.tex as
+%% of 2026-12-10 (Eqs. 15.1--15.25, Definition 15.1, Theorem 15.2,
+%% Definition 15.3, Propositions 15.4--15.6, Theorem 15.7,
+%% Proposition 15.8).
+%% Figures: week12_map from week12_map.tex, four from
+%% week12_figures.py.  Every block of program output is copied from
+%% energy_models.txt, every listing from energy_models.py.
+%% Build:  pdflatex week12.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter15_boltzmann/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+\title{Week 12: Deep generative models and Boltzmann machines}
+\subtitle{A map of the generative methods, energy models, maximum
+  likelihood with two phases, Markov chains, and the restricted
+  Boltzmann machine\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday April 16, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 12}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Generative models:} from $p(y\mid\bm{x})$ to
+        $p(\bm{x})$; maximum likelihood; a map of the methods of the
+        coming weeks and how they relate
+  \item \textbf{Energy models:} the Boltzmann weight, the partition
+        function and the free energy; the gradient of the
+        log-likelihood is a difference of two expectations (Sections
+        15.1--15.2)
+  \item \textbf{Markov chain Monte Carlo:} detailed balance, Metropolis
+        and Gibbs sampling, and how fast a chain forgets (Section 15.3)
+  \item \textbf{Boltzmann machines:} an Ising model with learned
+        couplings; what the hidden units buy; the restricted machine
+        and its conditionals (Section 15.4)
+\end{itemize}
+Everything is checked on machines small enough to enumerate
+(\texttt{energy\_models.py}, NumPy only, less than a minute).\\[3pt]
+\textbf{Lab session (08:15--10:00):} project work, and the notebook of
+week 11.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 15, Sections 15.1--15.4.
+Goodfellow et al., Chapters 16--18 and Sections 20.1--20.2.\\[3pt]
+\textbf{Next week, Friday April 23:} training restricted Boltzmann
+machines (contrastive divergence), codes, and energy-based models with
+neural networks.
+\end{frame}
+
+%% ======================================================================
+%% generative models
+%% ======================================================================
+
+\begin{frame}{From predicting to generating}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Every model of weeks 1--11 was \textbf{discriminative}: given an input
+we predicted an output -- a number, a class, the solution of a
+differential equation, a reconstruction.
+
+\medskip
+A \textbf{generative} model asks a different question.  Rather than
+$p(y\mid\bm{x})$ it models
+\[
+  p(\bm{x})
+\]
+itself: not what to predict from an observation, but which
+observations are likely at all.
+
+\medskip
+With such a model one can
+\begin{itemize}
+  \item \textbf{sample} new data
+  \item \textbf{evaluate} how surprising an observation is
+  \item \textbf{fill in} missing components
+  \item \textbf{inspect} the structure the model has inferred
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{In the physical sciences}
+\footnotesize
+\begin{itemize}
+  \item configurations of a spin system or a lattice field
+  \item events in a detector, in place of a slow simulation
+  \item conformations of a molecule at a given temperature
+  \item a trial wave function: $|\psi(\bm{x})|^{2}$ is a probability
+  \item solutions of an equation with uncertain input (week 4)
+\end{itemize}
+\end{block}
+\footnotesize
+\textbf{We have met the question already.}
+\begin{itemize}
+  \item Week 10: decoding $\bm{z}\sim\mathcal{N}(\bm{0},\bm{I})$ with
+        the autoencoder gave mostly 3s, 5s and 8s: an autoencoder is
+        not a model of $p(\bm{x})$
+  \item Week 10: denoising estimates
+        $\nabla_{\bm{x}}\log p(\bm{x})$ (Eq.~12.18)
+  \item Week 11: attention weights are a Gibbs distribution
+        (Eq.~13.17)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{One task for all of them: maximum likelihood (Section 15.2.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+Data $\bm{x}^{(1)},\dots,\bm{x}^{(n)}$, assumed independent, and a
+family $p(\bm{x};\bm{\Theta})$.  We maximise (Eq.~15.5)
+\[
+  \mathcal{L}(\bm{\Theta})
+  =\frac1n\sum_{v=1}^{n}\log p(\bm{x}^{(v)};\bm{\Theta}) .
+\]
+The Kullback-Leibler divergence (Eq.~15.7),
+\[
+  \mathrm{KL}(p\,\|\,q)=\sum_{\bm{x}}p(\bm{x})
+  \log\frac{p(\bm{x})}{q(\bm{x})}\;\ge\;0 ,
+\]
+is zero only for $p=q$ (Jensen's inequality).  With
+$p_{\mathrm{data}}$ the empirical distribution (Eq.~15.8),
+\[
+  \mathrm{KL}(p_{\mathrm{data}}\,\|\,p_{\bm{\Theta}})
+  =-H(p_{\mathrm{data}})-\mathcal{L}(\bm{\Theta}) .
+\]
+\textbf{Maximising the likelihood is minimising the divergence from the
+data to the model.}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{block}{Three questions to ask of every generative model}
+\begin{enumerate}
+  \item Can we \textbf{evaluate} $p(\bm{x};\bm{\Theta})$?
+  \item Can we \textbf{sample} from it, and at what cost?
+  \item What is the \textbf{training signal}?
+\end{enumerate}
+\end{block}
+\footnotesize
+\textbf{The direction matters.}
+$\mathrm{KL}(p_{\mathrm{data}}\|p_{\bm{\Theta}})$ is infinite if the
+model gives zero probability to something in the data: maximum
+likelihood \emph{covers} every mode, and pays with probability in
+between.  The reverse divergence seeks modes; we meet it with
+variational methods in week 14.
+
+\medskip
+\textbf{The obstacle} is the same for all: $p(\bm{x};\bm{\Theta})$
+must sum to one for every $\bm{\Theta}$.  Each family of models is a
+different way of living with that constraint.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The generative methods of this course, and how they relate}
+\centering
+\includegraphics[height=0.76\textheight]{week12_map}
+
+\smallskip
+\footnotesize
+Six families, each with its own answer to the normalisation constraint,
+and three links for weeks 14--16.\\
+Generative adversarial networks are not lectured this year.
+\end{frame}
+
+\begin{frame}{The same families, by the three questions}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+ & the model & likelihood & training signal & sampling\\
+\midrule
+autoregressive & $\prod_ip(x_i\mid x_{<i})$
+  & exact & maximum likelihood & $M$ passes, in order\\[2pt]
+normalizing flow & $\bm{x}=g(\bm{z})$, $g$ invertible
+  & exact (a Jacobian)
+  & maximum likelihood & one pass\\[2pt]
+VAE & $p(\bm{x}\mid\bm{z})\,p(\bm{z})$, encoder $q(\bm{z}\mid\bm{x})$
+  & a lower bound & the bound (ELBO) & one pass\\[2pt]
+diffusion & fixed noising, learned reverse
+  & a lower bound & denoising (a regression) & 10--1000 passes\\[2pt]
+\textbf{energy-based} & $e^{-E(\bm{x})}/Z$, any $E$
+  & up to $Z$ & two phases, one sampled & a Markov chain\\[2pt]
+GAN & $\bm{x}=g(\bm{z})$, any $g$ & none & a game with a classifier
+  & one pass\\
+\bottomrule
+\end{tabular}
+
+\bigskip
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{No family has everything}
+\footnotesize
+\begin{itemize}
+  \item an \textbf{exact likelihood} restricts the architecture: an
+        ordering, or invertibility
+  \item a \textbf{free architecture} (an energy, a denoiser) pays with
+        the time it takes to sample
+  \item a \textbf{one-pass sampler} pays with a bound, or with no
+        likelihood at all
+\end{itemize}
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+Sample quality, coverage of the modes and fast sampling have been
+called the \emph{generative learning trilemma} (Xiao, Kreis and Vahdat,
+2022).
+
+\medskip
+For the physical sciences a fourth property often decides: whether
+$p(\bm{x})$ can be \textbf{evaluated}, because a sample with a known
+probability can be reweighted to the exact distribution and a sample
+without one cannot.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Four links to keep in mind}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{1.  Latent variables.}  A VAE decoder, a flow and a GAN
+generator are all $\bm{x}=g(\bm{z})$ with a simple $\bm{z}$.  They
+differ in what is asked of $g$: invertible (flow, exact density),
+stochastic and paired with an encoder (VAE, a bound), free (GAN, no
+density).  The hidden units of a Boltzmann machine are latent variables
+too: $p(\bm{x})=\sum_{\bm{h}}p(\bm{x},\bm{h})$.
+
+\medskip
+\textbf{2.  From one latent layer to many.}  A VAE with many latent
+layers of the dimension of $\bm{x}$ and a \emph{fixed} Gaussian encoder
+is a diffusion model (Section 17.1).
+
+\medskip
+\textbf{3.  The score.}  For $p=e^{-E}/Z$,
+\[
+  \nabla_{\bm{x}}\log p(\bm{x})=-\nabla_{\bm{x}}E(\bm{x}) ,
+\]
+because $Z$ does not depend on $\bm{x}$.  A denoising autoencoder
+estimates the score (week 10); a diffusion model learns it at every
+noise level; sampling with it is Langevin dynamics (next week).
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{4.  The deterministic limit.}  The reverse of a diffusion has
+an ordinary differential equation with the same marginals.  The flow
+of a differential equation is an invertible map: a normalizing flow
+in continuous time.
+
+\begin{block}{Why start with Boltzmann machines?}
+\begin{itemize}
+  \item They \emph{are} physics: the distribution is the canonical
+        ensemble, the parameters are couplings and fields
+  \item The normalisation problem appears in its purest form, as a
+        partition function
+  \item The two difficulties of today -- $Z$ cannot be computed, and
+        sampling is slow -- are what every later method is designed to
+        avoid
+\end{itemize}
+\end{block}
+\textbf{The plan:} Boltzmann machines and energy-based models (weeks
+12--13), variational autoencoders (week 14), diffusion models and
+normalizing flows (weeks 15--16), a comparison of all of them (week
+17).  For GANs see Chapter 18 of the lecture notes.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% energy models
+%% ======================================================================
+
+\begin{frame}{Energy models (Section 15.1)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+$\bm{x}$: a configuration of the variables we observe, the
+\textbf{visible} units.  $\bm{h}$: variables we do not observe, the
+\textbf{hidden} units.  Every joint configuration has an energy, and
+its probability is the Boltzmann weight (Eq.~15.1)
+\begin{block}{}
+\vspace{-8pt}
+\[
+  p(\bm{x},\bm{h};\bm{\Theta})
+  =\frac{e^{-E(\bm{x},\bm{h};\bm{\Theta})}}{Z(\bm{\Theta})}
+\]
+\end{block}
+with the \textbf{partition function} (Eq.~15.2)
+\[
+  Z(\bm{\Theta})=\sum_{\bm{x}}\sum_{\bm{h}}
+  e^{-E(\bm{x},\bm{h};\bm{\Theta})} .
+\]
+What can be compared with data is the marginal (Eq.~15.3)
+\[
+  p(\bm{x};\bm{\Theta})=\frac{1}{Z(\bm{\Theta})}
+  \sum_{\bm{h}}e^{-E(\bm{x},\bm{h};\bm{\Theta})} .
+\]
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Definition 15.1: the free energy}
+\vspace{-6pt}
+\[
+  F(\bm{x})=-\log\sum_{\bm{h}}e^{-E(\bm{x},\bm{h})},
+  \qquad
+  p(\bm{x})=\frac{e^{-F(\bm{x})}}{Z}
+\]
+\end{block}
+\footnotesize
+\begin{itemize}
+  \item Anything positive can be written as $e^{-E}$: Eq.~15.1 does not
+        restrict the family of distributions.  It is the change of
+        variables of $p\propto e^{-\beta H}$
+  \item $\bm{x}$ is a whole configuration, and the sums run over all
+        configurations
+  \item The temperature is absorbed in $E$ ($\beta=1$): the parameters
+        can rescale
+  \item $F$ is the free energy of the hidden subsystem at fixed
+        $\bm{x}$; the sum over $\bm{h}$ is a partial trace
+  \item With no hidden units $F=E$.  The energy can then be any
+        function of $\bm{x}$, a neural network for example (next week)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The counting problem (Section 15.1.1)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\footnotesize
+With $M$ binary visible and $N$ binary hidden units, Eq.~15.2 has
+$2^{M}\times2^{N}$ terms.  One unit per pixel of an MNIST image and 500
+hidden units: $2^{1284}\approx10^{386}$ terms.
+
+\medskip
+\textbf{This is not a defect of the model.}  It is the intractability
+which makes statistical mechanics hard, and everything technical in
+these two weeks is a response to it.
+
+\medskip
+\textbf{It is also our tool.}  Up to about 20 units $Z$ \emph{can} be
+summed.  We use small machines to audit, exactly, the approximations we
+are forced to make for large ones.
+\begin{lstlisting}[style=codes]
+def rbm_energy(W, a, b, x, h):
+    """E(x, h) = -a.x - b.h - x^T W h, Eq. (15.15)."""
+    xWh = np.einsum("...i,ij,...j->...", x, W, h)
+    return -(x @ a) - (h @ b) - xWh
+
+def rbm_free_energy(W, a, b, X):
+    """F(x) = -a.x - sum_j log(1 + exp(b_j + x.w_j)),
+    Eq. (15.18): the hidden units are summed out."""
+    z = X @ W + b
+    return -(X @ a) - np.sum(softplus(z), axis=-1)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. Energy, partition function and free energy ===
+  M = 9 visible and N = 5 hidden binary units
+  all 2^14 = 16384 joint states:        log Z = 9.806863470178
+  2^9 = 512 visible states and Eq. (15.18): log Z = 9.806863470178
+  largest |F(x) + log sum_h exp(-E(x, h))|: 2.7e-15
+  p(x): largest 0.00703, smallest 0.00046, uniform 0.00195
+  the counting problem (Section 15.1.1), at 1e9 terms per second:
+     M + N    terms       time for one value of Z
+        14     1.6e+04    16 microseconds
+        30     1.1e+09    1.1 seconds
+        40     1.1e+12    18 minutes
+        60     1.2e+18    37 years
+       100     1.3e+30    4e+13 years
+      1284      1e+386    (the age of the universe is 4e17 s)
+\end{lstlisting}
+\footnotesize
+The energy is that of the restricted machine of the end of today
+(Eq.~15.15).  For it the sum over the hidden units can be done by hand
+(Eq.~15.18): 512 terms in place of 16384.  The same number, 9.8069, is
+quoted in Section 15.7.1 of the lecture notes.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Maximum likelihood and the two phases (Theorem 15.2)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+With $\log p(\bm{x})=-F(\bm{x})-\log Z$ the log-likelihood is
+(Eq.~15.5)
+\[
+  \mathcal{L}(\bm{\Theta})=-\frac1n\sum_{v=1}^{n}
+  F(\bm{x}^{(v)};\bm{\Theta})-\log Z(\bm{\Theta}) .
+\]
+\begin{block}{Theorem 15.2 (Eq.~15.6)}
+\vspace{-8pt}
+\[
+  \nabla\mathcal{L}
+  =\underbrace{-\langle\nabla E
+     \rangle_{\mathrm{data}}}_{\text{positive phase}}
+  +\underbrace{\langle\nabla E
+     \rangle_{\mathrm{model}}}_{\text{negative phase}},
+  \qquad\nabla=\nabla_{\bm{\Theta}}
+\]
+\end{block}
+$\langle\cdot\rangle_{\mathrm{data}}$: $\bm{x}$ from the data and
+$\bm{h}\sim p(\bm{h}\mid\bm{x})$.
+
+$\langle\cdot\rangle_{\mathrm{model}}$: $(\bm{x},\bm{h})$ from the
+model $p(\bm{x},\bm{h};\bm{\Theta})$.
+
+\medskip
+The theorem holds for \emph{every} energy function.  Nothing in it is
+special to Boltzmann machines.
+\end{column}
+\begin{column}{0.51\textwidth}
+\textbf{Proof.}  The second term first.  With
+$Z=\sum_{\bm{x},\bm{h}}e^{-E}$,
+\[
+  \nabla\log Z=\frac{\nabla Z}{Z}
+  =-\frac1Z\sum_{\bm{x},\bm{h}}e^{-E}\,\nabla E
+  =-\langle\nabla E\rangle_{\mathrm{model}} ,
+\]
+since $e^{-E}/Z=p(\bm{x},\bm{h})$.  For the first term, by
+Definition 15.1,
+\begin{align*}
+  -\nabla F(\bm{x})
+  &=\nabla\log\sum_{\bm{h}}e^{-E}
+  =-\frac{\sum_{\bm{h}}e^{-E}\,\nabla E}{\sum_{\bm{h}}e^{-E}}\\
+  &=-\langle\nabla E\rangle_{p(\bm{h}\mid\bm{x})} ,
+\end{align*}
+since $e^{-E(\bm{x},\bm{h})}/\sum_{\bm{h}'}e^{-E(\bm{x},\bm{h}')}
+=p(\bm{h}\mid\bm{x})$.  Average over the data and subtract
+$\nabla\log Z$.  \hfill$\square$
+
+\medskip
+\textbf{The same derivative in statistical mechanics:}
+$\partial\log Z/\partial\beta=-\langle H\rangle$.  A derivative of
+$\log Z$ is an expectation value, and an expectation value can be
+estimated from samples.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Reading the theorem, and checking it}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The \textbf{positive phase} lowers the energy of the
+        configurations the data contain
+  \item The \textbf{negative phase} raises the energy of the
+        configurations the \emph{model} at present believes in
+  \item Learning stops when the two expectations are equal: the
+        model's moments match those of the data
+\end{itemize}
+\begin{block}{Where the difficulty lives}
+The positive phase is an average over the training set.  The negative
+phase is an average over $e^{-E}/Z$, and drawing samples from it is
+what $Z$ makes hard.
+
+\smallskip
+What is \emph{not} needed is the value of $Z$: only samples from the
+distribution it normalises.  That is the loophole.
+\end{block}
+A machine with \emph{all} couplings, hidden-hidden and visible-visible
+included (Eq.~15.14 below), small enough to sum:
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. Theorem 15.2: a difference of two expectations ===
+  a general machine, Eq. (15.14): 4 visible and 3 hidden units,
+  21 couplings and 7 fields, 20 data points
+  mean log-likelihood: -2.561954
+  two phases against central differences of log p:
+    couplings J_ij: largest difference 3.4e-09  (size 0.20)
+    fields c_i:     largest difference 1.3e-09  (size 0.20)
+  sums done: positive phase 20 x 2^3 = 160, negative phase 2^7 = 128
+\end{lstlisting}
+\footnotesize
+The two expectations reproduce the derivative of the exact
+log-likelihood to nine digits.
+
+\medskip
+Note the last line.  With couplings between the hidden units even the
+\emph{positive} phase needs a sum over the $2^{N}$ hidden
+configurations for every data point.  We return to this when we
+restrict the machine.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what is $Z$ needed for?]
+\question{The gradient needs samples, not the value of $Z$.  Suppose
+the sampling problem were solved.  What could we still not do without
+$Z$, and what do we do instead?}
+\answer{\begin{itemize}
+  \item \textbf{We cannot evaluate the thing we optimise.}
+        $\log p(\bm{x})=-F(\bm{x})-\log Z$: without $Z$ there is no
+        likelihood of a validation set, no learning curve, no early
+        stopping, and no comparison of two machines or with another
+        family of models.
+  \item \textbf{What survives are ratios.}
+        $p(\bm{x})/p(\bm{x}')=e^{-[F(\bm{x})-F(\bm{x}')]}$ for one and
+        the same machine.  This is enough for Metropolis sampling, for
+        ranking configurations, and for the \emph{pseudo-likelihood}
+        (Eq.~15.25, next week), which compares each configuration with
+        its neighbours.
+  \item \textbf{Estimates of $Z$} exist and cost another simulation:
+        annealed importance sampling is thermodynamic integration, from
+        a machine whose $Z$ is known to the one we trained.
+\end{itemize}
+It is the situation of a simulation in statistical mechanics: free
+energy \emph{differences} are accessible, the absolute free energy is
+not.}
+\end{insight}
+
+%% ======================================================================
+%% Markov chains
+%% ======================================================================
+
+\begin{frame}{Markov chains and detailed balance (Section 15.3)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+We need samples from $\pi(\bm{x})\propto e^{-F(\bm{x})}$ without the
+constant: construct a chain whose long-run distribution is $\pi$.
+
+\medskip
+A \textbf{Markov chain}: the next state depends only on the present one
+(Eq.~15.9), with transition probabilities
+$T(\bm{x}\to\bm{y})\ge0$, $\sum_{\bm{y}}T(\bm{x}\to\bm{y})=1$.
+
+\medskip
+$\pi$ is \textbf{stationary} if it reproduces itself (Eq.~15.10):
+\[
+  \pi(\bm{y})=\sum_{\bm{x}}\pi(\bm{x})\,T(\bm{x}\to\bm{y}) .
+\]
+If every state can be reached from every other (irreducible) and the
+chain has no period (aperiodic), the stationary distribution is unique
+and the chain converges to it from any start.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Definition 15.3: detailed balance (Eq.~15.11)}
+\vspace{-8pt}
+\[
+  \pi(\bm{x})\,T(\bm{x}\to\bm{y})=\pi(\bm{y})\,T(\bm{y}\to\bm{x})
+  \quad\text{for all }\bm{x},\bm{y}
+\]
+\end{block}
+\begin{block}{Proposition 15.4}
+Detailed balance implies stationarity.  The converse is false.
+\end{block}
+\textbf{Proof.}  Sum Eq.~15.11 over $\bm{x}$:
+\[
+  \sum_{\bm{x}}\pi(\bm{x})T(\bm{x}\to\bm{y})
+  =\pi(\bm{y})\sum_{\bm{x}}T(\bm{y}\to\bm{x})=\pi(\bm{y}) .
+\]
+For the converse: a cycle on three states has the uniform distribution
+as stationary distribution and no reverse transitions.
+\hfill$\square$
+
+\medskip
+Detailed balance is a physical statement: in equilibrium the flow of
+probability from $\bm{x}$ to $\bm{y}$ cancels the flow back.  It is
+easier to check than stationarity.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Metropolis-Hastings (Section 15.3.1, Proposition 15.5)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+Propose a move from $\bm{x}$ to $\bm{y}$ with a proposal density
+$q(\bm{x}\to\bm{y})$, and accept it with probability (Eq.~15.12)
+\begin{block}{}
+\vspace{-8pt}
+\[
+  A(\bm{x}\to\bm{y})=\min\Big\{1,\;
+  \frac{\pi(\bm{y})\,q(\bm{y}\to\bm{x})}
+       {\pi(\bm{x})\,q(\bm{x}\to\bm{y})}\Big\}
+\]
+\end{block}
+If the move is rejected the chain stays where it is, and the old state
+is counted again.
+\begin{block}{Proposition 15.5}
+The chain satisfies detailed balance with respect to $\pi$, and needs
+$\pi$ only through ratios $\pi(\bm{y})/\pi(\bm{x})$.
+\end{block}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Proof.}  For $\bm{y}\ne\bm{x}$ the transition is $T=qA$.  Let
+the ratio in Eq.~15.12 be at most one (otherwise exchange the names).
+Then $A(\bm{y}\to\bm{x})=1$ and
+\[
+  \pi(\bm{x})\,q(\bm{x}\to\bm{y})\,A(\bm{x}\to\bm{y})
+  =\pi(\bm{y})\,q(\bm{y}\to\bm{x}) ,
+\]
+which is Eq.~15.11.  \hfill$\square$
+
+\medskip
+\textbf{The ratio is the point:}
+\[
+  \frac{\pi(\bm{y})}{\pi(\bm{x})}
+  =\frac{e^{-F(\bm{y})}/Z}{e^{-F(\bm{x})}/Z}
+  =e^{-[F(\bm{y})-F(\bm{x})]} .
+\]
+$Z$ cancels.  Sampling from $e^{-F}/Z$ is possible without ever
+computing $Z$.
+
+\medskip
+With a symmetric proposal, such as flipping one binary unit, this is
+the Metropolis algorithm of 1953: accept with probability
+$\min\{1,e^{-\Delta F}\}$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Gibbs sampling (Section 15.3.2, Proposition 15.6)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+Split the state into components, $\bm{s}=(s_1,\dots,s_d)$.  One sweep
+visits each component and replaces it by a draw from its conditional
+given all the others (Eq.~15.13):
+\begin{block}{}
+\vspace{-8pt}
+\[
+  s_i\;\sim\;\pi(s_i\mid s_1,\dots,s_{i-1},s_{i+1},\dots,s_d)
+\]
+\end{block}
+\begin{block}{Proposition 15.6}
+Gibbs sampling is Metropolis-Hastings with the conditional as proposal,
+and then every proposal is accepted.
+\end{block}
+\textbf{Proof.}  With $\bm{s}_{-i}$ the other components and
+$q(\bm{x}\to\bm{y})=\pi(y_i\mid\bm{x}_{-i})$,
+$\bm{y}_{-i}=\bm{x}_{-i}$, use
+$\pi(\bm{x})=\pi(x_i\mid\bm{x}_{-i})\,\pi(\bm{x}_{-i})$:
+\[
+  \frac{\pi(\bm{y})\,q(\bm{y}\to\bm{x})}{\pi(\bm{x})\,q(\bm{x}\to\bm{y})}
+  =\frac{\pi(y_i\mid\bm{x}_{-i})\,\pi(x_i\mid\bm{x}_{-i})}
+        {\pi(x_i\mid\bm{x}_{-i})\,\pi(y_i\mid\bm{x}_{-i})}=1 .
+  \;\;\square
+\]
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{block}{Gibbs against Metropolis}
+\begin{tabular}{@{}lll@{}}
+ & Metropolis & Gibbs\\
+\midrule
+needs & ratios of $\pi$ & the conditionals\\
+tuning & the proposal & none\\
+rejections & yes & never\\
+moves & any proposal & one component\\
+\end{tabular}
+\end{block}
+\textbf{For a binary unit,} with $\Delta_i$ the energy difference
+between $s_i=0$ and $s_i=1$,
+\[
+  \pi(s_i=1\mid\bm{s}_{-i})=\frac{1}{1+e^{-\Delta_i}}=\sigma(\Delta_i) .
+\]
+In physics: the \emph{heat-bath} algorithm.  A stochastic neuron with a
+sigmoid is one Gibbs update.
+
+\medskip
+\textbf{The weakness} is the single component: if the components are
+strongly correlated, each conditional is narrow and the chain moves in
+small steps.  The remedy is to update a \emph{block} of components
+from their joint conditional, when that is available.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The two samplers as matrices (\texttt{energy\_models.py})}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=codes]
+def single_site_chains(pi, S):
+    """Transition matrices of two single-site samplers:
+    pick one unit with probability 1/d, then update it.
+    Metropolis: flip it with probability
+                min(1, pi(y) / pi(x)), Eq. (15.12)
+    Gibbs:      draw it from its conditional,
+                Eq. (15.13); it flips with probability
+                pi(y) / (pi(x) + pi(y))
+    """
+    n, d = S.shape
+    index = {tuple(s): k for k, s in enumerate(S)}
+    TM, TG = np.zeros((n, n)), np.zeros((n, n))
+    for k, s in enumerate(S):
+        for i in range(d):
+            y = s.copy()
+            y[i] = 1 - y[i]
+            l = index[tuple(y)]
+            TM[k, l] = min(1.0, pi[l] / pi[k]) / d
+            TG[k, l] = pi[l] / (pi[k] + pi[l]) / d
+        TM[k, k] = 1.0 - TM[k].sum()
+        TG[k, k] = 1.0 - TG[k].sum()
+    return TM, TG
+\end{lstlisting}
+\footnotesize
+For 128 states the chain \emph{is} a $128\times128$ matrix, and every
+statement of the last three frames is a property of that matrix.
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. Markov chains: Metropolis and Gibbs as matrices ===
+  the machine of part 2: 7 units, 128 states; one step = one unit
+               rows sum    detailed     pi T = pi    lambda_2
+               to one      balance
+  Metropolis   2.2e-16     8.7e-19      1.4e-17      0.8986
+  Gibbs        2.2e-16     8.7e-19      6.9e-18      0.9310
+  total-variation distance to pi, start in one state:
+    sweeps     Metropolis     Gibbs
+       1       3.75e-01       5.10e-01
+       5       1.66e-02       5.25e-02
+      10       3.97e-04       4.32e-03
+      20       2.23e-07       2.90e-05
+      40       7.04e-14       1.31e-09
+    Metropolis: decay per step 0.8986; 1/(1 - lambda_2) =  9.9 steps
+    Gibbs:      decay per step 0.9310; 1/(1 - lambda_2) = 14.5 steps
+  a chain that is stationary without detailed balance:
+    lazy cycle on 3 states: |u T - u| = 0.0e+00,
+    detailed balance off by 0.167
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{How fast a chain forgets: the second eigenvalue}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week12_chains}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The largest eigenvalue of $T$ is 1, with $\pi$ as left
+        eigenvector.  The distance to $\pi$ decays as
+        $\lambda_2^{\,t}$, and $1/(1-\lambda_2)$ is the number of steps
+        the chain needs to forget
+  \item \textbf{Metropolis is faster here.}  A binary unit is flipped
+        with probability $\min\{1,r\}$ by Metropolis and with
+        $r/(1+r)$ by Gibbs, $r=\pi(\bm{y})/\pi(\bm{x})$.  Never
+        rejecting is not the same as always moving (Peskun, 1973)
+  \item Stationarity without detailed balance exists (the lazy cycle),
+        but is harder to design
+  \item \textbf{(b)} is the block Gibbs sampler of the end of today.
+        When the weights grow the chain forgets more slowly: $1.1$,
+        $1.5$, $3.2$, $16$ sweeps.  This decides how well the machine
+        can be trained (next week)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Gibbs sampling of a correlated Gaussian}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\footnotesize
+Two variables, zero means, unit variances, correlation $\rho$.  The
+conditionals are Gaussians,
+\[
+  p(a\mid b)=\mathcal{N}(\rho\,b,\;1-\rho^{2}) ,
+\]
+and the same for $b$ given $a$.
+\begin{lstlisting}[style=codes]
+def gibbs_gaussian(rho, sweeps, rng, start=(3., -3.)):
+    a, b = start
+    s = np.sqrt(1.0 - rho ** 2)
+    path = np.empty((2 * sweeps + 1, 2))
+    path[0] = a, b
+    for t in range(sweeps):
+        a = rho * b + s * rng.normal()   # a ~ p(a | b)
+        path[2 * t + 1] = a, b
+        b = rho * a + s * rng.normal()   # b ~ p(b | a)
+        path[2 * t + 2] = a, b
+    return path
+\end{lstlisting}
+After one sweep $b'=\rho^{2}b+\text{noise}$: an autoregression with
+coefficient $\rho^{2}$ and integrated autocorrelation time
+\[
+  \tau_{\mathrm{int}}=\frac{1+\rho^{2}}{1-\rho^{2}} .
+\]
+\end{column}
+\begin{column}{0.54\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week12_gibbs}
+\begin{lstlisting}[style=out]
+=== 4. Gibbs sampling of a correlated Gaussian ===
+  zero means, unit variances, correlation rho;
+  20000 sweeps from (3, -3)
+    rho    sample   lag-1 autocorr.   tau_int            effective
+           cov(a,b) measured  rho^2   measured  theory    samples
+    0.50    0.505    0.257    0.250      1.67     1.67     11868
+    0.90    0.922    0.817    0.810      9.99     9.53      1983
+    0.99    1.059    0.981    0.980    102.59    99.50       193
+\end{lstlisting}
+\raggedright\footnotesize
+Red: the first 30 sweeps.  At $\rho=0.99$ the 20000 sweeps are worth
+193 independent samples; the covariance comes out as 1.06, not 0.99.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which sampler, and why is it slow?]
+\question{Gibbs sampling of the binary machine was slower than
+Metropolis ($\lambda_2=0.931$ against $0.899$), and for the Gaussian
+with $\rho=0.99$ it gave 193 effective samples from 20000 sweeps.  What
+do the two cases have in common, and what would you change?}
+\answer{\begin{itemize}
+  \item \textbf{One coordinate at a time, in a distribution whose
+        coordinates are coupled.}  Given $b$, the conditional of $a$
+        has width $\sqrt{1-\rho^{2}}=0.14$: the chain walks along a
+        ridge in steps a seventh of its length.
+  \item \textbf{Change the variables.}  In the coordinates $a\pm b$ the
+        Gaussian factorises and Gibbs sampling gives independent
+        samples: the speed of a sampler is a property of the
+        parametrisation.
+  \item \textbf{Update blocks.}  Draw coupled variables together.  The
+        restricted Boltzmann machine is the architecture for which
+        this is free: \emph{all} hidden units given the visible ones,
+        and back.
+  \item \textbf{Use the gradient.}  For continuous variables a step
+        along $\nabla\log\pi$ moves all coordinates at once: Langevin
+        dynamics (next week) and diffusion models (weeks 15--16).
+\end{itemize}
+For binary units and single flips, prefer Metropolis.}
+\end{insight}
+
+%% ======================================================================
+%% Boltzmann machines
+%% ======================================================================
+
+\begin{frame}{Boltzmann machines (Section 15.4)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A \textbf{Boltzmann machine} is the energy model of Eq.~15.1 with a
+quadratic energy on binary units.  With $\bm{s}=(\bm{x},\bm{h})$ for
+all units together (Eq.~15.14),
+\begin{block}{}
+\vspace{-8pt}
+\[
+  E(\bm{s})=-\sum_ic_is_i-\sum_{i<j}J_{ij}s_is_j
+\]
+\end{block}
+\begin{itemize}
+  \item to a physicist: an \textbf{Ising model} with fields $c_i$ and
+        couplings $J_{ij}$ -- a spin glass, if the couplings have both
+        signs
+  \item to a statistician: a pairwise undirected graphical model (a
+        Markov random field)
+  \item to a neuroscientist: a network of stochastic neurons with
+        symmetric connections
+\end{itemize}
+The parameters are not given.  They are \emph{learned}: statistical
+mechanics run backwards, from configurations to the Hamiltonian.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{The gradient} (Theorem 15.2 with
+$\partial E/\partial J_{ij}=-s_is_j$):
+\[
+  \frac{\partial\mathcal{L}}{\partial J_{ij}}
+  =\langle s_is_j\rangle_{\mathrm{data}}
+  -\langle s_is_j\rangle_{\mathrm{model}},
+\]
+and the same with $s_i$ for the field $c_i$.
+A coupling is strengthened if its two units are on together more often
+in the data than in the model.  The rule is \emph{local}: it uses only
+the two units the coupling connects.
+\begin{block}{A short history}
+\begin{itemize}
+  \item Hopfield (1982): a network with this energy as an associative
+        memory; deterministic dynamics, energy minima as memories
+  \item Ackley, Hinton and Sejnowski (1985): finite temperature,
+        hidden units and the learning rule above
+  \item Smolensky (1986), Hinton (2002): the restricted machine and a
+        practical way of training it
+  \item Nobel Prize in Physics 2024 to Hopfield and Hinton
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A visible machine learns the couplings of an Ising model}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\footnotesize
+No hidden units, spins $\pm1$.  Data: configurations of the
+two-dimensional Ising model on a $3\times3$ periodic lattice at
+$K=J/k_BT=0.3$.  The machine is given all 36 possible couplings.
+
+\medskip
+\begin{itemize}
+  \item The log-likelihood of a visible machine is \textbf{concave}:
+        one maximum, and there the model reproduces
+        $\langle s_i\rangle$ and $\langle s_is_j\rangle$ of the data
+  \item With exact moments the 18 bonds are recovered exactly, and the
+        other 18 couplings are zero
+  \item With $n$ samples the error falls as $n^{-1/2}$: $0.083$,
+        $0.031$, $0.009$
+  \item With the negative phase from Gibbs chains (no enumeration) the
+        result is the same
+\end{itemize}
+This is the \emph{inverse Ising problem}.  It is used to infer
+interactions from data: neurons, protein sequences, flocks of birds.
+\end{column}
+\begin{column}{0.55\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week12_ising}
+\begin{lstlisting}[style=out]
+=== 5. A visible Boltzmann machine learns an Ising model ===
+  3 x 3 periodic lattice, 18 bonds of strength K = 0.3, no field;
+  the machine has all 36 couplings and 9 fields,
+  and does not know the lattice
+     samples    J on the bonds    J elsewhere     KL(true || model)
+                mean     std      mean     std
+         300     0.298   0.083     0.014   0.107      0.08266
+        3000     0.302   0.031     0.000   0.021      0.00787
+       30000     0.300   0.009     0.001   0.009      0.00073
+       exact     0.300   0.000    -0.000   0.000      -0.00000
+  negative phase from 500 Gibbs chains, one sweep per update:
+        3000     0.305   0.029    -0.006   0.028      0.00773
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What the hidden units buy}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\footnotesize
+A visible machine matches first and second moments, and nothing else:
+among all distributions with those moments it is the one of largest
+entropy.
+
+\medskip
+\textbf{Parity.}  Three bits, the four configurations with an even
+number of ones.  Every mean and every pair correlation equals that of
+the uniform distribution, so the visible machine learns
+\emph{nothing}: $\mathrm{KL}=\log2$.
+
+\medskip
+\textbf{With hidden units} the same quadratic energy, summed over
+$\bm{h}$, gives a free energy $F(\bm{x})$ which is not quadratic.  For
+three hidden units, written as a polynomial in $\bm{x}$, it has a
+three-body term of size $-28$: summing out hidden units generates
+interactions of every order between the visible ones.
+\begin{block}{}
+Hidden units are not there to be interpreted.  They are there to make
+the marginal $p(\bm{x})$ richer than a pairwise model.
+\end{block}
+\end{column}
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+  (a) three bits, the four states of even parity, p = 1/4 each
+      largest difference from the first and second moments
+      of the uniform distribution: 0.0e+00
+      visible machine:  KL = 0.6931   (log 2 = 0.6931);
+                        largest |J| = 1.3e-16: it learns nothing
+      N = 1 hidden:  KL = 0.5758   (five starts: 0.5758 to 0.6618)
+      N = 2 hidden:  KL = 0.3470   (five starts: 0.3470 to 0.3471)
+      N = 3 hidden:  KL = 0.0010   (five starts: 0.0010 to 0.0011)
+      N = 4 hidden:  KL = 0.0004   (five starts: 0.0004 to 0.0009)
+      -F(x) of the N = 3 machine as a polynomial in x:
+        fields         -6.65    -8.36    -6.65
+        pairs          15.01    13.30    15.01
+        three-body    -28.42
+\end{lstlisting}
+\centering
+\includegraphics[width=0.98\textwidth]{week12_hidden}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Why the general machine is hard, and the restriction (Section 15.4.1)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The general machine is essentially untrainable.}  Every unit
+couples to every other, so
+\begin{itemize}
+  \item no conditional factorises: Gibbs sampling goes one unit at a
+        time
+  \item \emph{both} phases of Theorem 15.2 need Monte Carlo, because
+        with hidden-hidden couplings even $p(\bm{h}\mid\bm{x})$ is
+        intractable
+\end{itemize}
+Two nested approximations, each noisy, in an algorithm which in
+practice does not converge.
+
+\medskip
+\textbf{The remedy} is to forbid connections within a layer.  A
+\textbf{restricted} Boltzmann machine keeps only the visible-hidden
+couplings (Eq.~15.15):
+\begin{block}{}
+\vspace{-8pt}
+\[
+  E(\bm{x},\bm{h})=-\bm{a}^{\mathsf{T}}\bm{x}
+  -\bm{b}^{\mathsf{T}}\bm{h}-\bm{x}^{\mathsf{T}}\bm{W}\bm{h}
+\]
+\end{block}
+$\bm{a}\in\mathbb{R}^{M}$ visible biases, $\bm{b}\in\mathbb{R}^{N}$
+hidden biases, $\bm{W}\in\mathbb{R}^{M\times N}$ weights.
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.78,
+  v/.style={circle, draw=black, fill=black!12, minimum size=11pt,
+            inner sep=0pt, font=\tiny},
+  h/.style={circle, draw=structure.fg, fill=structure.fg!20,
+            minimum size=11pt, inner sep=0pt, font=\tiny}]
+  %% general machine
+  \foreach \i/\x in {1/0,2/1,3/2,4/3} \node[v] (a\i) at (\x,0) {$x_{\i}$};
+  \foreach \j/\x in {1/0.5,2/1.5,3/2.5} \node[h] (b\j) at (\x,1.7) {$h_{\j}$};
+  \foreach \i in {1,2,3,4} \foreach \j in {1,2,3} \draw[black!55] (a\i) -- (b\j);
+  \draw[black!55] (a1) -- (a2) -- (a3) -- (a4);
+  \draw[black!55] (a1) to[bend right=35] (a3);
+  \draw[black!55] (a2) to[bend right=35] (a4);
+  \draw[black!55] (a1) to[bend right=50] (a4);
+  \draw[black!55] (b1) -- (b2) -- (b3);
+  \draw[black!55] (b1) to[bend left=35] (b3);
+  \node[font=\scriptsize] at (1.5,-1.25) {general: 21 couplings};
+  %% restricted machine
+  \begin{scope}[xshift=4.6cm]
+  \foreach \i/\x in {1/0,2/1,3/2,4/3} \node[v] (c\i) at (\x,0) {$x_{\i}$};
+  \foreach \j/\x in {1/0.5,2/1.5,3/2.5} \node[h] (d\j) at (\x,1.7) {$h_{\j}$};
+  \foreach \i in {1,2,3,4} \foreach \j in {1,2,3} \draw[structure.fg] (c\i) -- (d\j);
+  \node[font=\scriptsize] at (1.5,-1.25) {restricted: $4\times3$ weights};
+  \end{scope}
+\end{tikzpicture}
+
+\medskip
+\raggedright
+The graph is \textbf{bipartite}.  Given the visible layer, no path
+connects two hidden units; given the hidden layer, no path connects two
+visible ones.
+
+\medskip
+Deleting the couplings within the layers costs nothing in principle --
+a restricted machine with enough hidden units can represent any
+distribution on $\{0,1\}^{M}$ (Le Roux and Bengio, 2008) -- and it
+changes everything in practice.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Theorem 15.7: conditional independence}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{block}{Theorem 15.7}
+For the restricted machine with units in $\{0,1\}$ the conditionals
+factorise (Eq.~15.16),
+\[
+  p(\bm{h}\mid\bm{x})=\prod_{j=1}^{N}p(h_j\mid\bm{x}),
+  \qquad
+  p(\bm{x}\mid\bm{h})=\prod_{i=1}^{M}p(x_i\mid\bm{h}),
+\]
+into logistic units (Eq.~15.17),
+\begin{align*}
+  p(h_j=1\mid\bm{x})&=\sigma\big(b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}\big),\\
+  p(x_i=1\mid\bm{h})&=\sigma\big(a_i+\bm{w}_{i\ast}^{\mathsf{T}}\bm{h}\big),
+\end{align*}
+and the free energy is (Eq.~15.18)
+\[
+  F(\bm{x})=-\bm{a}^{\mathsf{T}}\bm{x}
+  -\sum_{j=1}^{N}\log\big(1+e^{\,b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}}\big) .
+\]
+\end{block}
+$\bm{w}_{\ast j}$ is column $j$ of $\bm{W}$ and $\bm{w}_{i\ast}$ its row
+$i$; $\sigma(z)=1/(1+e^{-z})$.
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Proof.}  Sum the joint weight over $\bm{h}$.  The energy has no
+term $h_jh_{j'}$, so the exponent is a sum of terms with a single $h_j$
+each, and the sum over $\bm{h}\in\{0,1\}^{N}$ is a product of $N$
+independent sums:
+\begin{align*}
+  \sum_{\bm{h}}e^{-E}
+  &=e^{\bm{a}^{\mathsf{T}}\bm{x}}\sum_{\bm{h}}\prod_j
+    e^{(b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j})h_j}\\
+  &=e^{\bm{a}^{\mathsf{T}}\bm{x}}\prod_j\sum_{h_j\in\{0,1\}}
+    e^{(b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j})h_j}\\
+  &=e^{\bm{a}^{\mathsf{T}}\bm{x}}\prod_j
+    \big(1+e^{\,b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}}\big) .
+\end{align*}
+Minus the logarithm is Eq.~15.18.  Dividing the joint weight by this
+marginal,
+\[
+  p(\bm{h}\mid\bm{x})=\prod_j
+  \frac{e^{(b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j})h_j}}
+       {1+e^{\,b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}}} ,
+\]
+which is Eq.~15.16, and $h_j=1$ gives the logistic form.  The visible
+case follows from the symmetry $\bm{x}\leftrightarrow\bm{h}$,
+$\bm{a}\leftrightarrow\bm{b}$,
+$\bm{W}\leftrightarrow\bm{W}^{\mathsf{T}}$.  \hfill$\square$
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What the theorem buys}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{The positive phase is exact:} $p(\bm{h}\mid\bm{x})$ is
+        known, no sampling and no sum over $2^{N}$ states
+  \item \textbf{Block Gibbs sampling} (Eq.~15.19): a whole layer at a
+        time,
+        \[
+          \bm{h}^{(t)}\sim p(\bm{h}\mid\bm{x}^{(t)}),\qquad
+          \bm{x}^{(t+1)}\sim p(\bm{x}\mid\bm{h}^{(t)}) ,
+        \]
+        $M+N$ scalar updates in two matrix products
+  \item \textbf{The free energy is computable:} unnormalised
+        probabilities can be compared, although $Z$ cannot be computed
+\end{enumerate}
+The gradient of Theorem 15.2 becomes (Eq.~15.20)
+\[
+  \frac{\partial\mathcal{L}}{\partial w_{ij}}
+  =\langle x_ih_j\rangle_{\mathrm{data}}
+  -\langle x_ih_j\rangle_{\mathrm{model}},
+\]
+and the same with $x_i$ for $a_i$ and with $h_j$ for $b_j$: learning
+matches the visible-hidden correlations of the model to those of the
+data.
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{block}{A layer of a neural network, read as a probability model}
+\footnotesize
+Eq.~15.17 is $\sigma(\bm{W}^{\mathsf{T}}\bm{x}+\bm{b})$: the forward
+pass of a logistic layer.  The same weights are used in both
+directions.
+\end{block}
+\begin{lstlisting}[style=codes]
+def rbm_gradient(W, a, b, p_data, X):
+    """Exact gradient of the log-likelihood,
+    Eq. (15.20).  X: all visible states; p_data: their
+    probabilities in the data."""
+    ph = sigmoid(X @ W + b)    # p(h_j = 1 | x), Eq. (15.17)
+    p_model = boltzmann(rbm_free_energy(W, a, b, X))
+    d = p_data - p_model       # data minus model
+    return (X * d[:, None]).T @ ph, d @ X, d @ ph
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 7. The restricted machine: Theorem 15.7 ===
+  M = 9, N = 5: p(h | x) from the joint distribution against
+  the product of 5 logistic units, Eq. (15.16): 3.1e-16
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The marginal is a product of experts}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+From Eq.~15.18,
+\[
+  p(\bm{x})=\frac1Z\,e^{\bm{a}^{\mathsf{T}}\bm{x}}\prod_{j=1}^{N}
+  \big(1+e^{\,b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}}\big) .
+\]
+Each hidden unit contributes one factor, an \emph{expert} which votes
+for the configurations aligned with its weight vector
+$\bm{w}_{\ast j}$.  A configuration is probable if no expert objects.
+
+\medskip
+\textbf{A mixture} adds probabilities; each component must model
+everything.  \textbf{A product} multiplies them; each factor can
+constrain one aspect, and $N$ factors carve out $2^{N}$ combinations.
+
+\medskip
+\textbf{Bars and stripes} ($3\times3$ images which are constant along
+rows or along columns, 14 of 512), exact gradient, no sampling: the
+capacity grows with $N$, and 8 hidden units put $99\,\%$ of the
+probability on the 14 patterns.
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+  (b) bars and stripes, 3 x 3: 14 patterns of 512 states
+                                     KL      probability on
+                                             the patterns
+      visible,      6000 steps    0.0109     0.9892
+      visible,     60000 steps    0.0010     0.9990
+      N =  2 hidden, 6000 steps    2.4997     0.1087
+      N =  4 hidden, 6000 steps    0.6518     0.7003
+      N =  8 hidden, 6000 steps    0.0064     0.9936
+      N = 16 hidden, 6000 steps    0.0032     0.9968
+\end{lstlisting}
+\footnotesize
+\textbf{An honest remark.}  The visible machine with its 36 couplings
+reaches these patterns too, slowly, with couplings that grow without
+bound: this data set happens to be fixed by its pair correlations.
+The parity of the previous frame is not.
+
+\medskip
+What the restriction gives is therefore not only capacity.  It is a
+model in which adding capacity (more hidden units) leaves every
+conditional as cheap as before.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Block Gibbs sampling, and when it becomes slow}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{lstlisting}[style=codes]
+def block_gibbs_matrix(W, a, b):
+    """Block Gibbs sampling, Eq. (15.19), as a matrix
+    between visible states:
+    T(x -> x') = sum_h p(h | x) p(x' | h)."""
+    X, H = all_states(len(a)), all_states(len(b))
+    E = rbm_energy(W, a, b, X[:, None], H[None])
+    # rows: x, columns: h; A is p(h | x), B is p(x | h)
+    A = np.exp(-E - logsumexp(-E, axis=1)[:, None])
+    B = np.exp(-E - logsumexp(-E, axis=0)[None, :])
+    return A @ B.T, A
+\end{lstlisting}
+Between visible states, block Gibbs sampling is the matrix
+$\bm{T}=\bm{A}\bm{B}^{\mathsf{T}}$: $\bm{A}$ holds
+$p(\bm{h}\mid\bm{x})$ and $\bm{B}$ holds $p(\bm{x}\mid\bm{h})$.  It
+satisfies detailed balance with respect to $p(\bm{x})$ (the check:
+$10^{-16}$ to $10^{-20}$).
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+  block Gibbs sampling as a 512 x 512 matrix, for the weights c W:
+      c    max |W|   detailed    lambda_2   sweeps to forget,
+                     balance                1/(1 - lambda_2)
+      1     1.08     9.5e-20     0.121657           1.1
+      2     2.17     2.4e-18     0.332905           1.5
+      4     4.34     1.7e-17     0.688876           3.2
+      8     8.68     2.6e-16     0.937242          15.9
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item With small weights the two layers are nearly independent and
+        one sweep is almost an independent sample
+        ($\lambda_2=0.12$)
+  \item With large weights each layer determines the other, the chain
+        stays where it is, and $\lambda_2\to1$
+  \item Training \emph{makes} the weights large: the better the
+        machine fits, the harder it is to sample from
+\end{itemize}
+\begin{block}{Next week}
+The negative phase needs samples from the model.  Contrastive
+divergence runs this chain for $k$ sweeps only, from the data.  Its
+error is governed by $\lambda_2$ (Proposition 15.8).
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Gaussian-binary machines (Section 15.4.2)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Binary visible units are wrong for continuous data.  The
+Gaussian-binary machine has real visible units with a quadratic term
+(Eq.~15.21):
+\[
+  E(\bm{x},\bm{h})=\sum_{i=1}^{M}\frac{(x_i-a_i)^{2}}{2\sigma_i^{2}}
+  -\sum_{j=1}^{N}b_jh_j-\sum_{i,j}\frac{x_iw_{ij}h_j}{\sigma_i^{2}} .
+\]
+The hidden conditional keeps its form,
+\[
+  p(h_j=1\mid\bm{x})=\sigma\Big(b_j+\sum_i\frac{x_iw_{ij}}{\sigma_i^{2}}\Big),
+\]
+and the visible one is a Gaussian (Eq.~15.22):
+\[
+  p(x_i\mid\bm{h})=\mathcal{N}\big(a_i+\bm{w}_{i\ast}^{\mathsf{T}}\bm{h},
+  \;\sigma_i^{2}\big) .
+\]
+Block Gibbs sampling works as before, one layer at a time.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{What kind of density is this?}
+Sum over $\bm{x}$ first, for $\sigma_i=1$:
+\[
+  p(\bm{x})=\sum_{\bm{h}\in\{0,1\}^{N}}p(\bm{h})\;
+  \mathcal{N}\big(\bm{x};\,\bm{a}+\bm{W}\bm{h},\,\bm{I}\big) ,
+\]
+a mixture of $2^{N}$ Gaussians, with centres on the corners of a
+parallelepiped spanned by the columns of $\bm{W}$, and
+$p(\bm{h})\propto\exp\big(\bm{b}^{\mathsf{T}}\bm{h}
++\bm{a}^{\mathsf{T}}\bm{W}\bm{h}+\tfrac12|\bm{W}\bm{h}|^{2}\big)$.
+\end{block}
+\begin{itemize}
+  \item $2^{N}$ components from $N(M+1)+M$ parameters: the components
+        are not free, they share the columns of $\bm{W}$
+  \item The variances are usually fixed to one after the data have been
+        standardised.  Learned together with $\bm{W}$ they are
+        unstable: the energy can be lowered by shrinking $\sigma_i$
+        without improving the fit
+  \item For small $N$ the mixture can be summed, and the likelihood is
+        exact.  We use this next week
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[is this an autoencoder?]
+\question{$\bm{x}\mapsto\sigma(\bm{W}^{\mathsf{T}}\bm{x}+\bm{b})$ and
+back with $\sigma(\bm{W}\bm{h}+\bm{a})$: this is the autoencoder
+$M$--$N$--$M$ of week 10 with tied weights.  What is the difference
+between that autoencoder and a restricted Boltzmann machine?}
+\answer{\begin{itemize}
+  \item \textbf{The arithmetic is the same;} the meaning of the numbers
+        is not.  In the autoencoder $\sigma(\cdot)$ is the value of the
+        code.  In the machine it is the probability that a binary unit
+        is on, and the unit is then \emph{drawn}.
+  \item \textbf{The objective.}  The autoencoder minimises a
+        reconstruction error, and has no opinion on an $\bm{x}$ it has
+        not been shown.  The machine maximises the likelihood: it
+        assigns $e^{-F(\bm{x})}/Z$ to \emph{every} configuration, and
+        the negative phase stops it from giving probability to
+        configurations away from the data.
+  \item \textbf{What comes out.}  A code and a reconstruction, against
+        a distribution to sample from (recall the decoded noise of week
+        10).
+  \item \textbf{The price.}  One backward pass, against a Markov chain
+        inside the training loop.
+\end{itemize}
+The variational autoencoder of week 14 is the attempt to have both.}
+\end{insight}
+
+%% ======================================================================
+%% summary
+%% ======================================================================
+
+\begin{frame}{Summary of week 12}
+\footnotesize
+\begin{itemize}
+  \item \textbf{Generative models} fit $p(\bm{x})$ itself.  Maximum
+        likelihood is the minimisation of
+        $\mathrm{KL}(p_{\mathrm{data}}\|p_{\bm{\Theta}})$, and the
+        families of the coming weeks differ in how they handle the
+        normalisation: exactly (autoregressive models, flows), by a
+        bound (VAEs, diffusion), up to $Z$ (energy models), or not at
+        all (GANs)
+  \item \textbf{Energy models:} $p=e^{-E}/Z$, with $Z$ a sum over
+        $2^{M+N}$ configurations.  Theorem 15.2: the gradient of the
+        log-likelihood is $-\langle\nabla E\rangle_{\mathrm{data}}
+        +\langle\nabla E\rangle_{\mathrm{model}}$.  It needs samples
+        from the model, not the value of $Z$
+  \item \textbf{Markov chains:} detailed balance gives stationarity;
+        Metropolis needs only ratios, in which $Z$ cancels; Gibbs
+        sampling is Metropolis with acceptance one.  A chain forgets
+        at the rate $\lambda_2$, and single-component updates are slow
+        when the components are coupled
+  \item \textbf{Boltzmann machines:} an Ising model with learned
+        couplings.  A visible machine recovers the couplings of an
+        Ising model from configurations, but matches pair correlations
+        only; hidden units generate interactions of every order
+        (parity: $\mathrm{KL}$ from $\log2$ to $0.001$)
+  \item \textbf{The restricted machine:} no couplings within a layer.
+        Both conditionals factorise into logistic units (Theorem 15.7),
+        the positive phase is exact, Gibbs sampling updates a layer at
+        a time, and the free energy has a closed form
+  \item \textbf{What remains hard:} the negative phase.  Block Gibbs
+        sampling slows down as the weights grow
+\end{itemize}
+\begin{block}{Next week (Friday April 23)}
+Contrastive divergence and its bias; a restricted Boltzmann machine in
+our own code, in PyTorch and in Keras; MNIST and the Ising model;
+energy models with a neural network as energy, and the road to
+diffusion models.
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the next lab session (Friday April 23, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} project work; bring questions
+  \item \textbf{Run the notebook of the week} (\texttt{week12.ipynb},
+        about one minute).  Then
+  \begin{itemize}
+    \item \emph{Markov chains:} multiply the couplings of the
+          seven-unit machine by 2 and by 4.  How do $\lambda_2$ of
+          Metropolis and of Gibbs sampling change?  Replace the random
+          scan by a sweep in fixed order; is detailed balance still
+          satisfied, and is $\pi$ still stationary?
+    \item \emph{Gibbs sampling:} for the Gaussian with $\rho=0.99$,
+          sample in the coordinates $a\pm b$ and measure
+          $\tau_{\mathrm{int}}$
+    \item \emph{Inverse Ising:} raise the coupling to $K=0.6$, above
+          the critical value $0.44$ of the infinite lattice.  How many
+          samples are now needed for the same error, and what happens
+          to the Gibbs chains of the negative phase?
+    \item \emph{Hidden units:} the parity of four bits.  How many
+          hidden units does a restricted machine need?
+    \item \emph{Bars and stripes} on a $4\times4$ grid ($2^{16}$
+          states, still summable): can the visible machine still
+          represent the patterns?
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 15:} warm-up exercises 1--6, and
+        parts a and b of the project-style exercise (the machinery and
+        the sampler)
+  \item \textbf{Read} Sections 15.5--15.7 of the lecture notes
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\scriptsize
+\begin{itemize}
+  \item Lecture notes, Chapter 15; I.~Goodfellow, Y.~Bengio and
+        A.~Courville, \emph{Deep Learning} (2016), Chapters 16--18 and
+        20; P.~Mehta et al., \emph{A high-bias, low-variance
+        introduction to machine learning for physicists}, Phys.\ Rep.\
+        \textbf{810}, 1 (2019)
+  \item S.~Bond-Taylor, A.~Leach, Y.~Long and C.~G.~Willcocks,
+        \emph{Deep generative modelling: a comparative review of VAEs,
+        GANs, normalizing flows, energy-based and autoregressive
+        models}, IEEE Trans.\ Pattern Anal.\ Mach.\ Intell.\
+        \textbf{44}, 7327 (2022); Z.~Xiao, K.~Kreis and A.~Vahdat,
+        \emph{Tackling the generative learning trilemma with denoising
+        diffusion GANs}, ICLR (2022)
+  \item J.~J.~Hopfield, \emph{Neural networks and physical systems with
+        emergent collective computational abilities}, Proc.\ Natl.\
+        Acad.\ Sci.\ \textbf{79}, 2554 (1982); D.~H.~Ackley,
+        G.~E.~Hinton and T.~J.~Sejnowski, \emph{A learning algorithm
+        for Boltzmann machines}, Cognitive Science \textbf{9}, 147
+        (1985)
+  \item P.~Smolensky, \emph{Information processing in dynamical
+        systems: foundations of harmony theory}, in \emph{Parallel
+        Distributed Processing}, Vol.~1 (1986); G.~E.~Hinton,
+        \emph{Training products of experts by minimizing contrastive
+        divergence}, Neural Computation \textbf{14}, 1771 (2002)
+  \item N.~Le Roux and Y.~Bengio, \emph{Representational power of
+        restricted Boltzmann machines and deep belief networks}, Neural
+        Computation \textbf{20}, 1631 (2008); A.~Fischer and C.~Igel,
+        \emph{Training restricted Boltzmann machines: an introduction},
+        Pattern Recognition \textbf{47}, 25 (2014)
+  \item A.~Decelle and C.~Furtlehner, \emph{Restricted Boltzmann
+        machine: recent advances and mean-field theory}, Chinese
+        Physics B \textbf{30}, 040202 (2021); H.~C.~Nguyen, R.~Zecchina
+        and J.~Berg, \emph{Inverse statistical problems: from the
+        inverse Ising problem to data science}, Advances in Physics
+        \textbf{66}, 197 (2017)
+  \item N.~Metropolis et al., \emph{Equation of state calculations by
+        fast computing machines}, J.~Chem.\ Phys.\ \textbf{21}, 1087
+        (1953); P.~H.~Peskun, \emph{Optimum Monte-Carlo sampling using
+        Markov chains}, Biometrika \textbf{60}, 607 (1973)
+\end{itemize}
+\end{frame}
+
+\end{document}

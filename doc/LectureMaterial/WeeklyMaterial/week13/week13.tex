@@ -1,0 +1,1535 @@
+%% FYS5429/9429, spring 2027.  Week 13, Friday April 23, 2027.
+%% Training Boltzmann machines, and energy-based models: contrastive
+%% divergence and its bias (sampled and exact), what the bias costs,
+%% a restricted Boltzmann machine in our own code, in PyTorch and in
+%% Keras, on MNIST and on the Ising model, the Gaussian-binary machine,
+%% and energies given by neural networks (Langevin dynamics, maximum
+%% likelihood and denoising score matching), as the road to diffusion
+%% models.
+%% Sources: Chapter 15 of the lecture notes (chapter15.tex, Sections
+%% 15.4.2--15.7) and its programs in BookPrograms/chapter15_boltzmann,
+%% and doc/src/week11/week11.do.txt and doc/src/week12/week12.do.txt of
+%% the FYS5429 repository (the 2026 lectures on Boltzmann machines and
+%% energy-based models).
+%% Equation, theorem and section numbers are those of chapter15.tex as
+%% of 2026-12-10 (Eqs. 15.1--15.25, Theorem 15.2, Theorem 15.7,
+%% Proposition 15.8, Table 15.1, Figures 15.1--15.2).
+%% Figures: seven from week13_figures.py.  Every block of program
+%% output is copied from the .txt files of this folder, every listing
+%% from the programs.
+%% Build:  pdflatex week13.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter15_boltzmann/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+\title{Week 13: Training Boltzmann machines, and energy-based models}
+\subtitle{Contrastive divergence and its bias, a restricted Boltzmann
+  machine in our own code, in PyTorch and in Keras, the Ising model, and
+  energies given by neural networks\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday April 23, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 13}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Contrastive divergence:} a short chain from the data in
+        place of a long one; its bias, measured with and without
+        sampling noise; what the bias costs (Sections 15.5--15.6)
+  \item \textbf{The codes:} a restricted Boltzmann machine in our own
+        code, in PyTorch and in Keras; how to judge a machine when $Z$
+        is out of reach; MNIST (Section 15.7)
+  \item \textbf{Physics:} a restricted machine which \emph{is} the Ising
+        model, and machines trained on Ising configurations; the
+        Gaussian-binary machine
+  \item \textbf{Energy-based models:} a neural network as energy,
+        Langevin dynamics, and training without a Markov chain -- the
+        road to diffusion models
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project work, and the notebook of
+week 12.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 15, Sections 15.4.2--15.8.
+Goodfellow et al., Sections 18.1--18.2 and 20.1--20.7; Foster,
+Chapter 7; Babcock and Bali, Chapter 4.\\[3pt]
+\textbf{Next week, Friday April 30:} variational autoencoders.
+\end{frame}
+
+\begin{frame}{Where we are: the restricted Boltzmann machine}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The model} (Eqs.~15.1, 15.15): binary units $\bm{x}\in\{0,1\}^{M}$,
+$\bm{h}\in\{0,1\}^{N}$,
+\[
+  p(\bm{x},\bm{h})=\frac{e^{-E(\bm{x},\bm{h})}}{Z},\qquad
+  E=-\bm{a}^{\mathsf{T}}\bm{x}-\bm{b}^{\mathsf{T}}\bm{h}
+  -\bm{x}^{\mathsf{T}}\bm{W}\bm{h} .
+\]
+\textbf{What the restriction makes exact} (Theorem 15.7):
+\begin{align*}
+  p(h_j=1\mid\bm{x})&=\sigma\big(b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}\big),\\
+  p(x_i=1\mid\bm{h})&=\sigma\big(a_i+\bm{w}_{i\ast}^{\mathsf{T}}\bm{h}\big),\\
+  F(\bm{x})&=-\bm{a}^{\mathsf{T}}\bm{x}
+  -\sum_j\log\big(1+e^{\,b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}}\big),
+\end{align*}
+and $p(\bm{x})=e^{-F(\bm{x})}/Z$.
+
+\medskip
+\textbf{Block Gibbs sampling} (Eq.~15.19): all of $\bm{h}$ given
+$\bm{x}$, then all of $\bm{x}$ given $\bm{h}$.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{The gradient (Eq.~15.20)}
+\vspace{-8pt}
+\[
+  \frac{\partial\mathcal{L}}{\partial w_{ij}}
+  =\underbrace{\langle x_ih_j\rangle_{\mathrm{data}}}_{\text{exact}}
+  -\underbrace{\langle x_ih_j\rangle_{\mathrm{model}}}_{\text{needs samples}}
+\]
+\end{block}
+\textbf{What we measured last week}
+\begin{itemize}
+  \item $Z$ has $2^{M+N}$ terms and is not needed for the gradient;
+        samples from the model are
+  \item a Markov chain forgets its start at the rate $\lambda_2$, the
+        second eigenvalue of its transition matrix
+  \item for block Gibbs sampling $1/(1-\lambda_2)$ grew from $1.1$ to
+        $16$ sweeps when the weights were multiplied by 8
+\end{itemize}
+\textbf{The open problem} is the negative phase.  Running the chain to
+equilibrium at every update of the parameters takes an unknown and
+possibly enormous number of sweeps.
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% contrastive divergence
+%% ======================================================================
+
+\begin{frame}{Contrastive divergence (Section 15.5)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Contrastive divergence} does something cheaper and admits it:
+start the chain \emph{at the data} and run it for $k$ sweeps only,
+usually $k=1$ (Eq.~15.23):
+\begin{block}{}
+\vspace{-8pt}
+\[
+  \nabla\mathcal{L}\;\approx\;
+  -\langle\nabla E\rangle_{\mathrm{data}}
+  +\langle\nabla E\rangle_{k\text{ sweeps from the data}}
+\]
+\end{block}
+The reasoning: if the model is any good, the data are close to the
+model distribution, and a short chain moves in the direction in which
+the model is wrong.
+\begin{block}{CD-$k$, one update}
+\begin{enumerate}
+  \item a minibatch $\bm{x}$; $\;\bm{p}=p(\bm{h}=1\mid\bm{x})$
+  \item $k$ sweeps of block Gibbs sampling from $\bm{x}$, to $\bm{v}$;
+        $\;\bm{q}=p(\bm{h}=1\mid\bm{v})$
+  \item $\Delta\bm{W}=\gamma\,\big(\langle\bm{x}\bm{p}^{\mathsf{T}}\rangle
+        -\langle\bm{v}\bm{q}^{\mathsf{T}}\rangle\big)$,
+        $\;\Delta\bm{a}=\gamma\,\langle\bm{x}-\bm{v}\rangle$,
+        $\;\Delta\bm{b}=\gamma\,\langle\bm{p}-\bm{q}\rangle$
+\end{enumerate}
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{Biased, not merely noisy}
+A noisy estimator has the right expectation and averages out over the
+updates.  A biased one does not.  CD-$k$ is biased for every finite
+$k$, and it is not the gradient of any function: there is no
+``contrastive divergence cost'' which it descends.
+\end{block}
+The bias vanishes as $k\to\infty$, and in practice it points close
+enough to the truth for gradient ascent to work.  Today we measure
+both halves of that statement.
+
+\medskip
+\textbf{Persistent contrastive divergence (PCD):} keep the chain
+running across the updates in place of restarting it at the data.  The
+parameters move slowly, so the chain stays near equilibrium -- if the
+learning rate is small enough for the chain to follow.
+
+\medskip
+\textbf{The name:} CD-$k$ follows, approximately, the gradient of
+$\mathrm{KL}(p_0\|p_\infty)-\mathrm{KL}(p_k\|p_\infty)$, with $p_k$ the
+chain after $k$ sweeps from the data $p_0$ (Hinton, 2002).
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The machine in our own code (\texttt{rbm\_own.py})}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=codes]
+class RBM:
+    """Binary-binary restricted Boltzmann machine,
+    Eq. (15.15): E(x, h) = -a.x - b.h - x^T W h."""
+
+def free_energy(self, X):
+    """F(x) = -a.x - sum_j log(1 + exp(b_j + x.w_j)),
+    Eq. (15.18)."""
+    z = X @ self.W + self.b
+    return -(X @ self.a) - softplus(z).sum(-1)
+
+def p_h(self, X):
+    """p(h_j = 1 | x), Eq. (15.17)."""
+    return sigmoid(X @ self.W + self.b)
+
+def p_x(self, H):
+    """p(x_i = 1 | h), Eq. (15.17)."""
+    return sigmoid(H @ self.W.T + self.a)
+
+def gibbs(self, X, rng, k=1):
+    """k sweeps of block Gibbs sampling, Eq. (15.19)."""
+    for _ in range(k):
+        ph = self.p_h(X)
+        H = (rng.random(ph.shape) < ph).astype(X.dtype)
+        px = self.p_x(H)
+        X = (rng.random(px.shape) < px).astype(X.dtype)
+    return X
+\end{lstlisting}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=codes]
+def statistics(self, X, weights=None):
+    """<x h^T>, <x>, <h> over the rows of X, with h summed
+    out: h_j is replaced by p(h_j = 1 | x)."""
+    ph = self.p_h(X)
+    if weights is None:
+        return [X.T @ ph / len(X), X.mean(0), ph.mean(0)]
+    w = weights
+    return [(X * w[:, None]).T @ ph, w @ X, w @ ph]
+
+def cd_gradient(self, X, rng, k=1, chain=None):
+    """Contrastive divergence, Eq. (15.23).  The negative
+    phase comes from k sweeps started at the data, or at
+    `chain` (persistent contrastive divergence).  Returns
+    the gradient of the log-likelihood (to be added) and
+    the end of the chain."""
+    V = self.gibbs(X if chain is None else chain, rng, k)
+    pos, neg = self.statistics(X), self.statistics(V)
+    return [p - n for p, n in zip(pos, neg)], V
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item \texttt{gibbs} is two matrix products and two comparisons with
+        random numbers
+  \item \texttt{statistics} uses the probabilities
+        $p(h_j=1\mid\bm{x})$ in place of samples of $\bm{h}$: the sum
+        over $\bm{h}$ is done exactly, which removes noise at no cost
+  \item \texttt{chain=None}: CD-$k$.  With a chain: PCD
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The checks before any training}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+For small $M$ the class also holds what cannot be had for large
+machines: $\log Z$, the log-likelihood and the exact gradient, by
+enumeration of the $2^{M}$ visible states.
+\begin{lstlisting}[style=codes]
+def exact_gradient(self, X):
+    """Theorem 15.2, the negative phase summed exactly."""
+    V, p = self.model_distribution()
+    pos, neg = self.statistics(X), self.statistics(V, p)
+    return [q - n for q, n in zip(pos, neg)]
+
+def transition_matrix(self):
+    """Block Gibbs between visible states as a matrix:
+    T(x -> x') = sum_h p(h | x) p(x' | h)."""
+    V, H = all_states(self.M), all_states(self.N)
+    E = (-(V @ self.a)[:, None] - (H @ self.b)[None, :]
+         - V @ self.W @ H.T)
+    A = np.exp(-E - logsumexp(-E, axis=1)[:, None])
+    B = np.exp(-E - logsumexp(-E, axis=0)[None, :]).T
+    return A @ B
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. The checks before any training ===
+  exact gradient (Theorem 15.2) against central differences of
+  the exact log-likelihood, M = 6, N = 4:
+    W: largest difference over 24 entries = 1.8e-09
+    a: largest difference over  6 entries = 1.6e-09
+    b: largest difference over  4 entries = 1.2e-09
+  block Gibbs sampling, M = 6, N = 3, weights N(0, 1.2^2):
+    as a matrix: detailed balance to 5e-18, lambda_2 = 0.225
+    500 chains, total-variation distance to the exact p(x):
+         200 sweeps: 0.0103
+        2000 sweeps: 0.0034
+       20000 sweeps: 0.0008
+      a uniform guess: 0.3601
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item Theorem 15.2 is an identity, and it is checked as one
+  \item Block Gibbs sampling has the model as its stationary
+        distribution.  The distance to it falls as the square root of
+        the number of samples: $0.0103$, $0.0034$, $0.0008$ (the
+        numbers of Section 15.6 of the lecture notes)
+  \item These two checks cost a second.  Without them a wrong sign in
+        the negative phase shows up only as a machine which learns
+        badly
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The bias of CD-$k$ is the mixing of the chain (Proposition 15.8)}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Let $\bm{s}(\bm{x})=-\nabla_{\bm{\Theta}}F(\bm{x})$ be the statistic
+whose expectation forms each phase, $p_k$ the distribution of the chain
+after $k$ sweeps from the data, and $p_\infty$ the model.
+\begin{block}{Proposition 15.8 (Eq.~15.24)}
+\vspace{-8pt}
+\begin{align*}
+  \big\|\mathbb{E}[\nabla^{\mathrm{CD}\text{-}k}]
+  -\nabla\mathcal{L}\big\|_\infty
+  &=\big\|\mathbb{E}_{p_\infty}[\bm{s}]
+   -\mathbb{E}_{p_k}[\bm{s}]\big\|_\infty\\
+  &\le2\,\|\bm{s}\|_\infty\,\mathrm{TV}(p_k,p_\infty)
+\end{align*}
+If $\mathrm{TV}(p_k,p_\infty)\le C\rho^{k}$ with $\rho<1$, the bias
+decays geometrically in $k$.
+\end{block}
+\textbf{Proof.}  The positive phase is the same in both estimators.
+The negative phase is $\mathbb{E}_{p_k}[\bm{s}]$ for CD-$k$ and
+$\mathbb{E}_{p_\infty}[\bm{s}]$ for the exact gradient.  For a bounded
+$f$, $|\mathbb{E}_pf-\mathbb{E}_qf|\le2\|f\|_\infty\mathrm{TV}(p,q)$,
+applied to every component.  \hfill$\square$
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Two consequences.}
+\begin{itemize}
+  \item The bias is not a property of contrastive divergence as such.
+        It is \emph{how quickly the Gibbs chain forgets where it
+        started}: the rate is $\rho=\lambda_2$ of last week
+  \item The bound is geometric, not $\mathcal{O}(1/\sqrt{k})$: a few
+        sweeps should buy most of what is available
+\end{itemize}
+\begin{block}{What we can do that the lecture notes do not}
+For $M=8$ the chain is a $256\times256$ matrix $\bm{T}$.  Then
+\[
+  p_k=p_{\mathrm{data}}\bm{T}^{k}
+\]
+is known exactly, and so is the expectation of the CD-$k$ gradient:
+the bias, with no sampling noise.
+\end{block}
+For a persistent chain, $p_k$ is the state of a chain which has run
+during the whole of training.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The bias, sampled and exact}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. The bias of contrastive divergence ===
+  M = 8, N = 4, the machine of Section 15.6.1; |.| is the 2-norm
+        mean of 60 chains        exact expectation
+    k   cosine    |error|/|g|    |error|/|g|   TV(p_k, p)
+    1   0.986291    0.3283        3.26e-01     3.02e-01
+    2   0.998131    0.1037        1.03e-01     9.55e-02
+    5   0.999982    0.0095        3.30e-03     3.09e-03
+   10   0.999956    0.0100        1.08e-05     1.02e-05
+   25   0.999963    0.0089        3.95e-13     3.56e-13
+  100   0.999988    0.0068        1.21e-13     4.36e-14
+  lambda_2 of the block Gibbs matrix: 0.3181; exact error at
+  k = 10 divided by that at k = 9: 0.3183
+  largest |bias of one entry| / TV for k = 1..10: 0.686
+  (Eq. 15.24 allows 2)
+  the same machine with the weights multiplied by c:
+      c    lambda_2   exact |error|/|g| at k = 1, 10, 100
+    0.5    0.1450     1.23e-01   3.29e-09   2.44e-14
+    1.0    0.3181     3.26e-01   1.08e-05   1.21e-13
+    2.0    0.4110     5.34e-01   2.47e-04   1.65e-14
+    4.0    0.3089     5.89e-01   4.73e-05   1.54e-15
+\end{lstlisting}
+\end{column}
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week13_bias}
+
+\raggedright\footnotesize
+\begin{itemize}
+  \item \textbf{CD-1 is wrong by $33\,\%$} in length, and its cosine
+        with the true gradient is $0.986$: an angle of $9.5^{\circ}$.
+        A short vector which points almost the right way
+  \item The mean of 60 chains stops at $0.01$: that is sampling noise.
+        The exact expectation keeps falling, $3\times10^{-3}$ at $k=5$
+        and $10^{-5}$ at $k=10$, by a factor $\lambda_2=0.318$ per
+        sweep, as Proposition 15.8 says
+  \item \textbf{(b)} The bias at $k=1$ grows with the weights, from
+        $0.12$ to $0.59$.  The rate depends on the machine
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[why does a biased gradient work?]
+\question{CD-1 is wrong by a third, no amount of averaging removes the
+error, and it is not the gradient of any function.  Why does training
+with it work at all -- and where would you expect it to fail?}
+\answer{\begin{itemize}
+  \item \textbf{Gradient ascent does not need the gradient.}  It needs
+        a direction with a positive inner product with it, and a step
+        size we tune anyway.  A vector at $9.5^{\circ}$ to the truth
+        and of the wrong length is a perfectly serviceable ascent
+        direction.
+  \item \textbf{It fails where the chain is slow.}  The bias is
+        $\mathrm{TV}(p_k,p_\infty)$: large weights and several modes
+        mean a large $\lambda_2$, and then $k$ sweeps from the data
+        say little about the model.
+  \item \textbf{It is local.}  A chain of $k$ sweeps from the data
+        explores a neighbourhood of the data.  A configuration far
+        away is never visited, so its energy is never raised, whatever
+        probability the model gives it.
+  \item \textbf{It cannot weigh distant modes.}  If no short chain
+        connects two groups of data, nothing in the update compares
+        their total probabilities.
+\end{itemize}
+We shall see all three failures today: on MNIST, and in the Ising
+model below the critical temperature.}
+\end{insight}
+
+\begin{frame}[fragile]{Bars and stripes: what the bias costs}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. Bars and stripes: what the bias costs ===
+  3 x 3: 14 patterns of 512 states; 400 training images;
+  N = 8, minibatches of 32, gamma = 0.05, three seeds; a perfect
+  model has log-likelihood -2.6391 per image
+  3000 updates:
+    signal    log-likelihood  (smallest, largest)   on the patterns
+    CD-1        -4.3869     (-4.5322, -4.3061)       0.201
+    CD-10       -4.2605     (-4.4092, -4.1716)       0.213
+    PCD-1       -4.3056     (-4.5059, -4.1926)       0.214
+    exact       -4.2457     (-4.4597, -4.1265)       0.214
+  30000 updates:
+    signal    log-likelihood  (smallest, largest)   on the patterns
+    CD-1        -3.1026     (-3.1482, -3.0345)       0.961
+    CD-10       -2.6849     (-2.7040, -2.6672)       0.972
+    PCD-1       -4.4632     (-4.9248, -3.6784)       0.988
+    exact       -2.6559     (-2.6624, -2.6521)       0.973
+\end{lstlisting}
+\footnotesize
+$M=9$: the log-likelihood is exact.  After 3000 updates (the experiment
+of Section 15.6.1, same numbers) the four training signals are within
+$0.14$ nats, and none is near the perfect model.
+\end{column}
+\begin{column}{0.49\textwidth}
+\centering
+\includegraphics[width=0.92\textwidth]{week13_bas}
+
+\raggedright\footnotesize
+\begin{itemize}
+  \item \textbf{Trained to the end,} the exact gradient reaches
+        $-2.656$ and CD-10 $-2.685$.  CD-1 stops at $-3.10$: the bias
+        costs $0.45$ nats, and the cost grows during training, as the
+        weights grow
+  \item \textbf{PCD-1 at this learning rate fails:} $-4.46$, with a
+        large spread.  The parameters move faster than the persistent
+        chains can follow
+  \item Eight hidden units were enough.  The gap after 3000 updates
+        was optimisation, not capacity
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% the codes
+%% ======================================================================
+
+\begin{frame}[fragile]{How to judge a machine when $Z$ is out of reach}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\footnotesize
+With $M=784$ there is no likelihood.  \textbf{The pseudo-likelihood}
+(Eq.~15.25) is the probability of each pixel given all the others:
+\[
+  \log\mathrm{PL}(\bm{x})=\sum_{i=1}^{M}\log p(x_i\mid\bm{x}_{-i})
+  =\sum_{i=1}^{M}\log\sigma\big(F(\tilde{\bm{x}}^{(i)})-F(\bm{x})\big),
+\]
+with $\tilde{\bm{x}}^{(i)}$ equal to $\bm{x}$ with pixel $i$ flipped.
+$Z$ cancels in every term.  It is \emph{not} a bound on $\log p$.
+
+\smallskip
+The lecture notes estimate the sum from one random pixel, times $M$;
+that estimate is noisy.  We sum over all pixels: a flip changes the
+input of the hidden units by $\pm\bm{w}_{i\ast}$, so the cost is
+$\mathcal{O}(MN)$ per image.
+\begin{lstlisting}[style=codes]
+def pseudo_likelihood(W, a, b, X):
+    z = X @ W + b
+    sp = softplus(z).sum(1)
+    total = np.zeros(len(X))
+    for i in range(X.shape[1]):
+        s = 1.0 - 2.0 * X[:, i]        # +1 turns pixel i on
+        zf = z + s[:, None] * W[i]     # after the flip
+        d = -a[i] * s - (softplus(zf).sum(1) - sp)
+        total += -softplus(-d)         # log sigmoid(d)
+    return total
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\footnotesize
+\textbf{The reconstruction error:} easy, always decreases, and
+measures something else.  A machine whose chain does not move at all
+reconstructs perfectly.
+
+\medskip
+\textbf{The free energy of chains.}  Run Gibbs chains in the trained
+machine, from the data and from noise, and compare their free energy
+with that of held-out data ($Z$ cancels).
+
+\medskip
+\textbf{An estimate of $Z$} by annealed importance sampling: a path of
+machines from $\bm{W}=\bm{0}$, where $Z$ is a product, to the trained
+one (Salakhutdinov and Murray, 2008).  It is thermodynamic integration.
+
+\begin{block}{}
+The first two are \emph{local}: they compare a configuration with its
+neighbours, and do not see probability placed far from the data.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{MNIST with our own code}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=codes]
+def fit(self, X, rng, epochs=5, batch=64, gamma=0.05,
+        k=1, persistent=False, momentum=0.5, report=None):
+    P = self.parameters()
+    vel = [np.zeros_like(p) for p in P]
+    chain = None
+    if persistent:
+        chain = rng.random((batch, self.M)) < 0.5
+        chain = chain.astype(X.dtype)
+    for epoch in range(1, epochs + 1):
+        perm = rng.permutation(len(X))
+        for i in range(0, len(X) - batch + 1, batch):
+            xb = X[perm[i:i + batch]]
+            grad, V = self.cd_gradient(xb, rng, k, chain)
+            if persistent:
+                chain = V
+            for p, v, g in zip(P, vel, grad):
+                v *= momentum
+                v += gamma * g
+                p += v
+        if report is not None:
+            report(epoch)
+    return self
+\end{lstlisting}
+\footnotesize
+The pixels are binarised once (each on with its grey level as
+probability).  $784\times128+784+128=101264$ parameters.
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 4. MNIST with our own code ===
+  binarised once; 60000 training images, M = 784, N = 128,
+  minibatches of 64, gamma = 0.05, momentum 0.5, 5 epochs
+  log PL (Eq. 15.25, all pixels) on 1000 test images after each epoch
+    CD-1   -106.07  -97.19  -92.35  -89.48  -87.41     1.4 s/epoch
+    CD-10  -105.11  -95.52  -90.90  -88.45  -86.81     6.3 s/epoch
+    PCD-1  -109.41 -100.26  -94.35  -93.11  -92.90     1.3 s/epoch
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item A uniform guess for every pixel has $\log\mathrm{PL}=
+        784\log\tfrac12=-543$; the machines reach $-87$ to $-93$ in
+        five epochs
+  \item \textbf{CD-10 is slightly better than CD-1} ($-86.8$ against
+        $-87.4$) at four to five times the cost per epoch.  The bias is there,
+        and by this measure it is small
+  \item \textbf{PCD-1 is last} ($-92.9$).  As on bars and stripes: at
+        $\gamma=0.05$ the persistent chains lag behind the parameters
+  \item Plain NumPy: about a second and a half per epoch for CD-1
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The same machines, as generators}
+\centering
+\includegraphics[width=0.8\textwidth]{week13_mnist}
+
+\vspace{-2pt}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+  Gibbs chains in the trained machines: mean free energy after
+  1 to 1000 sweeps, and the fraction of hidden units on at the end
+    machine  start       1       10      100     1000 sweeps    on
+    CD-1     noise     145.0    144.8    145.1    138.5       0.004
+    CD-10    noise     187.2    -88.8   -274.6   -301.8       0.407
+    PCD-1    noise     188.5   -264.0   -343.1   -345.2       0.347
+    CD-1     data     -292.4   -305.4   -318.7   -338.1       0.510
+    CD-1     test images: mean free energy  -295.1
+    CD-10    test images: mean free energy  -312.9
+    PCD-1    test images: mean free energy  -320.7
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\raggedright\scriptsize
+\begin{itemize}
+  \item \textbf{PCD-1, CD-10:} a chain from noise walks down from
+        $F\approx+190$ to the free energy of the data within 100
+        sweeps
+  \item \textbf{CD-1:} the chain stays at $F\approx+140$ with all
+        hidden units off.  A \emph{spurious mode}: far from the data,
+        never visited by one sweep from the data, never removed
+  \item The best pseudo-likelihood per unit of time is the worst
+        generator.  (The samples are blobs after five epochs; the
+        point is the difference between the panels)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The hidden units as features}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+The machine was trained without labels.  Its hidden probabilities
+$p(\bm{h}\mid\bm{x})=\sigma(\bm{W}^{\mathsf{T}}\bm{x}+\bm{b})$ are 128
+numbers per image.  A logistic regression on them, against one on the
+784 pixels, with $n$ labelled images:
+\begin{lstlisting}[style=out]
+  logistic regression on n labelled images, test accuracy:
+        n     pixels    p(h | x) of the CD-1 machine
+      100     0.6630    0.7249
+     1000     0.8357    0.8823
+    10000     0.8736    0.9184
+\end{lstlisting}
+The features win at every $n$, by four to six percentage points, with
+six times fewer inputs.  They cost no labels.
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+\begin{block}{This is how deep networks were first trained}
+\begin{itemize}
+  \item Train a restricted machine on the data; use its hidden
+        probabilities as data for the next machine; repeat
+  \item Unfold the stack into a deep network and fine-tune with
+        backpropagation: a \emph{deep belief network} (Hinton, Osindero
+        and Teh, 2006), a deep autoencoder (Hinton and Salakhutdinov,
+        2006)
+\end{itemize}
+\end{block}
+The initialisations and activations of week 2 made this unnecessary
+for supervised training, and restricted machines left the mainstream
+about 2012.
+
+\medskip
+The \emph{idea} did not leave: learn a representation from unlabelled
+data first, then use it.  It is what every foundation model does
+today.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The machine in PyTorch (\texttt{rbm\_pytorch.py})}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=codes]
+class RBM(nn.Module):
+
+    def __init__(self, M=784, N=128, scale=0.01, generator=None):
+        super().__init__()
+        self.W = nn.Parameter(
+            scale * torch.randn(M, N, generator=generator))
+        self.a = nn.Parameter(torch.zeros(M))
+        self.b = nn.Parameter(torch.zeros(N))
+
+    def free_energy(self, x):                # Eq. (15.18)
+        z = x @ self.W + self.b
+        return -(x @ self.a) - F.softplus(z).sum(-1)
+
+    def p_h(self, x):                        # Eq. (15.17)
+        return torch.sigmoid(x @ self.W + self.b)
+
+    def p_x(self, h):
+        return torch.sigmoid(h @ self.W.T + self.a)
+
+    @torch.no_grad()
+    def gibbs(self, x, k=1, generator=None):   # Eq. (15.19)
+        g = generator
+        for _ in range(k):
+            h = torch.bernoulli(self.p_h(x), generator=g)
+            x = torch.bernoulli(self.p_x(h), generator=g)
+        return x
+
+    def cd_loss(self, x, v):
+        return (self.free_energy(x).mean()
+                - self.free_energy(v.detach()).mean())
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{lstlisting}[style=codes]
+def train(model, X, epochs=5, batch=64, gamma=0.05,
+          momentum=0.5, k=1, persistent=False, generator=None,
+          report=None):
+    g = generator
+    opt = torch.optim.SGD(model.parameters(), lr=gamma,
+                          momentum=momentum)
+    half = 0.5 * torch.ones(batch, X.shape[1])
+    chain = torch.bernoulli(half, generator=g)
+    for epoch in range(1, epochs + 1):
+        perm = torch.randperm(len(X), generator=g)
+        for i in range(0, len(X) - batch + 1, batch):
+            x = X[perm[i:i + batch]]
+            v = model.gibbs(chain if persistent else x, k, g)
+            if persistent:
+                chain = v
+            loss = model.cd_loss(x, v)
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+        if report is not None:
+\end{lstlisting}
+\scriptsize
+PyTorch has no Boltzmann machine.  It supplies the tensors, the
+optimiser, and automatic differentiation -- which must be told where
+to stop: \texttt{gibbs} runs under \texttt{no\_grad}, and the gradient
+comes from a \emph{surrogate}, the difference of two mean free
+energies with the end of the chain detached.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The surrogate, the detach, and Theorem 15.2 by automatic differentiation}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\footnotesize
+$\nabla_{\bm{\Theta}}F$ at the data gives the positive phase and
+$\nabla_{\bm{\Theta}}F$ at the end of the chain the negative one, so
+\[
+  \nabla_{\bm{\Theta}}\big[\langle F(\bm{x})\rangle
+  -\langle F(\bm{v})\rangle\big]
+  =-\text{Eq.~(15.23)},
+\]
+\emph{if} $\bm{v}$ is treated as a constant.
+\begin{lstlisting}[style=out]
+=== 1. The surrogate and Eq. (15.20) ===
+  M = 8, N = 4, the machine of Section 15.6.1, one CD-1 step
+  gradient of the surrogate against Eq. (15.20) by hand:
+    W: largest difference 8.7e-16
+    a: largest difference 3.9e-16
+    b: largest difference 5.6e-17
+  the same step with probabilities for v, differentiated through v:
+    |difference| / |gradient with detach| = 0.476, cosine = 0.974
+\end{lstlisting}
+\textbf{A common variant} uses the probabilities
+$p(\bm{x}\mid\bm{h})$ for $\bm{v}$ and does not detach them.
+Automatic differentiation then follows $\bm{v}$ back to $\bm{W}$ and
+$\bm{a}$, and what comes out differs from contrastive divergence by
+$48\,\%$.  It trains, and it is another algorithm.
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. Theorem 15.2 by automatic differentiation ===
+  M = 9, N = 5: log p(x) = -F(x) - log Z with Z summed over 512 states,
+  differentiated by PyTorch, against the two phases:
+    W: largest difference 1.1e-16   (size 0.22)
+    a: largest difference 2.2e-16   (size 0.31)
+    b: largest difference 2.2e-16   (size 0.07)
+  log-likelihood: ours -6.425359835072,
+              PyTorch -6.425359835072
+\end{lstlisting}
+\footnotesize
+\textbf{The check which is worth more than the others.}  For a machine
+small enough to enumerate, $\log p(\bm{x})=-F(\bm{x})-\log Z$ is an
+ordinary differentiable function: $F$ from Eq.~15.18 and $\log Z$ from
+a \texttt{logsumexp} over the 512 visible states.  PyTorch
+differentiates it with no notion of a phase, of a sampler or of a
+Boltzmann machine, and returns the two-phase formula to $10^{-16}$.
+
+\medskip
+The decomposition into two phases is not an approximation and not a
+convention.  It \emph{is} the derivative.  What automatic
+differentiation cannot supply is the $\log Z$: 512 states here,
+$2^{784}$ on MNIST.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The machine in Keras (\texttt{rbm\_keras.py})}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=codes]
+class RBM(keras.Model):
+    # __init__: W, a, b with add_weight; the chain is a
+    # weight with trainable=False
+
+def free_energy(self, x):                # Eq. (15.18)
+    z = x @ self.W + self.b
+    return (-tf.linalg.matvec(x, self.a)
+            - tf.reduce_sum(tf.math.softplus(z), axis=-1))
+
+def sample(self, p):
+    u = keras.random.uniform(tf.shape(p), seed=self.rng)
+    return tf.cast(u < p, p.dtype)
+
+def gibbs(self, x):                      # Eq. (15.19)
+    h = self.sample(tf.sigmoid(x @ self.W + self.b))
+    return self.sample(
+        tf.sigmoid(h @ tf.transpose(self.W) + self.a))
+
+def train_step(self, x):
+    v = self.chain if self.persistent else x
+    for _ in range(self.k):              # outside the tape
+        v = self.gibbs(v)
+    if self.persistent:
+        self.chain.assign(v)
+    v = tf.stop_gradient(v)
+    with tf.GradientTape() as tape:      # Eq. (15.23)
+        loss = (tf.reduce_mean(self.free_energy(x))
+                - tf.reduce_mean(self.free_energy(v)))
+    params = [self.W, self.a, self.b]
+    grads = tape.gradient(loss, params)
+    self.optimizer.apply_gradients(zip(grads, params))
+    return {"surrogate": loss}
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\footnotesize
+We subclass \texttt{keras.Model} and replace \texttt{train\_step};
+\texttt{fit()} does the minibatches and the epochs:
+\begin{lstlisting}[style=codes]
+model = RBM(k=1)
+model.compile(optimizer=keras.optimizers.SGD(
+    learning_rate=0.05, momentum=0.5))
+model.fit(Xtr, batch_size=64, epochs=5)
+\end{lstlisting}
+\begin{itemize}
+  \item the chain runs \emph{outside} the gradient tape, and
+        \texttt{tf.stop\_gradient} does the work of \texttt{detach}
+  \item the persistent chain is a weight which is not trained
+\end{itemize}
+\begin{lstlisting}[style=out]
+    signal   log PL per epoch                          s/epoch
+    CD-1   -106.25  -97.04  -92.58  -89.86  -87.88     2.5
+    CD-10  -105.99  -96.28  -91.51  -88.76  -86.79     7.0
+    PCD-1  -114.07 -105.36  -97.47  -94.53  -94.24     2.4
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{One machine, four codes -- and three trainings}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. Free energy and conditionals, identical weights ===
+  M = 9, N = 5, 32 random configurations, double precision
+                  F(x), Eq. (15.18)   p(h | x), Eq. (15.17)
+    PyTorch          8.9e-16             1.1e-16
+    Keras            8.9e-16             1.1e-16
+    scikit-learn     0.0e+00             1.1e-16
+  log Z by enumeration: 10.093516505347; mean log-likelihood:
+  -6.447089442477
+
+=== 2. One CD-1 step with the same Gibbs samples ===
+  largest difference from Eq. (15.20) written by hand:
+    parameter    PyTorch     Keras       size
+       W         1.1e-16     1.1e-16     0.16
+       a         0.0e+00     0.0e+00     0.22
+       b         1.1e-16     2.2e-16     0.06
+\end{lstlisting}
+\footnotesize
+With identical weights and identical Gibbs samples the codes agree to
+the last digit (\texttt{rbm\_three\_codes.py}).  scikit-learn stores
+$\bm{W}$ transposed.
+\end{column}
+\begin{column}{0.49\textwidth}
+\centering
+\includegraphics[width=0.74\textwidth]{week13_pl}
+
+\raggedright\footnotesize
+Trained separately ($\log\mathrm{PL}$ after five epochs):
+
+\smallskip
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & own code & PyTorch & Keras\\
+\midrule
+CD-1  & $-87.4$ & $-87.6$ & $-87.9$\\
+CD-10 & $-86.8$ & $-86.9$ & $-86.8$\\
+PCD-1 & $-92.9$ & $-95.0$ & $-94.2$\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+Half a nat between the codes for CD, two for PCD; the same ordering.
+The several nats between two frameworks in Table 15.1 of the lecture
+notes are mostly the noise of the one-pixel estimate.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Persistent contrastive divergence wants a small learning rate}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. MNIST: CD-1, CD-10 and persistent CD ===
+  M = 784, N = 128, minibatches of 64, SGD with gamma = 0.05 and
+  momentum 0.5, 5 epochs; log PL on 1000 test images;
+  F: mean free energy of test images, and of 64 chains after
+  1000 sweeps from noise; on: hidden units on in the chains
+    signal   log PL    s/epoch   F(test)  F(chains)    on
+    CD-1     -87.60      1.9     -295.6     144.6    0.001
+    CD-10    -86.93      7.1     -305.0    -286.6    0.390
+    PCD-1    -94.98      1.7     -327.5    -378.6    0.443
+
+=== 4. Persistent CD with a smaller learning rate ===
+  gamma = 0.005 and 40 epochs: gamma x epochs is 0.2, against
+  0.25 in part 3
+    signal   log PL after 10, 20, 30, 40 epochs   F(test)  F(chains)
+    CD-1    -104.36  -94.80  -90.20  -87.44        -294.6     141.9
+    PCD-1   -104.98  -93.81  -89.20  -87.02        -388.7    -387.6
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\textbf{Part 3,} $\gamma=0.05$: the same picture as with our own code.
+PCD-1 is last in pseudo-likelihood, and CD-1 has the spurious mode
+($F=+145$ for chains from noise, no hidden unit on).
+
+\medskip
+\textbf{Part 4,} $\gamma=0.005$ and eight times as many epochs
+(exercise 10 of Chapter 15):
+\begin{itemize}
+  \item PCD-1 catches up with CD-1 and passes it by a hair
+        ($-87.0$ against $-87.4$)
+  \item its chains from noise end at $F=-388$, the free energy of the
+        test images ($-389$): what the machine generates and what it
+        was shown are, by this measure, the same
+  \item the CD-1 machine still has its spurious mode
+\end{itemize}
+\begin{block}{}
+For a persistent chain the knob is the learning rate, not the number
+of sweeps: the chain must mix faster than the parameters move.
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which machine would you use?]
+\question{Three machines from the same data: CD-1 (good
+pseudo-likelihood, cheap, a spurious mode far from the data), CD-10
+(the best pseudo-likelihood, five times the cost) and PCD-1 with a
+small learning rate (good on both counts, eight times the epochs).
+Which would you use (a) for features for a classifier, (b) to generate
+configurations, (c) to flag unusual configurations by their free
+energy?}
+\answer{\begin{itemize}
+  \item \textbf{(a) Features: CD-1.}  A feature is
+        $p(\bm{h}\mid\bm{x})$ \emph{at} a data point.  What the machine
+        believes far from the data does not enter.
+  \item \textbf{(b) A generator: PCD, or CD-$k$ with a large $k$.}  A
+        generator is run from somewhere else than the data, and must
+        be right there too.  Check it the way we did: chains from
+        noise, and their free energy against that of held-out data.
+  \item \textbf{(c) Anomalies: with care.}  Free energies of one
+        machine can be compared ($Z$ cancels).  But contrastive
+        divergence only shapes $F$ near the data.  Far away $F$ is
+        whatever the parameters happen to give -- here $+140$, which
+        is harmless, but nothing guaranteed that.
+\end{itemize}
+The pseudo-likelihood, the reconstruction error and CD-$k$ itself are
+all local.  A model of $p(\bm{x})$ is a global object.}
+\end{insight}
+
+%% ======================================================================
+%% physics
+%% ======================================================================
+
+\begin{frame}[fragile]{A restricted machine which \emph{is} the Ising model}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+The two-dimensional Ising model, $E=-\sum_{\langle ij\rangle}s_is_j$,
+$s_i=\pm1$, at temperature $T$.  Put one hidden spin $t=\pm1$ on every
+bond and couple it to the two ends with strength $w$.  Summing it out,
+\[
+  \sum_{t=\pm1}e^{\,wt(s_i+s_j)}
+  =\begin{cases}2\cosh2w,&s_i=s_j\\2,&s_i\ne s_j\end{cases}
+\]
+and the ratio of the two cases must be $e^{2/T}$:
+\begin{block}{}
+\vspace{-8pt}
+\[
+  \cosh(2w)=e^{2/T}
+\]
+\end{block}
+The spins couple to each other only through the hidden units: a
+restricted Boltzmann machine with $N=2M$ hidden units whose marginal is
+\emph{exactly} the Ising distribution.  In statistical mechanics this
+is a decoration transformation, read backwards.
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. A restricted machine that is the Ising model ===
+  4 x 4 periodic lattice, 16 spins, 32 bonds, 65536 states;
+  one hidden unit per bond, cosh(2 w) = exp(2 / T)
+     T       w       KL(Ising || machine)   largest |p - q|
+    1.500   1.0043          2.9e-12            1.3e-12
+    2.269   0.7643          4.4e-14            1.1e-14
+    3.500   0.5866          3.6e-14            1.2e-15
+\end{lstlisting}
+\footnotesize
+$4\times4$ periodic lattice: 16 spins, 32 bonds, $2^{16}$ states, small
+enough to compare the two distributions state by state
+(\texttt{rbm\_ising.py}).
+
+\medskip
+\begin{itemize}
+  \item A model with local interactions is a restricted machine with
+        one hidden unit per interaction, and with \emph{sparse}
+        weights
+  \item The weight grows as the temperature falls:
+        $w\approx1/T+\tfrac12\log2$ at low $T$.  A cold system is a
+        machine with large weights -- the machine whose Gibbs chain
+        is slow
+  \item Can training find such a machine from configurations alone?
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Machines trained on Ising configurations}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. Machines trained on Ising configurations ===
+  20000 configurations drawn from the exact distribution; 20000 updates,
+  minibatches of 64; KL(Ising || machine) by enumeration
+     T       N = 4     N = 16    N = 16    N = 16    N = 32
+             CD-1      CD-1      CD-10     PCD-1     CD-10
+    1.500   22.5206   17.2522   10.5417    3.9730    8.4213
+    2.269    0.3839    0.2406    0.1984    0.9996    0.0746
+    3.500    0.3752    0.0839    0.0739    0.0909    0.0868
+  states seen in the 20000 configurations: 203, 2549, 9515
+  T = 1.5: probability of the two ground states, all spins down
+  and all spins up
+    Ising              0.4567   0.4567
+    trained machine     down      up
+    N = 4, CD-1        6.5e-21  8.4e-01
+    N = 16, CD-1       2.5e-16  8.8e-01
+    N = 16, CD-10      1.7e-10  8.7e-01
+    N = 16, PCD-1      9.3e-01  8.1e-05
+    N = 32, CD-10      1.2e-08  8.8e-01
+  thermodynamics of the N = 16, CD-10 machines against the exact
+  values (energy and |m| per spin, heat capacity, susceptibility):
+     T              e        |m|       C        chi
+    1.500 Ising    -1.9506   0.9862   0.2003   0.0295
+    1.500 machine  -1.9319   0.9828   0.2355   0.0228
+    2.269 Ising    -1.5658   0.8439   0.7832   0.3472
+    2.269 machine  -1.4912   0.8426   1.1197   0.3296
+    3.500 Ising    -0.7762   0.4884   0.3758   0.3830
+    3.500 machine  -0.7257   0.4831   0.3916   0.3762
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week13_ising}
+
+\raggedright\footnotesize
+\begin{itemize}
+  \item \textbf{$T=3.5$ and $T=2.269$:} with 16 hidden units and
+        CD-$k$ the divergence is $0.07$ to $0.24$, and the energy and
+        magnetisation of the machine are within $7\,\%$.  The fluctuations are
+        harder: the heat capacity at $T=2.269$ is $1.12$ against
+        $0.78$
+  \item \textbf{$T=1.5$:} energy and $|m|$ are right to $1\,\%$ -- and
+        the divergence is 4 to 22.  The data are half spin-up and half
+        spin-down.  The machines put $0.84$ to $0.93$ on \emph{one} of
+        the two ground states and almost nothing on the other
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what went wrong at $T=1.5$?]
+\question{The machine reproduces the energy and the magnetisation
+$|m|$ to one per cent, the data contain both ground states equally
+often, and still the machine gives one of them a probability below
+$10^{-4}$.  How can training do that, and how would you repair
+it?}
+\answer{\begin{itemize}
+  \item \textbf{The observables cannot tell.}  The energy and $|m|$
+        are the same in the two phases.  The Kullback-Leibler
+        divergence is not.
+  \item \textbf{The update cannot tell either.}  Below the critical
+        temperature no chain of $k$ sweeps goes from one phase to the
+        other.  A chain started in the up-phase compares the machine
+        with the data \emph{within} that phase; nothing compares the
+        total weights of the two.  The persistent chains are no
+        better: they gather in one phase.
+  \item \textbf{Repairs.}  Build the symmetry into the machine (spins
+        $\pm1$ and no fields make $p(\bm{s})=p(-\bm{s})$ exact); use a
+        sampler which crosses the barrier (parallel tempering, cluster
+        moves); and judge the machine by a quantity which sees the
+        failure.
+\end{itemize}
+This is not special to Boltzmann machines.  Every local sampler has
+it, and it is one reason for the many noise levels of a diffusion
+model.}
+\end{insight}
+
+\begin{frame}[fragile]{The Gaussian-binary machine on continuous data}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+=== 5. A Gaussian-binary machine on continuous data ===
+  N = 3, random weights: p(x) is a mixture of 2^3 = 8 Gaussians;
+    mean of x: 20000 Gibbs chains [-0.325 -0.393] +- 0.014,
+               the mixture formula [-0.345 -0.395]
+    log Z: formula 3.944268, quadrature on a grid 3.944268
+  three clusters (weights 0.5, 0.3, 0.2) at (0, 0), (5, 0) and
+  (0, 4), unit variances; 4000 points; N = 2 hidden units;
+  20000 updates with momentum 0.9 for every training signal;
+  test log-likelihood per point (exact, mixture formula):
+    exact gradient:  -3.8208  (three starts: -3.8274 to -3.8208)
+    CD-1             -3.9408  (three starts: -4.2851 to -3.9408)
+    CD-10            -3.8218  (three starts: -3.8307 to -3.8218)
+    PCD-10           -3.8220  (three starts: -3.8791 to -3.8220)
+    the density the data were drawn from: -3.8037
+    one Gaussian with a diagonal covariance: -4.3931
+  the four components of the machine trained with the exact gradient:
+       h        centre a + W h      weight
+     (0, 0)    (  4.96,  -0.17)     0.283
+     (0, 1)    (  0.09,   0.03)     0.505
+     (1, 0)    (  4.67,   3.70)     0.012
+     (1, 1)    ( -0.20,   3.91)     0.200
+    w_1 . w_2 = 2.23; p(1,1) p(0,0) / (p(1,0) p(0,1)) = 9.2538
+    = exp(w_1 . w_2) = 9.2538
+\end{lstlisting}
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering
+\includegraphics[width=0.95\textwidth]{week13_gauss}
+
+\raggedright\footnotesize
+\begin{itemize}
+  \item $p(\bm{x})$ is a mixture of $2^{N}$ unit Gaussians (last
+        week), so for $N=2$ the likelihood is exact
+  \item Four components for three clusters.  The fourth cannot be
+        switched off freely:
+        $p_{11}p_{00}/(p_{10}p_{01})=e^{\bm{w}_1\cdot\bm{w}_2}$.  The
+        machine tilts $\bm{w}_1$ against $\bm{w}_2$ until the fourth
+        has a weight of $0.012$
+  \item CD-10 and PCD-10 reach the exact gradient ($-3.82$).  CD-1 is
+        $0.12$ nats behind, and depends on the start
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%% ======================================================================
+%% energy-based models
+%% ======================================================================
+
+\begin{frame}[fragile]{Beyond Boltzmann machines: any energy, and Langevin dynamics}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\footnotesize
+Theorem 15.2 holds for every energy.  With no hidden units and
+continuous $\bm{x}$, let the energy be a neural network:
+\[
+  p(\bm{x})=\frac{e^{-E_{\bm{\Theta}}(\bm{x})}}{Z(\bm{\Theta})},\qquad
+  \nabla\mathcal{L}=-\langle\nabla E\rangle_{\mathrm{data}}
+  +\langle\nabla E\rangle_{\mathrm{model}} .
+\]
+There are no conditionals for Gibbs sampling.  But the \emph{score}
+\[
+  \nabla_{\bm{x}}\log p(\bm{x})=-\nabla_{\bm{x}}E(\bm{x})
+\]
+does not contain $Z$, and \textbf{Langevin dynamics} needs nothing
+else:
+\begin{block}{}
+\vspace{-8pt}
+\[
+  \bm{x}\;\leftarrow\;\bm{x}-\frac{\epsilon}{2}\nabla_{\bm{x}}E(\bm{x})
+  +\sqrt{\epsilon}\,\bm{\xi},\qquad\bm{\xi}\sim\mathcal{N}(\bm{0},\bm{I})
+\]
+\end{block}
+Gradient descent on the energy, plus noise of the right size.  For
+$\epsilon\to0$ its stationary distribution is $e^{-E}/Z$.
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=code]
+def langevin(score, x, eps, steps, generator):
+    """Unadjusted Langevin dynamics for p = exp(-E) / Z:
+    x <- x + (eps / 2) score(x) + sqrt(eps) xi,
+    with score = -grad E and xi ~ N(0, 1)."""
+    for _ in range(steps):
+        xi = torch.randn(x.shape, generator=generator)
+        x = x + 0.5 * eps * score(x) + eps ** 0.5 * xi
+    return x
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 1. Langevin dynamics with the exact energy ===
+  three Gaussians of standard deviation 0.35, equal weights;
+  4000 chains from N((-1, 0), 1.5^2), run to time t = 10
+     eps    variance inside a cluster    fraction of the chains
+            measured   predicted         in each cluster
+    0.100    0.1563     0.1539         0.600  0.189  0.211
+    0.020    0.1269     0.1277         0.604  0.194  0.203
+    0.005    0.1255     0.1238         0.613  0.184  0.203
+    exact:   0.1225                       0.333  0.333  0.333
+    the start, by nearest cluster:               0.633  0.184  0.183
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The time step leaves a bias: a Gaussian of variance $s^{2}$
+        comes out with $s^{2}/(1-\epsilon/4s^{2})$
+  \item Inside a cluster the chain is right.  \emph{Between} the
+        clusters it is not: the fractions stay where the start put
+        them ($0.6$, $0.2$, $0.2$).  The same failure as in the Ising
+        model
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Two ways of training an energy network (\texttt{energy\_langevin.py})}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=codes]
+def train_ml(model, X, updates=2000, batch=256,
+             gamma=1e-3, eps=0.01, steps=20, alpha=0.1,
+             seed=0):
+    g = torch.Generator().manual_seed(seed)
+    opt = torch.optim.Adam(model.parameters(), lr=gamma)
+    buffer = 2.0 * torch.randn(4096, 2, generator=g)
+    Xt = torch.tensor(X)
+    n = batch
+
+    def pick(size):
+        return torch.randint(0, size, (n,), generator=g)
+
+    for _ in range(updates):
+        x = Xt[pick(len(Xt))]
+        idx = pick(len(buffer))
+        v = buffer[idx]
+        fresh = torch.rand(n, generator=g) < 0.05
+        m = int(fresh.sum())
+        v[fresh] = 2.0 * torch.randn(m, 2, generator=g)
+        v = langevin(model.score, v, eps, steps, g)
+        v = v.detach()
+        buffer[idx] = v
+        Ex, Ev = model(x), model(v)
+        loss = Ex.mean() - Ev.mean() \
+            + alpha * (Ex ** 2 + Ev ** 2).mean()
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+    return buffer
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=codes]
+def train_dsm(model, X, sigma=0.3, updates=2000,
+              batch=256, gamma=1e-3, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    opt = torch.optim.Adam(model.parameters(), lr=gamma)
+    Xt = torch.tensor(X)
+    n = batch
+    for _ in range(updates):
+        x = Xt[torch.randint(0, len(Xt), (n,), generator=g)]
+        xi = torch.randn(x.shape, generator=g)
+        xn = x + sigma * xi                  # noisy data
+        s = model.score(xn, create_graph=True)
+        loss = ((sigma * s + xi) ** 2).sum(1).mean()
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+    return model
+\end{lstlisting}
+\scriptsize
+\textbf{Left: maximum likelihood.}  Theorem 15.2 with Langevin chains
+kept in a buffer (PCD for continuous data; Du and Mordatch, 2019).  The
+term with $\alpha$ keeps the energies from drifting.
+
+\medskip
+\textbf{Above: denoising score matching.}  Add noise,
+$\tilde{\bm{x}}=\bm{x}+\sigma\bm{\xi}$, and regress the score of the
+model on $-\bm{\xi}/\sigma$.  The minimiser is the score of the data
+smoothed with $\sigma$ (Vincent, 2011): the denoising autoencoder of
+week 10, with $-\nabla_{\bm{x}}E$ in the place of
+$(r(\bm{x})-\bm{x})/\sigma^{2}$.  No partition function and \textbf{no
+chain}: the cost is an ordinary regression.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What the two models have learned}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. An energy network, maximum likelihood with Langevin chains ===
+  E(x): network 2-64-64-1; 2000 updates, minibatches of 256;
+  negative phase: 20 Langevin steps (eps = 0.01) on chains kept
+  in a buffer of 4096.  Time: 13 s, of which 2000 x 20 x 256
+  = 1.0e7 gradients of E for the chains
+
+=== 3. The same network, denoising score matching ===
+  the cost is |sigma s(x + sigma xi) + xi|^2 with s = -grad E,
+  sigma = 0.3; 2000 updates, minibatches of 256.  Time: 3 s,
+  no chain; the model is of the data smoothed with sigma
+
+=== 4. What the two models have learned ===
+  2000 test points; log-likelihood with Z by quadrature on a grid;
+  cosine between -grad E and the exact score; probability of each
+  cluster (exact: 0.333 each)
+    training   log-lik.   the best   cosine    cluster probabilities
+    ML         -1.9692    -1.8327    0.972     0.253  0.355  0.392
+    DSM        -2.3758    -2.3663    0.993     0.282  0.382  0.336
+  4000 Langevin chains in the trained energies, from the start of
+  part 1 (eps = 0.01, t = 10), fraction in each cluster:
+    ML    0.446  0.250  0.304
+    DSM   0.470  0.254  0.276
+\end{lstlisting}
+\end{column}
+\begin{column}{0.51\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week13_ebm}
+
+\raggedright\footnotesize
+\begin{itemize}
+  \item In two dimensions $Z$ is a quadrature, so both models can be
+        scored: maximum likelihood is $0.14$ nats from the best
+        possible value, score matching $0.01$ from \emph{its} best
+        (the smoothed density) -- in a quarter of the time, and with
+        no chain to tune
+  \item Both get the score right (cosines $0.97$ and $0.99$) and the
+        weights of the clusters wrong by up to $0.08$
+  \item Neither method sees the relative weight of well-separated
+        modes: the score between the clusters is fitted where there
+        are almost no data
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Three ways around the partition function, and the road ahead}
+\footnotesize
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{enumerate}
+  \item \textbf{Sample.}  The gradient needs samples from the model,
+        not $Z$: Gibbs chains, contrastive divergence, persistent
+        chains, Langevin dynamics.  Exact in the limit of long
+        chains; biased, local and slow before it
+  \item \textbf{Match the score.}  $\nabla_{\bm{x}}\log p$ does not
+        contain $Z$.  Fit it by regression on noisy data: no chain in
+        the training loop.  Sampling still needs a chain, and one
+        noise level leaves the weights of the modes undetermined
+  \item \textbf{Choose a family with $Z=1$,} or with a bound in place
+        of the likelihood: autoregressive models and flows (exact),
+        variational autoencoders (a bound)
+\end{enumerate}
+\begin{block}{What a diffusion model adds to item 2}
+\emph{Many} noise levels, from so much noise that all modes merge, down
+to none.  At large noise the modes are connected and their weights are
+learned; at small noise the details.  Sampling runs through the levels
+in turn: Langevin dynamics, annealed.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Where Boltzmann machines are used in physics}
+\begin{itemize}
+  \item \textbf{Neural-network quantum states:} a restricted machine
+        with complex parameters as a variational wave function,
+        $\psi(\bm{s})=e^{\bm{a}^{\mathsf{T}}\bm{s}}\prod_j2\cosh
+        (b_j+\bm{s}^{\mathsf{T}}\bm{w}_{\ast j})$, optimised by
+        variational Monte Carlo (Carleo and Troyer, 2017)
+  \item \textbf{Quantum state tomography:} a machine fitted to
+        measurement outcomes (Torlai et al., 2018)
+  \item \textbf{Thermodynamics from configurations,} as on the
+        previous frames (Torlai and Melko, 2016)
+  \item \textbf{Inverse problems:} couplings from data, last week
+  \item \textbf{Samplers in hardware:} physical Ising machines draw
+        the negative phase
+\end{itemize}
+\textbf{For a project:} a machine for the Ising model across the
+transition, with the symmetry built in; an energy network for a
+distribution of solutions of a differential equation.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Summary of weeks 12 and 13}
+\footnotesize
+\begin{itemize}
+  \item \textbf{The model:} $p=e^{-E}/Z$.  The gradient of the
+        log-likelihood is a difference of two expectations (Theorem
+        15.2); the one over the model needs samples, and $Z$ is never
+        needed
+  \item \textbf{The restricted machine:} conditionals which factorise
+        (Theorem 15.7), block Gibbs sampling, a closed free energy.  A
+        logistic layer read as a probability model
+  \item \textbf{Contrastive divergence:} $k$ sweeps from the data.
+        CD-1 is wrong by $33\,\%$ in length and $9.5^{\circ}$ in
+        direction; the exact bias falls as $\lambda_2^{k}$ (Proposition
+        15.8) and is $10^{-5}$ at $k=10$.  On bars and stripes it
+        costs $0.45$ nats for CD-1 and $0.03$ for CD-10
+  \item \textbf{Three codes:} equal to $10^{-16}$ with the same
+        weights, within half a nat of pseudo-likelihood when trained
+        separately.  Automatic differentiation of $-F-\log Z$
+        rediscovers the two phases; the chain must be detached
+  \item \textbf{Local against global:} CD-1 leaves a spurious mode far
+        from the data on MNIST, and no version of contrastive
+        divergence weighs the two phases of the Ising model at
+        $T=1.5$.  Pseudo-likelihood, energy and magnetisation do not
+        show either failure
+  \item \textbf{Energy networks:} Langevin dynamics needs only
+        $\nabla_{\bm{x}}E$.  Denoising score matching trains the same
+        energy with no chain, and one noise level is not enough
+\end{itemize}
+\begin{block}{Next week (Friday April 30)}
+Variational autoencoders: a latent-variable model of $p(\bm{x})$
+trained by backpropagation, with a bound in place of the likelihood
+(Chapter 16).
+\end{block}
+\end{frame}
+
+\begin{frame}{Work for the next lab session (Friday April 30, 08:15)}
+\footnotesize
+\begin{enumerate}
+  \item \textbf{Projects:} project work; bring questions
+  \item \textbf{Run the notebook of the week} (\texttt{week13.ipynb},
+        about twelve minutes).  Then
+  \begin{itemize}
+    \item \emph{the bias:} repeat the exact calculation of the bias
+          for a machine trained on bars and stripes, at the start and
+          at the end of training.  How does $\lambda_2$ change?
+    \item \emph{persistent chains:} on bars and stripes, find the
+          learning rate at which PCD-1 becomes as good as CD-10
+    \item \emph{the spurious mode:} train with CD-1 and start the
+          Gibbs chains from noise every epoch.  When does the mode
+          appear?  Does weight decay remove it?
+    \item \emph{Ising:} train a machine with spins $\pm1$ and no
+          fields at $T=1.5$ and compute the divergence.  Then use the
+          one-hidden-unit-per-bond machine as the start of training
+    \item \emph{Gaussian-binary:} learn the variances $\sigma_i$ with
+          the weights, and document what happens (Section 15.4.2)
+    \item \emph{energy network:} train with denoising score matching
+          at $\sigma=1.0$ and at $\sigma=0.1$.  Which gets the cluster
+          probabilities right, and which the shape of the clusters?
+  \end{itemize}
+  \item \textbf{Lecture notes, Chapter 15:} warm-up exercises 7--10, and
+        parts c--f of the project-style exercise
+  \item \textbf{Read} Chapter 16 of the lecture notes, Sections
+        16.1--16.3
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\scriptsize
+\begin{itemize}
+  \item Lecture notes, Chapter 15; I.~Goodfellow, Y.~Bengio and
+        A.~Courville, \emph{Deep Learning} (2016), Chapters 18 and 20;
+        D.~Foster, \emph{Generative Deep Learning}, 2nd ed.\ (2023),
+        Chapter 7; J.~Babcock and R.~Bali, \emph{Generative AI with
+        Python and TensorFlow 2} (2021), Chapter 4
+  \item G.~E.~Hinton, \emph{Training products of experts by minimizing
+        contrastive divergence}, Neural Computation \textbf{14}, 1771
+        (2002); T.~Tieleman, \emph{Training restricted Boltzmann
+        machines using approximations to the likelihood gradient},
+        ICML (2008); G.~E.~Hinton, \emph{A practical guide to training
+        restricted Boltzmann machines}, in \emph{Neural Networks:
+        Tricks of the Trade} (2012)
+  \item G.~E.~Hinton, S.~Osindero and Y.-W.~Teh, \emph{A fast learning
+        algorithm for deep belief nets}, Neural Computation
+        \textbf{18}, 1527 (2006); G.~E.~Hinton and
+        R.~R.~Salakhutdinov, \emph{Reducing the dimensionality of data
+        with neural networks}, Science \textbf{313}, 504 (2006)
+  \item R.~Salakhutdinov and I.~Murray, \emph{On the quantitative
+        analysis of deep belief networks}, ICML (2008); A.~Fischer and
+        C.~Igel, \emph{Training restricted Boltzmann machines: an
+        introduction}, Pattern Recognition \textbf{47}, 25 (2014)
+  \item Y.~Du and I.~Mordatch, \emph{Implicit generation and modeling
+        with energy-based models}, NeurIPS (2019); Y.~Song and
+        D.~P.~Kingma, \emph{How to train your energy-based models},
+        arXiv:2101.03288 (2021)
+  \item A.~Hyv\"arinen, \emph{Estimation of non-normalized statistical
+        models by score matching}, J.~Mach.\ Learn.\ Res.\ \textbf{6},
+        695 (2005); P.~Vincent, \emph{A connection between score
+        matching and denoising autoencoders}, Neural Computation
+        \textbf{23}, 1661 (2011); Y.~Song and S.~Ermon,
+        \emph{Generative modeling by estimating gradients of the data
+        distribution}, NeurIPS (2019)
+  \item G.~Carleo and M.~Troyer, \emph{Solving the quantum many-body
+        problem with artificial neural networks}, Science \textbf{355},
+        602 (2017); G.~Torlai and R.~G.~Melko, \emph{Learning
+        thermodynamics with Boltzmann machines}, Phys.\ Rev.\ B
+        \textbf{94}, 165134 (2016); G.~Torlai et al.,
+        \emph{Neural-network quantum state tomography}, Nature Physics
+        \textbf{14}, 447 (2018)
+\end{itemize}
+\end{frame}
+
+\end{document}

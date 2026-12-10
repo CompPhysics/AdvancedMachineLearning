@@ -1,0 +1,37 @@
+=== 1. A restricted machine that is the Ising model ===
+  4 x 4 periodic lattice, 16 spins, 32 bonds, 65536 states;
+  one hidden unit per bond, cosh(2 w) = exp(2 / T)
+     T       w       KL(Ising || machine)   largest |p - q|
+    1.500   1.0043          2.9e-12            1.3e-12
+    2.269   0.7643          4.4e-14            1.1e-14
+    3.500   0.5866          3.6e-14            1.2e-15
+
+=== 2. Machines trained on Ising configurations ===
+  20000 configurations drawn from the exact distribution; 20000 updates,
+  minibatches of 64; KL(Ising || machine) by enumeration
+     T       N = 4     N = 16    N = 16    N = 16    N = 32
+             CD-1      CD-1      CD-10     PCD-1     CD-10
+    1.500   22.5206   17.2522   10.5417    3.9730    8.4213
+    2.269    0.3839    0.2406    0.1984    0.9996    0.0746
+    3.500    0.3752    0.0839    0.0739    0.0909    0.0868
+  states seen in the 20000 configurations: 203, 2549, 9515
+  T = 1.5: probability of the two ground states, all spins down
+  and all spins up
+    Ising              0.4567   0.4567
+    trained machine     down      up
+    N = 4, CD-1        6.5e-21  8.4e-01
+    N = 16, CD-1       2.5e-16  8.8e-01
+    N = 16, CD-10      1.7e-10  8.7e-01
+    N = 16, PCD-1      9.3e-01  8.1e-05
+    N = 32, CD-10      1.2e-08  8.8e-01
+  thermodynamics of the N = 16, CD-10 machines against the exact
+  values (energy and |m| per spin, heat capacity, susceptibility):
+     T              e        |m|       C        chi
+    1.500 Ising    -1.9506   0.9862   0.2003   0.0295
+    1.500 machine  -1.9319   0.9828   0.2355   0.0228
+    2.269 Ising    -1.5658   0.8439   0.7832   0.3472
+    2.269 machine  -1.4912   0.8426   1.1197   0.3296
+    3.500 Ising    -0.7762   0.4884   0.3758   0.3830
+    3.500 machine  -0.7257   0.4831   0.3916   0.3762
+
+total time 51 s

@@ -1,0 +1,100 @@
+=== 1. The checks before any training ===
+  exact gradient (Theorem 15.2) against central differences of
+  the exact log-likelihood, M = 6, N = 4:
+    W: largest difference over 24 entries = 1.8e-09
+    a: largest difference over  6 entries = 1.6e-09
+    b: largest difference over  4 entries = 1.2e-09
+  block Gibbs sampling, M = 6, N = 3, weights N(0, 1.2^2):
+    as a matrix: detailed balance to 5e-18, lambda_2 = 0.225
+    500 chains, total-variation distance to the exact p(x):
+         200 sweeps: 0.0103
+        2000 sweeps: 0.0034
+       20000 sweeps: 0.0008
+      a uniform guess: 0.3601
+
+=== 2. The bias of contrastive divergence ===
+  M = 8, N = 4, the machine of Section 15.6.1; |.| is the 2-norm
+        mean of 60 chains        exact expectation
+    k   cosine    |error|/|g|    |error|/|g|   TV(p_k, p)
+    1   0.986291    0.3283        3.26e-01     3.02e-01
+    2   0.998131    0.1037        1.03e-01     9.55e-02
+    5   0.999982    0.0095        3.30e-03     3.09e-03
+   10   0.999956    0.0100        1.08e-05     1.02e-05
+   25   0.999963    0.0089        3.95e-13     3.56e-13
+  100   0.999988    0.0068        1.21e-13     4.36e-14
+  lambda_2 of the block Gibbs matrix: 0.3181; exact error at
+  k = 10 divided by that at k = 9: 0.3183
+  largest |bias of one entry| / TV for k = 1..10: 0.686
+  (Eq. 15.24 allows 2)
+  the same machine with the weights multiplied by c:
+      c    lambda_2   exact |error|/|g| at k = 1, 10, 100
+    0.5    0.1450     1.23e-01   3.29e-09   2.44e-14
+    1.0    0.3181     3.26e-01   1.08e-05   1.21e-13
+    2.0    0.4110     5.34e-01   2.47e-04   1.65e-14
+    4.0    0.3089     5.89e-01   4.73e-05   1.54e-15
+
+=== 3. Bars and stripes: what the bias costs ===
+  3 x 3: 14 patterns of 512 states; 400 training images;
+  N = 8, minibatches of 32, gamma = 0.05, three seeds; a perfect
+  model has log-likelihood -2.6391 per image
+  3000 updates:
+    signal    log-likelihood  (smallest, largest)   on the patterns
+    CD-1        -4.3869     (-4.5322, -4.3061)       0.201
+    CD-10       -4.2605     (-4.4092, -4.1716)       0.213
+    PCD-1       -4.3056     (-4.5059, -4.1926)       0.214
+    exact       -4.2457     (-4.4597, -4.1265)       0.214
+  30000 updates:
+    signal    log-likelihood  (smallest, largest)   on the patterns
+    CD-1        -3.1026     (-3.1482, -3.0345)       0.961
+    CD-10       -2.6849     (-2.7040, -2.6672)       0.972
+    PCD-1       -4.4632     (-4.9248, -3.6784)       0.988
+    exact       -2.6559     (-2.6624, -2.6521)       0.973
+
+=== 4. MNIST with our own code ===
+  binarised once; 60000 training images, M = 784, N = 128,
+  minibatches of 64, gamma = 0.05, momentum 0.5, 5 epochs
+  log PL (Eq. 15.25, all pixels) on 1000 test images after each epoch
+    CD-1   -106.07  -97.19  -92.35  -89.48  -87.41     1.4 s/epoch
+    CD-10  -105.11  -95.52  -90.90  -88.45  -86.81     6.3 s/epoch
+    PCD-1  -109.41 -100.26  -94.35  -93.11  -92.90     1.3 s/epoch
+  Gibbs chains in the trained machines: mean free energy after
+  1 to 1000 sweeps, and the fraction of hidden units on at the end
+    machine  start       1       10      100     1000 sweeps    on
+    CD-1     noise     145.0    144.8    145.1    138.5       0.004
+    CD-10    noise     187.2    -88.8   -274.6   -301.8       0.407
+    PCD-1    noise     188.5   -264.0   -343.1   -345.2       0.347
+    CD-1     data     -292.4   -305.4   -318.7   -338.1       0.510
+    CD-1     test images: mean free energy  -295.1
+    CD-10    test images: mean free energy  -312.9
+    PCD-1    test images: mean free energy  -320.7
+  logistic regression on n labelled images, test accuracy:
+        n     pixels    p(h | x) of the CD-1 machine
+      100     0.6630    0.7249
+     1000     0.8357    0.8823
+    10000     0.8736    0.9184
+
+=== 5. A Gaussian-binary machine on continuous data ===
+  N = 3, random weights: p(x) is a mixture of 2^3 = 8 Gaussians;
+    mean of x: 20000 Gibbs chains [-0.325 -0.393] +- 0.014,
+               the mixture formula [-0.345 -0.395]
+    log Z: formula 3.944268, quadrature on a grid 3.944268
+  three clusters (weights 0.5, 0.3, 0.2) at (0, 0), (5, 0) and
+  (0, 4), unit variances; 4000 points; N = 2 hidden units;
+  20000 updates with momentum 0.9 for every training signal;
+  test log-likelihood per point (exact, mixture formula):
+    exact gradient:  -3.8208  (three starts: -3.8274 to -3.8208)
+    CD-1             -3.9408  (three starts: -4.2851 to -3.9408)
+    CD-10            -3.8218  (three starts: -3.8307 to -3.8218)
+    PCD-10           -3.8220  (three starts: -3.8791 to -3.8220)
+    the density the data were drawn from: -3.8037
+    one Gaussian with a diagonal covariance: -4.3931
+  the four components of the machine trained with the exact gradient:
+       h        centre a + W h      weight
+     (0, 0)    (  4.96,  -0.17)     0.283
+     (0, 1)    (  0.09,   0.03)     0.505
+     (1, 0)    (  4.67,   3.70)     0.012
+     (1, 1)    ( -0.20,   3.91)     0.200
+    w_1 . w_2 = 2.23; p(1,1) p(0,0) / (p(1,0) p(0,1)) = 9.2538
+    = exp(w_1 . w_2) = 9.2538
+
+total time 144 s

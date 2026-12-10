@@ -10,9 +10,9 @@ equations with neural networks, in particular physics-informed neural
 networks (PINNs) and their extensions, which occupy the first weeks of
 the semester.  We move then on to recurrent NNs (RNNs), convolutional
 NNs (CNNs), autoencoders and transformers, to finally discuss
-generative methods. These include Boltzmann machines, variational
-autoencoders, diffusion models, normalizing flows and generative
-adversarial networks.
+generative methods. These include Boltzmann machines and energy-based
+models, variational autoencoders, diffusion models and normalizing
+flows. Generative adversarial networks are not lectured in spring 2027.
 
 The schedule is adaptive. The lecture plan for the spring 2027 (see
 below) builds on the plan from the spring 2026, with more time for
@@ -65,7 +65,7 @@ on your own projects related to for example your thesis or research.
 - Variational autoencoders (VAEs)
 - Diffusion models
 - Normalizing flows
-- Generative adversarial networks (GANs)
+- Generative adversarial networks (GANs) (not lectured in spring 2027, see chapter 18 of the lecture notes)
 
 ### Reinforcement learning and AI agents for science
 - These topics are not covered here. They are the topics of the new course FYS4425, Reinforcement Learning and Agentic AI for the Physical Sciences
@@ -181,19 +181,24 @@ on your own projects related to for example your thesis or research.
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week11/week11.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week11/week11.ipynb)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 13. See also Raschka et al chapter 16 and Vaswani et al, [Attention is all you need](https://arxiv.org/abs/1706.03762)
 
-## Week 12, Friday April 16, 2027. Deep Generative Models and Boltzmann Machines
-  - Generative models, basic equations and survey of the methods to be covered
-  - Restricted Boltzmann machines
-  - Reminder on Markov chain Monte Carlo and Gibbs sampling
-  - Discussion of various Boltzmann machines
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 15. See also Goodfellow et al chapters 16, 17 and 18
+## Week 12, Friday April 16, 2027. Deep Generative Models: a Map of the Methods, Energy Models and Boltzmann Machines
+  - From discriminative to generative models, maximum likelihood, and a map of the generative methods of the course and how they relate: autoregressive models, normalizing flows, variational autoencoders, diffusion models, energy-based models and generative adversarial networks
+  - Energy models: the Boltzmann distribution, the partition function and the free energy, and the gradient of the log-likelihood as a difference of two expectations
+  - Reminder on Markov chain Monte Carlo: detailed balance, Metropolis and Gibbs sampling, and how fast a chain forgets where it started
+  - Boltzmann machines: an Ising model with learned couplings, what the hidden units add, the restricted Boltzmann machine and its conditional probabilities, and Gaussian-binary machines
+  - Lab/exercise session: work on the projects, and the notebook of week 11
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week12/week12.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week12/week12.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 15, sections 15.1-15.4. See also Goodfellow et al chapters 16, 17 and 18 and sections 20.1-20.2
 
-## Week 13, Friday April 23, 2027. Energy-based Models and Boltzmann Machines with Codes
-  - Reminder from the previous week on energy-based models
-  - Discussion of codes for Boltzmann machines
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 15. See also Goodfellow et al sections 18.1-18.2 and 20.1-20.7, Foster chapter 7 on energy-based models, and Babcock and Bali chapter 4 for Boltzmann machines with Keras
+## Week 13, Friday April 23, 2027. Training Boltzmann Machines with Codes, and Energy-based Models
+  - Contrastive divergence and persistent contrastive divergence, the bias of contrastive divergence and what it costs
+  - Building our own code for restricted Boltzmann machines, how to judge a machine when the partition function is out of reach, and training on MNIST
+  - Implementations with PyTorch and with Keras/TensorFlow, and a comparison of the codes with identical weights
+  - Boltzmann machines and physics: a restricted Boltzmann machine which is the Ising model, machines trained on Ising configurations, and Gaussian-binary machines for continuous data
+  - Energy-based models with a neural network as energy: Langevin sampling, maximum likelihood and denoising score matching, and the road to diffusion models
+  - Lab/exercise session: work on the projects, and the notebook of week 12
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week13/week13.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week13/week13.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 15, sections 15.4.2-15.8. See also Goodfellow et al sections 18.1-18.2 and 20.1-20.7, Foster chapter 7 on energy-based models, and Babcock and Bali chapter 4 for Boltzmann machines with Keras
 
 ## Week 14, Friday April 30, 2027. Variational Autoencoders
   - From autoencoders to variational autoencoders (VAEs)
@@ -202,27 +207,26 @@ on your own projects related to for example your thesis or research.
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 16. See also Goodfellow et al sections 20.10-20.14
 
 ## Week 15, Friday May 7, 2027. Diffusion Models
-  - Diffusion models, basic mathematics
-  - The forward and the reverse process, and the link to stochastic differential equations
+  - Diffusion models, basic mathematics: from variational autoencoders with many latent layers to diffusion
+  - The forward and the reverse process, the training objective as denoising, and the link to the score and to stochastic differential equations
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17. See also Foster chapter 8
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.1-17.3. See also Foster chapter 8
 
-## Week 16, Friday May 14, 2027. Diffusion Models with Codes and Normalizing Flows
-  - Reminder from last week on diffusion models and discussion of codes
-  - Normalizing flows
+## Week 16, Friday May 14, 2027. Diffusion Models with Codes, and Normalizing Flows
+  - Reminder from last week on diffusion models, sampling, and discussion of codes
+  - Normalizing flows: invertible maps, the change of variables and exact likelihoods, and the link between flows and diffusion models
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17. See also Foster chapters 6 and 8
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.3-17.4. See also Foster chapters 6 and 8
 
-## Week 17, Friday May 21, 2027. Generative Adversarial Networks and Summary of Deep Generative Models
-  - Generative adversarial networks (GANs), basic mathematics
-  - Training of GANs and discussion of codes
-  - Summary and comparison of the generative methods of the course
+## Week 17, Friday May 21, 2027. Summary and Comparison of Deep Generative Models
+  - Summary and comparison of the generative methods of the course: Boltzmann machines and energy-based models, variational autoencoders, diffusion models and normalizing flows
+  - Generative adversarial networks are not lectured in spring 2027; for those interested, see chapter 18 of the lecture notes
   - Lab/exercise session: work on the second project
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 18. See also Goodfellow et al section 20.10.4 and Foster chapter 4
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, section 17.5, and chapters 15-17. See also Goodfellow et al chapter 20
 
 ## Week 18, Friday May 28, 2027. Summary of the Course and Discussion of Projects
   - Summary of the course and perspectives
   - Discussion of and work on the projects
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapters 8-18 and the concluding chapter
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapters 8-17 and the concluding chapter

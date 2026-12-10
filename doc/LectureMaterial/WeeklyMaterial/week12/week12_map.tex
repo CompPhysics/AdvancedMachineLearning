@@ -1,0 +1,77 @@
+%% The map of generative models of the week 12 slides.
+%% Build:  pdflatex week12_map.tex
+%%         pdftoppm -png -r 200 -singlefile week12_map.pdf week12_map
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,decorations.pathreplacing,calc}
+\definecolor{uio}{rgb}{0.8,0.2,0}
+\definecolor{blue}{HTML}{004488}
+\definecolor{grey}{HTML}{777777}
+\newcommand{\from}[1]{{\color{grey}\footnotesize\emph{#1}}}
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw=blue, line width=0.7pt, rounded corners=2pt, align=center,
+              text width=4.3cm, minimum height=2.5cm, inner sep=3pt,
+              font=\small},
+  link/.style={-{Stealth[length=6pt]}, line width=1pt, uio},
+  num/.style={circle, draw=uio, fill=white, text=uio, inner sep=1pt,
+              font=\footnotesize\bfseries},
+  from/.style={text=grey, font=\footnotesize}]
+
+%% upper row
+\node[box] (ar) at (0,0) {\textbf{Autoregressive models}\\[2pt]
+  $p(\bm{x})=\prod_i p(x_i\mid x_{<i})$\\[2pt]
+  exact likelihood\\ sampling: one $x_i$ at a time\\[2pt]
+  \from{week 11 (transformers)}};
+\node[box] (fl) at (5.3,0) {\textbf{Normalizing flows}\\[2pt]
+  $\bm{x}=g(\bm{z})$, $g$ invertible\\[2pt]
+  exact likelihood (a Jacobian)\\ sampling: one pass\\[2pt]
+  \from{week 16}};
+\node[box, dashed, draw=grey] (ga) at (10.6,0) {\textbf{GANs}\\[2pt]
+  $\bm{x}=g(\bm{z})$, any $g$\\[2pt]
+  no density; a two-player game\\ sampling: one pass\\[2pt]
+  \from{Chapter 18, not lectured}};
+%% lower row
+\node[box] (va) at (0,-3.95) {\textbf{Variational autoencoders}\\[2pt]
+  $p(\bm{x})=\int p(\bm{x}\mid\bm{z})\,p(\bm{z})\,\mathrm{d}\bm{z}$\\[2pt]
+  a lower bound (ELBO)\\ sampling: one pass\\[2pt]
+  \from{week 14 (from autoencoders)}};
+\node[box] (di) at (5.3,-3.95) {\textbf{Diffusion models}\\[2pt]
+  noise $\to$ data in many steps\\[2pt]
+  a lower bound $=$ denoising\\ sampling: iterative\\[2pt]
+  \from{weeks 15--16}};
+\node[box, draw=uio, line width=1.4pt, fill=uio!8] (eb) at (10.6,-3.95)
+  {\textbf{Energy-based models}\\[2pt]
+  $p(\bm{x})=e^{-E(\bm{x})}/Z$\\[2pt]
+  $Z$ is not known\\ sampling: a Markov chain\\[2pt]
+  \textbf{weeks 12--13}};
+
+%% the three kinds
+\draw[decorate, decoration={brace, amplitude=5pt}, blue]
+  ($(ar.north west)+(0,0.12)$) -- ($(fl.north east)+(0,0.12)$)
+  node[midway, above=6pt, text=blue] {the density can be computed};
+\draw[decorate, decoration={brace, amplitude=5pt}, grey]
+  ($(ga.north west)+(0,0.12)$) -- ($(ga.north east)+(0,0.12)$)
+  node[midway, above=6pt, text=grey] {samples only};
+\draw[decorate, decoration={brace, amplitude=5pt, mirror}, blue]
+  ($(va.south west)+(0,-0.12)$) -- ($(eb.south east)+(0,-0.12)$)
+  node[midway, below=6pt, text=blue]
+  {the density is bounded from below, or known up to the constant $Z$};
+
+%% how they relate
+\draw[link] (va.east) -- (di.west) node[num, midway, above=3pt] {1};
+\draw[link] (eb.west) -- (di.east) node[num, midway, above=3pt] {2};
+\draw[link] (di.north) -- (fl.south) node[num, pos=0.3, fill=white] {3};
+\node[text=uio, font=\footnotesize, align=center] at (2.4,-1.98)
+  {\textbf{1}\; many latent layers,\\ a fixed encoder};
+\node[text=uio, font=\footnotesize, anchor=west] at (5.55,-1.62)
+  {\textbf{3}\; the deterministic limit is an invertible map};
+\node[text=uio, font=\footnotesize, anchor=west] at (5.55,-2.3)
+  {\textbf{2}\; the score $\nabla_{\bm{x}}\log p=-\nabla_{\bm{x}}E$:
+   $Z$ drops out};
+\end{tikzpicture}
+\end{document}

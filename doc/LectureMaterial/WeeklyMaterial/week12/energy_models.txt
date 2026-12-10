@@ -1,0 +1,101 @@
+=== 1. Energy, partition function and free energy ===
+  M = 9 visible and N = 5 hidden binary units
+  all 2^14 = 16384 joint states:        log Z = 9.806863470178
+  2^9 = 512 visible states and Eq. (15.18): log Z = 9.806863470178
+  largest |F(x) + log sum_h exp(-E(x, h))|: 2.7e-15
+  p(x): largest 0.00703, smallest 0.00046, uniform 0.00195
+  the counting problem (Section 15.1.1), at 1e9 terms per second:
+     M + N    terms       time for one value of Z
+        14     1.6e+04    16 microseconds
+        30     1.1e+09    1.1 seconds
+        40     1.1e+12    18 minutes
+        60     1.2e+18    37 years
+       100     1.3e+30    4e+13 years
+      1284      1e+386    (the age of the universe is 4e17 s)
+
+=== 2. Theorem 15.2: a difference of two expectations ===
+  a general machine, Eq. (15.14): 4 visible and 3 hidden units,
+  21 couplings and 7 fields, 20 data points
+  mean log-likelihood: -2.561954
+  two phases against central differences of log p:
+    couplings J_ij: largest difference 3.4e-09  (size 0.20)
+    fields c_i:     largest difference 1.3e-09  (size 0.20)
+  sums done: positive phase 20 x 2^3 = 160, negative phase 2^7 = 128
+
+=== 3. Markov chains: Metropolis and Gibbs as matrices ===
+  the machine of part 2: 7 units, 128 states; one step = one unit
+               rows sum    detailed     pi T = pi    lambda_2
+               to one      balance
+  Metropolis   2.2e-16     8.7e-19      1.4e-17      0.8986
+  Gibbs        2.2e-16     8.7e-19      6.9e-18      0.9310
+  total-variation distance to pi, start in one state:
+    sweeps     Metropolis     Gibbs
+       1       3.75e-01       5.10e-01
+       5       1.66e-02       5.25e-02
+      10       3.97e-04       4.32e-03
+      20       2.23e-07       2.90e-05
+      40       7.04e-14       1.31e-09
+    Metropolis: decay per step 0.8986; 1/(1 - lambda_2) =  9.9 steps
+    Gibbs:      decay per step 0.9310; 1/(1 - lambda_2) = 14.5 steps
+  a chain that is stationary without detailed balance:
+    lazy cycle on 3 states: |u T - u| = 0.0e+00,
+    detailed balance off by 0.167
+
+=== 4. Gibbs sampling of a correlated Gaussian ===
+  zero means, unit variances, correlation rho;
+  20000 sweeps from (3, -3)
+    rho    sample   lag-1 autocorr.   tau_int            effective
+           cov(a,b) measured  rho^2   measured  theory    samples
+    0.50    0.505    0.257    0.250      1.67     1.67     11868
+    0.90    0.922    0.817    0.810      9.99     9.53      1983
+    0.99    1.059    0.981    0.980    102.59    99.50       193
+
+=== 5. A visible Boltzmann machine learns an Ising model ===
+  3 x 3 periodic lattice, 18 bonds of strength K = 0.3, no field;
+  the machine has all 36 couplings and 9 fields,
+  and does not know the lattice
+     samples    J on the bonds    J elsewhere     KL(true || model)
+                mean     std      mean     std
+         300     0.298   0.083     0.014   0.107      0.08266
+        3000     0.302   0.031     0.000   0.021      0.00787
+       30000     0.300   0.009     0.001   0.009      0.00073
+       exact     0.300   0.000    -0.000   0.000      -0.00000
+  negative phase from 500 Gibbs chains, one sweep per update:
+        3000     0.305   0.029    -0.006   0.028      0.00773
+
+=== 6. What the hidden units buy ===
+  (a) three bits, the four states of even parity, p = 1/4 each
+      largest difference from the first and second moments
+      of the uniform distribution: 0.0e+00
+      visible machine:  KL = 0.6931   (log 2 = 0.6931);
+                        largest |J| = 1.3e-16: it learns nothing
+      N = 1 hidden:  KL = 0.5758   (five starts: 0.5758 to 0.6618)
+      N = 2 hidden:  KL = 0.3470   (five starts: 0.3470 to 0.3471)
+      N = 3 hidden:  KL = 0.0010   (five starts: 0.0010 to 0.0011)
+      N = 4 hidden:  KL = 0.0004   (five starts: 0.0004 to 0.0009)
+      -F(x) of the N = 3 machine as a polynomial in x:
+        fields         -6.65    -8.36    -6.65
+        pairs          15.01    13.30    15.01
+        three-body    -28.42
+  (b) bars and stripes, 3 x 3: 14 patterns of 512 states
+                                     KL      probability on
+                                             the patterns
+      visible,      6000 steps    0.0109     0.9892
+      visible,     60000 steps    0.0010     0.9990
+      N =  2 hidden, 6000 steps    2.4997     0.1087
+      N =  4 hidden, 6000 steps    0.6518     0.7003
+      N =  8 hidden, 6000 steps    0.0064     0.9936
+      N = 16 hidden, 6000 steps    0.0032     0.9968
+
+=== 7. The restricted machine: Theorem 15.7 ===
+  M = 9, N = 5: p(h | x) from the joint distribution against
+  the product of 5 logistic units, Eq. (15.16): 3.1e-16
+  block Gibbs sampling as a 512 x 512 matrix, for the weights c W:
+      c    max |W|   detailed    lambda_2   sweeps to forget,
+                     balance                1/(1 - lambda_2)
+      1     1.08     9.5e-20     0.121657           1.1
+      2     2.17     2.4e-18     0.332905           1.5
+      4     4.34     1.7e-17     0.688876           3.2
+      8     8.68     2.6e-16     0.937242          15.9
+
+total time 23 s

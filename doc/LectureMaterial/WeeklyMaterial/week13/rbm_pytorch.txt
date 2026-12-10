@@ -1,0 +1,36 @@
+=== 1. The surrogate and Eq. (15.20) ===
+  M = 8, N = 4, the machine of Section 15.6.1, one CD-1 step
+  gradient of the surrogate against Eq. (15.20) by hand:
+    W: largest difference 8.7e-16
+    a: largest difference 3.9e-16
+    b: largest difference 5.6e-17
+  the same step with probabilities for v, differentiated through v:
+    |difference| / |gradient with detach| = 0.476, cosine = 0.974
+
+=== 2. Theorem 15.2 by automatic differentiation ===
+  M = 9, N = 5: log p(x) = -F(x) - log Z with Z summed over 512 states,
+  differentiated by PyTorch, against the two phases:
+    W: largest difference 1.1e-16   (size 0.22)
+    a: largest difference 2.2e-16   (size 0.31)
+    b: largest difference 2.2e-16   (size 0.07)
+  log-likelihood: ours -6.425359835072,
+              PyTorch -6.425359835072
+
+=== 3. MNIST: CD-1, CD-10 and persistent CD ===
+  M = 784, N = 128, minibatches of 64, SGD with gamma = 0.05 and
+  momentum 0.5, 5 epochs; log PL on 1000 test images;
+  F: mean free energy of test images, and of 64 chains after
+  1000 sweeps from noise; on: hidden units on in the chains
+    signal   log PL    s/epoch   F(test)  F(chains)    on
+    CD-1     -87.60      1.9     -295.6     144.6    0.001
+    CD-10    -86.93      7.1     -305.0    -286.6    0.390
+    PCD-1    -94.98      1.7     -327.5    -378.6    0.443
+
+=== 4. Persistent CD with a smaller learning rate ===
+  gamma = 0.005 and 40 epochs: gamma x epochs is 0.2, against
+  0.25 in part 3
+    signal   log PL after 10, 20, 30, 40 epochs   F(test)  F(chains)
+    CD-1    -104.36  -94.80  -90.20  -87.44        -294.6     141.9
+    PCD-1   -104.98  -93.81  -89.20  -87.02        -388.7    -387.6
+
+total time 229 s

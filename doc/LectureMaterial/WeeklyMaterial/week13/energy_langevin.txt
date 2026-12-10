@@ -1,0 +1,35 @@
+=== 1. Langevin dynamics with the exact energy ===
+  three Gaussians of standard deviation 0.35, equal weights;
+  4000 chains from N((-1, 0), 1.5^2), run to time t = 10
+     eps    variance inside a cluster    fraction of the chains
+            measured   predicted         in each cluster
+    0.100    0.1563     0.1539         0.600  0.189  0.211
+    0.020    0.1269     0.1277         0.604  0.194  0.203
+    0.005    0.1255     0.1238         0.613  0.184  0.203
+    exact:   0.1225                       0.333  0.333  0.333
+    the start, by nearest cluster:               0.633  0.184  0.183
+
+=== 2. An energy network, maximum likelihood with Langevin chains ===
+  E(x): network 2-64-64-1; 2000 updates, minibatches of 256;
+  negative phase: 20 Langevin steps (eps = 0.01) on chains kept
+  in a buffer of 4096.  Time: 13 s, of which 2000 x 20 x 256
+  = 1.0e7 gradients of E for the chains
+
+=== 3. The same network, denoising score matching ===
+  the cost is |sigma s(x + sigma xi) + xi|^2 with s = -grad E,
+  sigma = 0.3; 2000 updates, minibatches of 256.  Time: 3 s,
+  no chain; the model is of the data smoothed with sigma
+
+=== 4. What the two models have learned ===
+  2000 test points; log-likelihood with Z by quadrature on a grid;
+  cosine between -grad E and the exact score; probability of each
+  cluster (exact: 0.333 each)
+    training   log-lik.   the best   cosine    cluster probabilities
+    ML         -1.9692    -1.8327    0.972     0.253  0.355  0.392
+    DSM        -2.3758    -2.3663    0.993     0.282  0.382  0.336
+  4000 Langevin chains in the trained energies, from the start of
+  part 1 (eps = 0.01, t = 10), fraction in each cluster:
+    ML    0.446  0.250  0.304
+    DSM   0.470  0.254  0.276
+
+total time 22 s
