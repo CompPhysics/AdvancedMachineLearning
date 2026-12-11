@@ -13,8 +13,9 @@
 %% variational autoencoders) and doc/src/week14/LatexFiles/week15.tex
 %% (the 2026 slides from variational autoencoders to diffusion models).
 %% Equation, theorem and section numbers are those of chapter16.tex as
-%% of 2026-12-11 (Eqs. 16.1--16.15, Theorem 16.1, Propositions
-%% 16.2--16.4, Figures 16.1--16.2).
+%% of 2026-12-11, after the revision of that day (Eqs. 16.1--16.15,
+%% Theorem 16.1, Propositions 16.2--16.4, Sections 16.1--16.10 with the
+%% Ising model as Section 16.7, Figures 16.1--16.3).
 %% Figures: seven from week14_figures.py, week14_vae.tex (TikZ) and
 %% the map of week 12.  Every block of program output is copied from
 %% the .txt files of this folder, every listing from the programs.
@@ -89,9 +90,9 @@
         (Sections 16.4 and 16.6)
   \item \textbf{Physics and failures:} the Ising model -- what the
         latent variable finds and what the decoder misses; blurred
-        samples and posterior collapse (Section 16.5)
+        samples and posterior collapse (Sections 16.5 and 16.7)
   \item \textbf{The road ahead:} hierarchical models and the three
-        restrictions which give a diffusion model (Section 16.7)
+        restrictions which give a diffusion model (Section 16.8)
 \end{itemize}
 \textbf{Lab session (08:15--10:00):} project work, and the notebook of
 week 13.\\[3pt]
@@ -1106,7 +1107,8 @@ prior.
 \footnotesize
 $16\times16$ spins, $E=-\sum_{\langle ij\rangle}s_is_j$, sampled at 16
 temperatures from $1.0$ to $4.0$ ($T_c=2.269$).  The network sees the
-configurations and nothing else (the experiment of Wetzel, 2017).
+configurations and nothing else (Wetzel, 2017; Section 16.7 of the
+lecture notes, with the autograd code of the chapter).
 \begin{itemize}
   \item \textbf{The sampler is checked first:} against enumeration of
         the $4\times4$ lattice, and against Onsager's energy
@@ -1237,7 +1239,7 @@ Eq.~(16.15):
 \]
 Theorem 16.1 used nothing about the structure of $\bm{h}$: the bound
 holds for $\bm{h}_{1:T}$ and becomes a sum of $T$ terms.
-\begin{block}{Three restrictions (Section 16.7; Luo, 2022)}
+\begin{block}{Three restrictions (Section 16.8; Luo, 2022)}
 \begin{enumerate}
   \item every $\bm{h}_t$ has the \textbf{dimension of the data}: no
         bottleneck
@@ -1317,8 +1319,8 @@ six minutes).
         convolutional layers of week 8.  Does the energy improve at
         fixed $d_h$?
   \item \textbf{Lecture notes, Chapter 16:} the exercises of
-        Section 16.9, in particular the one on the linear model and
-        probabilistic PCA
+        Section 16.10, in particular those on the linear model and
+        probabilistic PCA and on the Ising model
   \item \textbf{Read} Chapter 17 of the lecture notes, Sections
         17.1--17.3
 \end{enumerate}

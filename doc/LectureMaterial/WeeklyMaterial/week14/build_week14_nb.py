@@ -241,7 +241,7 @@ C.append(md(B(r'''The two terms agree to all decimals shown, and the gradients, 
 # ------------------------------------------------------------------ 9
 C.append(md(B(r'''## 9. Physics: the Ising model
 
-Spin configurations of a $16\times16$ periodic lattice, $E=-\sum_{\langle ij\rangle}s_is_j$, at 16 temperatures from 1.0 to 4.0 around $T_c=2/\log(1+\sqrt2)=2.269$. The variational autoencoder gets the configurations and nothing else: no temperature, no Hamiltonian. The experiment follows Wetzel, Phys. Rev. E 96, 022140 (2017). First the sampler, checked against enumeration of the $4\times4$ lattice and against Onsager's energy.''') + "\n\n" + show(I.metropolis, I.energy)))
+Spin configurations of a $16\times16$ periodic lattice, $E=-\sum_{\langle ij\rangle}s_is_j$, at 16 temperatures from 1.0 to 4.0 around $T_c=2/\log(1+\sqrt2)=2.269$. The variational autoencoder gets the configurations and nothing else: no temperature, no Hamiltonian. The experiment follows Wetzel, Phys. Rev. E 96, 022140 (2017), and is also Section 16.7 of the lecture notes. First the sampler, checked against enumeration of the $4\times4$ lattice and against Onsager's energy.''') + "\n\n" + show(I.metropolis, I.energy)))
 C.append(code('''rng = np.random.default_rng(0)
 temps = np.round(np.linspace(1.0, 4.0, 16), 3)
 S = I.part_1(temps, rng)'''))
@@ -261,7 +261,7 @@ $$
 q(\bm{h}_{1:T}\mid\bm{x})=\prod_{t=1}^{T}q(\bm{h}_t\mid\bm{h}_{t-1}),\qquad p(\bm{x},\bm{h}_{1:T})=p(\bm{h}_T)\prod_{t=1}^{T}p_{\bm{\theta}}(\bm{h}_{t-1}\mid\bm{h}_t).
 $$
 
-Theorem 16.1 holds unchanged. Three restrictions (Section 16.7): every $\bm{h}_t$ has the dimension of the data; the encoder is not learned but a fixed Gaussian which adds a little noise at each step; and the schedule is such that $\bm{h}_T$ is pure noise. Then there is no encoder to train, no bottleneck to collapse and a prior matched by construction, and each step of the decoder undoes a small amount of noise, for which a Gaussian is a good approximation. The price is $T$ network evaluations for one sample. That is a diffusion model, and it is next week.
+Theorem 16.1 holds unchanged. Three restrictions (Section 16.8): every $\bm{h}_t$ has the dimension of the data; the encoder is not learned but a fixed Gaussian which adds a little noise at each step; and the schedule is such that $\bm{h}_T$ is pure noise. Then there is no encoder to train, no bottleneck to collapse and a prior matched by construction, and each step of the decoder undoes a small amount of noise, for which a Gaussian is a good approximation. The price is $T$ network evaluations for one sample. That is a diffusion model, and it is next week.
 
 **Exercises**
 
@@ -270,7 +270,7 @@ Theorem 16.1 holds unchanged. Three restrictions (Section 16.7): every $\bm{h}_t
 3. *A Gaussian decoder.* Use grey-scale MNIST and $p_{\bm{\theta}}(\bm{x}\mid\bm{h})=\mathcal{N}(\bm{g}_{\bm{\theta}}(\bm{h}),\sigma^2\bm{I})$. Show that $\sigma^2$ plays the role of $\beta$, and learn it.
 4. *Warm-up.* Raise $\beta$ linearly from 0 to 1 over the first epochs at $d_h=50$. How many coordinates are active at the end?
 5. *Ising.* (a) Plot the reconstruction term against temperature: does it mark the transition? (b) Give the decoder the temperature as an extra input (a conditional model) and generate at a temperature of your choice. (c) Replace the dense networks by the convolutional layers of week 8. Does the energy improve at fixed $d_h$?
-6. Lecture notes, Chapter 16: the exercises of Section 16.9, in particular the one on the linear model and probabilistic PCA.''')))
+6. Lecture notes, Chapter 16: the exercises of Section 16.10, in particular those on the linear model and probabilistic PCA and on the Ising model.''')))
 
 nbf.write(nb, os.path.join(HERE, "week14.ipynb"))
 print("wrote week14.ipynb with", len(C), "cells")
