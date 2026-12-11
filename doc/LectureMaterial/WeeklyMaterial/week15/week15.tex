@@ -1,0 +1,1169 @@
+%% FYS5429/9429, spring 2027.  Week 15, Friday May 7, 2027.
+%% Diffusion models, part one: from the hierarchical variational
+%% autoencoder to the forward process, its closed-form marginal and
+%% posterior, the bound and the noise-prediction objective, the score,
+%% the continuous limit (the Ornstein-Uhlenbeck process, the
+%% Fokker-Planck equation and the reverse-time equation), ancestral
+%% sampling, and a diffusion model in our own code, in PyTorch and in
+%% Keras on data for which the exact answer is known.
+%% Sources: Chapter 17 of the lecture notes (chapter17.tex, Sections
+%% 17.1-17.3) and its programs in BookPrograms/chapter17_diffusion,
+%% and, from the FYS5429 repository, doc/src/week14/LatexFiles/week15.tex
+%% and doc/src/week15/Latexfiles (week15.tex, diffusionmodels.tex,
+%% add.tex, compare.tex), the 2026 slides on diffusion models.
+%% Equation, theorem and section numbers are those of chapter17.tex as
+%% of 2026-12-11 (Eqs. 17.1-17.20, Proposition 17.1, Theorem 17.2,
+%% Propositions 17.3-17.4, Sections 17.1-17.7).
+%% Figures: six from week15_figures.py and week15_chain.tex (TikZ).
+%% Every block of program output is copied from the .txt files of
+%% this folder, every listing from the programs.
+%% Build:  pdflatex week15.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter17_diffusion/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 15: Diffusion models}
+\subtitle{The forward process and what can be computed exactly, the
+  noise-prediction objective and the score, the differential equations
+  behind the model, and a diffusion model in our own code, in PyTorch
+  and in Keras\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday May 7, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 15}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The forward process:} a fixed chain which turns data
+        into noise; its marginal and its posterior in closed form
+        (Section 17.1)
+  \item \textbf{The objective:} the bound of week 14 for a chain, and
+        why it reduces to predicting the noise; what the best possible
+        prediction is, and why it is a score (Section 17.2)
+  \item \textbf{The differential equations:} the continuous limit is
+        the Langevin equation of week 13; its density obeys the
+        diffusion equation of week 3 with a drift; generation is that
+        equation run backwards
+  \item \textbf{Sampling} with the exact score, and what the number of
+        steps costs (Section 17.3)
+  \item \textbf{The codes:} our own code, PyTorch and Keras, on data
+        for which the exact minimiser is known, so that the error of
+        the network can be measured and not only its cost
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project work, and the notebook of
+week 14.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 17, Sections 17.1--17.3.  Luo,
+\emph{Understanding diffusion models: a unified perspective}; Ho, Jain
+and Abbeel (2020); Foster, Chapter 8.\\[3pt]
+\textbf{Next week, Friday May 14:} faster samplers as solvers of
+differential equations, likelihoods, and applications: MNIST and the
+Ising model.
+\end{frame}
+
+\begin{frame}{Where week 14 ended: three restrictions}
+\small
+A hierarchical variational autoencoder (Eq.~16.15) with a chain
+$\bm{x}_0\equiv\bm{x},\bm{x}_1,\dots,\bm{x}_T$, and three restrictions
+(Section 16.8):
+\begin{enumerate}
+  \item \textbf{Same dimension.}  Every $\bm{x}_t$ is in
+        $\mathbb{R}^{d}$.  No bottleneck, so nothing to collapse
+  \item \textbf{Fixed encoder.}  The forward process $q$ adds a
+        prescribed amount of Gaussian noise.  No $\bm{\phi}$, so no
+        gap from a poor encoder family
+  \item \textbf{Terminal noise.}  The schedule is such that
+        $q(\bm{x}_T\mid\bm{x}_0)\approx\mathcal{N}(\bm{0},\bm{I})$
+        for every $\bm{x}_0$.  The prior matches by construction
+\end{enumerate}
+\vspace{2pt}
+\centering
+\includegraphics[width=0.70\textwidth]{week15_chain}
+\raggedright
+\begin{itemize}
+  \item The whole burden is on the reverse process: \emph{one}
+        network, which must learn to undo one small step of noising,
+        at every noise level
+  \item Week 14 in numbers: the factorised decoder of the variational
+        autoencoder missed about 95 per cent of the energy of the
+        Ising model at $T=4$.  A small step has little to average over
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The forward process and its marginal}
+\small
+One step scales the state down and adds noise, Eq.~(17.1):
+\[
+  q(\bm{x}_t\mid\bm{x}_{t-1})=\mathcal{N}\bigl(\bm{x}_t;\,
+    \sqrt{\alpha_t}\,\bm{x}_{t-1},\,(1-\alpha_t)\bm{I}\bigr),
+  \qquad \alpha_t=1-\beta_t,\quad 0<\beta_t<1 .
+\]
+\begin{block}{Proposition 17.1 (closed-form marginal)}
+With $\bar\alpha_t=\prod_{s=1}^{t}\alpha_s$,
+\[
+  q(\bm{x}_t\mid\bm{x}_0)=\mathcal{N}\bigl(\bm{x}_t;\,
+    \sqrt{\bar\alpha_t}\,\bm{x}_0,\,(1-\bar\alpha_t)\bm{I}\bigr),
+  \quad\text{that is}\quad
+  \bm{x}_t=\sqrt{\bar\alpha_t}\,\bm{x}_0
+    +\sqrt{1-\bar\alpha_t}\,\bm{\epsilon}.\qquad\text{(17.2)}
+\]
+\end{block}
+\textbf{Proof.}  By induction.  If it holds at $t-1$,
+\[
+  \bm{x}_t=\sqrt{\alpha_t}\bigl(\sqrt{\bar\alpha_{t-1}}\,\bm{x}_0
+    +\sqrt{1-\bar\alpha_{t-1}}\,\bm{\epsilon}'\bigr)
+    +\sqrt{1-\alpha_t}\,\bm{\epsilon}''
+  =\sqrt{\bar\alpha_t}\,\bm{x}_0+\bm{\eta},
+\]
+and independent Gaussians add in variance:
+$\alpha_t(1-\bar\alpha_{t-1})+(1-\alpha_t)=1-\bar\alpha_t$.
+\hfill$\square$
+\begin{itemize}
+  \item Arithmetic, not a network: \textbf{any noise level is one step
+        away}.  A minibatch draws $t$ at random and jumps there
+  \item The factor $\sqrt{\alpha_t}$ keeps the variance bounded: with
+        unit-variance data the variance of $\bm{x}_t$ is one at every
+        $t$ (\emph{variance preserving})
+  \item $\mathrm{SNR}(t)=\bar\alpha_t/(1-\bar\alpha_t)$, Eq.~(17.3),
+        falls from $\gg1$ to $\approx0$: the \emph{noise schedule}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The marginal checked, and the schedule}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the schedule and the forward marginal ===
+  x_0 = 2, 20000 chains of Eq. (17.1) against Eq. (17.2), T = 200
+      t   simulated mean / sd      closed form
+     10     1.9705 / 0.1723       1.9703 / 0.1716
+     50     1.4518 / 0.6869       1.4473 / 0.6902
+    100     0.5728 / 0.9543       0.5624 / 0.9597
+    200     0.0158 / 1.0034       0.0131 / 1.0000
+  what is left of the signal at t = T: the last term of the bound,
+  KL( q(x_T | x_0) || N(0, 1) ) for x_0 = 2, and the same for the
+  marginal q(x_T) of the two-Gaussian data of part 3
+    schedule                        abar_T    KL, x_0 = 2   KL, marginal
+    linear, T = 200                 4.3e-05       8.6e-05        2.6e-07
+    linear, T = 1000                4.3e-05       8.6e-05        2.6e-07
+    1e-4 to 0.02, 1000 steps (Ho)   4.0e-05       8.1e-05        2.4e-07
+    cosine, T = 200                 6.1e-08       1.2e-07        3.7e-10
+    1e-4 to 0.02 in 200 steps       1.3e-01       2.7e-01        1.1e-03
+\end{lstlisting}
+\centering
+\includegraphics[width=\textwidth]{week15_forward}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The simulated chain and Eq.~(17.2) agree within the sampling
+        error
+  \item \textbf{Our schedule:} a continuous
+        $\bar\alpha(s)=\exp(-\!\int_0^s\!\beta)$ with
+        $\beta(s)=0.1+19.9\,s$, read off at $s=t/T$.  At $T=1000$ the
+        $\beta_t$ run from $10^{-4}$ to $0.02$ (Ho et al.); at any
+        other $T$ the \emph{total} noise is the same
+  \item \textbf{The last term of the bound,}
+        $D_{\mathrm{KL}}(q(\bm{x}_T\mid\bm{x}_0)\|\mathcal{N})$, is
+        then $10^{-4}$ nats: restriction 3 holds
+  \item Taking the values $10^{-4}$ to $0.02$ with only 200 steps
+        leaves $\bar\alpha_T=0.13$: 0.27 nats in the bound for
+        $x_0=2$.  The \emph{marginal} $q(x_T)$ is still close to
+        normal ($10^{-3}$ nats), which is what a sampler needs
+  \item (b) The cosine schedule (Nichol and Dhariwal) spends its
+        steps more evenly in $\log\mathrm{SNR}$; the linear one
+        destroys the signal early
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The forward posterior}
+\small
+To go back we want $q(\bm{x}_{t-1}\mid\bm{x}_t)$.  It needs the data
+distribution and is intractable.  Given $\bm{x}_0$ as well, it is a
+Gaussian:
+\begin{block}{Theorem 17.2}
+\[
+  q(\bm{x}_{t-1}\mid\bm{x}_t,\bm{x}_0)=\mathcal{N}\bigl(\bm{x}_{t-1};\,
+    \tilde{\bm{\mu}}_t(\bm{x}_t,\bm{x}_0),\,\tilde\beta_t\bm{I}\bigr),
+  \qquad\text{(17.4)}
+\]
+\[
+  \tilde{\bm{\mu}}_t=\frac{\sqrt{\alpha_t}\,(1-\bar\alpha_{t-1})}
+     {1-\bar\alpha_t}\,\bm{x}_t
+   +\frac{\sqrt{\bar\alpha_{t-1}}\,\beta_t}{1-\bar\alpha_t}\,\bm{x}_0,
+  \qquad
+  \tilde\beta_t=\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\,\beta_t .
+  \qquad\text{(17.5)}
+\]
+\end{block}
+\textbf{Proof.}  Bayes and the Markov property:
+$q(\bm{x}_{t-1}\mid\bm{x}_t,\bm{x}_0)\propto
+q(\bm{x}_t\mid\bm{x}_{t-1})\,q(\bm{x}_{t-1}\mid\bm{x}_0)$, and the
+logarithm of the right-hand side is
+\[
+  -\frac{\|\bm{x}_t-\sqrt{\alpha_t}\,\bm{x}_{t-1}\|^{2}}{2(1-\alpha_t)}
+  -\frac{\|\bm{x}_{t-1}-\sqrt{\bar\alpha_{t-1}}\,\bm{x}_0\|^{2}}
+        {2(1-\bar\alpha_{t-1})}+\text{const},
+\]
+a quadratic in $\bm{x}_{t-1}$.  Completing the square: the precision
+is $\alpha_t/(1-\alpha_t)+1/(1-\bar\alpha_{t-1})=1/\tilde\beta_t$, and
+the linear term gives $\tilde{\bm{\mu}}_t$.\hfill$\square$
+\begin{itemize}
+  \item An interpolation between the noisy point and the clean one;
+        $\tilde\beta_t<\beta_t$
+  \item This is the \emph{target} for the reverse step.  A network
+        cannot be given $\bm{x}_0$, but it can be trained to guess it
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Theorem 17.2 checked by quadrature}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. the forward posterior, Theorem 17.2 ===
+  one dimension, x_0 = 1.2, x_t = 0.9: Bayes on a grid of x_{t-1}
+  against Eq. (17.5)
+      t    quadrature mean / var       closed form mean / var
+      5     0.994234 / 1.878e-03       0.994234 / 1.878e-03
+     50     0.909711 / 2.412e-02       0.909711 / 2.412e-02
+    150     0.871986 / 7.212e-02       0.871986 / 7.212e-02
+    200     0.856996 / 9.494e-02       0.856996 / 9.494e-02
+\end{lstlisting}
+\begin{lstlisting}[style=codes]
+def q_sample(x0, i, sch, eps):
+    a = sch.abar[i][:, None]
+    return np.sqrt(a) * x0 + np.sqrt(1 - a) * eps
+
+
+def posterior(xt, x0, i, sch):
+    mean = (np.sqrt(sch.alpha[i]) * (1 - sch.abar_prev[i]) * xt
+            + np.sqrt(sch.abar_prev[i]) * sch.beta[i] * x0)
+    return mean / (1 - sch.abar[i]), sch.beta_tilde[i]
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item Bayes' rule evaluated on a grid of $x_{t-1}$, against the
+        closed form: six digits in the mean and four in the variance,
+        at every noise level
+  \item The whole forward process in code is these two functions and
+        the three arrays $\beta_t$, $\alpha_t$, $\bar\alpha_t$
+  \item \textbf{Why condition on $\bm{x}_0$?}  The bound will compare
+        the model's reverse step with this posterior.  Both are
+        Gaussian, so every term is a closed-form divergence between
+        Gaussians: no Monte Carlo over $\bm{x}_{t-1}$, and a
+        low-variance gradient (the reparameterisation argument of
+        week 14, once more)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[why the factor $\sqrt{\alpha_t}$?]
+\question{Drop the scaling and let
+$\bm{x}_t=\bm{x}_{t-1}+\sqrt{\beta_t}\,\bm{\epsilon}$.  What is the
+marginal now, what does $\bm{x}_T$ look like, and which of the three
+restrictions suffers?  What is the stationary distribution of the chain
+with the scaling?}
+\answer{\begin{itemize}
+  \item \textbf{Without the scaling} the noise accumulates on top of
+        the data: $\bm{x}_t=\bm{x}_0+\sigma_t\bm{\epsilon}$ with
+        $\sigma_t^{2}=\sum_{s\le t}\beta_s$.  The signal is never
+        removed, only buried.  $\bm{x}_T$ is close to
+        $\mathcal{N}(\bm{0},\sigma_T^{2}\bm{I})$ only if
+        $\sigma_T\gg$ the size of the data: a \emph{variance
+        exploding} process.  It works (it is the other standard
+        choice), but the network then sees inputs on very different
+        scales.
+  \item \textbf{With the scaling} a step is
+        $\bm{x}_t=\sqrt{1-\beta_t}\,\bm{x}_{t-1}
+        +\sqrt{\beta_t}\,\bm{\epsilon}$.  If
+        $\bm{x}_{t-1}\sim\mathcal{N}(\bm{0},\bm{I})$ then so is
+        $\bm{x}_t$: the standard normal is stationary, and every
+        starting point is drawn towards it, the mean as
+        $\sqrt{\bar\alpha_t}$.
+  \item This is the discrete Ornstein-Uhlenbeck process: a particle in
+        a harmonic trap in contact with a heat bath.  The forward
+        process is \emph{relaxation to equilibrium}.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}{The bound, term by term}
+\small
+Theorem 16.1 holds for any latent variables.  For the chain it
+decomposes, Eq.~(17.6):
+\[
+  \log p(\bm{x}_0)\ \ge\
+  \underbrace{\mathbb{E}_q\bigl[\log p_{\bm{\theta}}(\bm{x}_0\mid\bm{x}_1)
+    \bigr]}_{\text{reconstruction}}
+  -\sum_{t=2}^{T}\underbrace{\mathbb{E}_q\Bigl[D_{\mathrm{KL}}\bigl(
+     q(\bm{x}_{t-1}\mid\bm{x}_t,\bm{x}_0)\,\|\,
+     p_{\bm{\theta}}(\bm{x}_{t-1}\mid\bm{x}_t)\bigr)\Bigr]}_{
+     \text{denoising matching, }\mathcal{L}_{t-1}}
+  -\underbrace{D_{\mathrm{KL}}\bigl(q(\bm{x}_T\mid\bm{x}_0)\,\|\,
+     p(\bm{x}_T)\bigr)}_{\text{prior matching}} .
+\]
+\begin{itemize}
+  \item \textbf{Prior matching} has no parameters and is $10^{-4}$
+        nats with our schedule
+  \item \textbf{Denoising matching:} choose the model's step Gaussian
+        with the same variance,
+        $p_{\bm{\theta}}(\bm{x}_{t-1}\mid\bm{x}_t)=\mathcal{N}(
+        \bm{\mu}_{\bm{\theta}}(\bm{x}_t,t),\tilde\beta_t\bm{I})$.
+        Two Gaussians with equal variance: the divergence is a
+        squared distance between means, Eq.~(17.7),
+        \[
+          \mathcal{L}_{t-1}=\frac{1}{2\tilde\beta_t}\,\mathbb{E}\bigl\|
+          \tilde{\bm{\mu}}_t(\bm{x}_t,\bm{x}_0)
+          -\bm{\mu}_{\bm{\theta}}(\bm{x}_t,t)\bigr\|^{2} .
+        \]
+  \item Compare week 14: one reconstruction term and one divergence
+        there; here $T-1$ divergences, each for a \emph{small} step,
+        for which a Gaussian $p_{\bm{\theta}}$ is a good model
+  \item Nothing here is specific to images, and nothing has been said
+        yet about the form of $\bm{\mu}_{\bm{\theta}}$
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Predicting the noise}
+\small
+Solve Eq.~(17.2) for
+$\bm{x}_0=(\bm{x}_t-\sqrt{1-\bar\alpha_t}\,\bm{\epsilon})/
+\sqrt{\bar\alpha_t}$ and insert into Eq.~(17.5):
+\begin{block}{Proposition 17.3 (noise parameterisation)}
+\[
+  \tilde{\bm{\mu}}_t=\frac{1}{\sqrt{\alpha_t}}\Bigl(\bm{x}_t
+    -\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\,\bm{\epsilon}\Bigr).
+  \qquad\text{(17.8)}
+\]
+\end{block}
+The network knows $\bm{x}_t$.  All it lacks is $\bm{\epsilon}$, so let
+it predict that: $\bm{\mu}_{\bm{\theta}}$ is Eq.~(17.8) with
+$\bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t)$ for $\bm{\epsilon}$, and
+$\mathcal{L}_{t-1}$ becomes a weighted squared error in the noise.
+Dropping the weight (Ho et al.) gives the objective that is used:
+\begin{block}{Eq.~(17.9)}
+\[
+  \mathcal{L}_{\mathrm{simple}}
+  =\mathbb{E}_{t\sim\mathrm{U}[1,T],\,\bm{x}_0,\,\bm{\epsilon}}\,
+   \bigl\|\bm{\epsilon}-\bm{\epsilon}_{\bm{\theta}}\bigl(
+     \sqrt{\bar\alpha_t}\,\bm{x}_0+\sqrt{1-\bar\alpha_t}\,\bm{\epsilon},
+     \,t\bigr)\bigr\|^{2}.
+\]
+\end{block}
+\begin{itemize}
+  \item \textbf{The training loop:} take a data point, draw a noise
+        level, add that much noise, regress on the noise that was
+        added.  A least-squares regression, as in week 1
+  \item No chain is simulated during training, and no sampling from
+        the model: compare the Gibbs chains of week 13
+  \item Equivalent targets: $\hat{\bm{x}}_0$, or the ``velocity''
+        $\bm{v}=\sqrt{\bar\alpha_t}\,\bm{\epsilon}
+        -\sqrt{1-\bar\alpha_t}\,\bm{x}_0$; they differ in
+        conditioning, not in content (next week)
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{What the objective asks of the network}
+\begin{columns}[T]
+\begin{column}{0.51\textwidth}
+\begin{lstlisting}[style=out]
+=== 4. what the objective asks of the network ===
+  E[eps | x_t] by quadrature over x_0 against -sqrt(1 - abar_t) times
+  the score of p_t, Proposition 17.4 (two Gaussians, T = 200)
+      t     x_t    E[eps | x_t]   -sqrt(1-abar) score     difference
+     10    -1.3     0.338500440         0.338500440        3.9e-16
+     10     0.2    -1.119962754        -1.119962754        6.7e-16
+     60     0.5     0.130420701         0.130420701        0.0e+00
+    120    -0.4    -0.412049700        -0.412049700        2.8e-16
+    200     1.0     0.999248064         0.999248064        5.6e-16
+  the smallest value Eq. (17.9) can take at the level t, E Var(eps | x_t),
+  from 400000 draws:
+      t              1      10      50     100     150     200
+      floor     0.9875  0.6740  0.4593  0.0912  0.0040  0.0001
+  mean over t: 0.2045; a cost of zero is not attainable
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+A squared error is minimised by the conditional mean:
+\[
+  \bm{\epsilon}^{\star}(\bm{x}_t,t)
+  =\mathbb{E}\bigl[\bm{\epsilon}\mid\bm{x}_t\bigr].
+\]
+\begin{itemize}
+  \item The network cannot know which $\bm{\epsilon}$ was added: many
+        pairs $(\bm{x}_0,\bm{\epsilon})$ give the same $\bm{x}_t$.  It
+        can only learn their average
+  \item For a mixture of Gaussians that average is a closed form, and
+        quadrature over $x_0$ confirms it to $10^{-15}$
+  \item \textbf{The cost has a floor,}
+        $\mathbb{E}\,\mathrm{Var}(\bm{\epsilon}\mid\bm{x}_t)$: almost
+        one at $t=1$, where the noise is too small to be told from
+        the data, and zero at $t=T$, where $\bm{x}_t$ \emph{is} the
+        noise.  Its mean over $t$ is $0.20$ here
+  \item A training curve that flattens at $0.2$ has not failed.  What
+        matters is the distance to the floor,
+        $\mathbb{E}\|\bm{\epsilon}_{\bm{\theta}}
+        -\bm{\epsilon}^{\star}\|^{2}$ -- which only data with a known
+        answer let us measure
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Noise prediction is score estimation}
+\small
+\begin{block}{Proposition 17.4}
+\[
+  \nabla_{\bm{x}_t}\log q(\bm{x}_t\mid\bm{x}_0)
+  =-\frac{\bm{x}_t-\sqrt{\bar\alpha_t}\,\bm{x}_0}{1-\bar\alpha_t}
+  =-\frac{\bm{\epsilon}}{\sqrt{1-\bar\alpha_t}},
+  \qquad\text{(17.10)}
+\]
+and therefore
+$\ \nabla_{\bm{x}}\log p_t(\bm{x})
+=-\,\mathbb{E}[\bm{\epsilon}\mid\bm{x}_t=\bm{x}]\,/\sqrt{1-\bar\alpha_t}$:
+the minimiser of Eq.~(17.9) is the \emph{score} of the noisy data
+distribution $p_t$, up to a known factor.
+\end{block}
+\textbf{Proof.}  The first line is the derivative of the Gaussian
+log-density (17.2).  For the second,
+$p_t(\bm{x})=\int q(\bm{x}\mid\bm{x}_0)\,p(\bm{x}_0)\,d\bm{x}_0$, so
+$\nabla\log p_t=\mathbb{E}_{q(\bm{x}_0\mid\bm{x}_t)}[\nabla\log
+q(\bm{x}_t\mid\bm{x}_0)]$ (Vincent, 2011).\hfill$\square$
+\begin{itemize}
+  \item The score is the gradient of a log-density: it does not
+        contain the normalisation.  It was the object of the
+        energy-based models of week 13, where
+        $\nabla\log p=-\nabla E$ drove the Langevin sampler
+  \item Week 13 needed samples of the model to train (contrastive
+        divergence).  Here the score is learned by \emph{regression},
+        from data with noise added: denoising score matching
+  \item A diffusion model is a denoising autoencoder (week 10) trained
+        at all noise levels at once, with a sampler attached
+  \item The network $\bm{s}_{\bm{\theta}}=-\bm{\epsilon}_{\bm{\theta}}/
+        \sqrt{1-\bar\alpha_t}$ points towards higher density of the
+        noisy data: ``which way is less noisy''
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The continuous limit: three differential equations}
+\small
+Let $T\to\infty$ with $\beta_t=\beta(s)\,ds$, $s=t/T\in[0,1]$.  The
+chain becomes a stochastic differential equation, Eq.~(17.11):
+\[
+  d\bm{x}=-\tfrac12\beta(s)\,\bm{x}\,ds+\sqrt{\beta(s)}\,d\bm{W}_s .
+\]
+\begin{itemize}
+  \item This is the Langevin equation of week 13 for the energy
+        $E(\bm{x})=\tfrac12\|\bm{x}\|^{2}$: the Ornstein-Uhlenbeck
+        process, with a clock that runs at the rate $\beta(s)$
+\end{itemize}
+Its density $p(\bm{x},s)$ obeys the \textbf{Fokker-Planck equation}
+\[
+  \frac{\partial p}{\partial s}
+  =\frac{\beta(s)}{2}\Bigl[\nabla\!\cdot(\bm{x}\,p)+\nabla^{2}p\Bigr],
+\]
+\begin{itemize}
+  \item the diffusion equation of week 3 with a drift towards the
+        origin.  Its solution from the data distribution is the family
+        $p_t$ whose score the network learns
+\end{itemize}
+Anderson (1982): the same process, run backwards in time, is
+Eq.~(17.12),
+\[
+  d\bm{x}=\Bigl[-\tfrac12\beta(s)\,\bm{x}
+    -\beta(s)\,\nabla_{\bm{x}}\log p(\bm{x},s)\Bigr]ds
+    +\sqrt{\beta(s)}\,d\bar{\bm{W}}_s .
+\]
+\begin{itemize}
+  \item The only unknown is the score.  \textbf{Generation is the
+        solution of a differential equation} whose coefficient was
+        learned by regression; Eq.~(17.13) below is one way of
+        discretising it
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The Fokker-Planck equation, solved}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. the continuous limit: the Fokker-Planck equation ===
+  dp/ds = beta(s)/2 [ d/dx (x p) + d2p/dx2 ], s in [0, 1], p(x, 0) the
+  density of the data (two Gaussians); Crank-Nicolson, 2401 points
+  on [-6, 6], 2000 time steps, against the exact mixture with
+  abar(s) = exp(-int_0^s beta)
+       s     abar(s)   max |p - exact|   integral of p   KL(p_s || N(0, 1))
+    0.10    8.96e-01        5.75e-06      1.00000000          0.397623
+    0.25    5.24e-01        1.15e-06      1.00000000          0.030770
+    0.50    7.91e-02        6.21e-07      0.99999997          0.000569
+    1.00    4.32e-05        6.90e-07      0.99999971          0.000000
+  the divergence to the normal distribution decreases at every one of
+  the 2000 steps: True
+\end{lstlisting}
+\centering
+\includegraphics[width=\textwidth]{week15_fokkerplanck}
+\end{column}
+\begin{column}{0.46\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The Crank-Nicolson scheme of the diffusion equation, with the
+        drift term added: a tridiagonal system per time step
+  \item The data are two Gaussians, so the exact solution is known at
+        all times: the mixture with means $\sqrt{\bar\alpha}\,m_k$ and
+        variance $\bar\alpha s^{2}+1-\bar\alpha$.  The solver agrees
+        to $10^{-6}$ and conserves the norm
+  \item \textbf{An H-theorem:} the divergence to the equilibrium
+        distribution decreases at every step.  The forward process
+        loses the information about the data monotonically; at $s=1$
+        nothing is left to six decimals
+  \item A physics-informed network (weeks 3--4) could solve the same
+        equation.  The diffusion model does something else: it learns
+        $\nabla\log p$ of the solution \emph{from samples}, never
+        seeing the equation
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Sampling: the reverse chain}
+\small
+Start from $\bm{x}_T\sim\mathcal{N}(\bm{0},\bm{I})$ and apply the
+model's reverse step $T$ times, Eq.~(17.13):
+\[
+  \bm{x}_{t-1}=\frac{1}{\sqrt{\alpha_t}}\Bigl(\bm{x}_t
+    -\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\,
+     \bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t)\Bigr)
+    +\sigma_t\,\bm{z},\qquad \bm{z}\sim\mathcal{N}(\bm{0},\bm{I}),
+\]
+with $\bm{z}=\bm{0}$ at the last step (\emph{ancestral} or DDPM
+sampling).
+\begin{itemize}
+  \item The mean is Eq.~(17.8) with the predicted noise.  In terms of
+        the score it reads
+        $\bm{x}_t+\tfrac12\beta_t\bm{x}_t+\beta_t\bm{s}_{\bm{\theta}}$
+        to first order in $\beta_t$: \textbf{one Euler-Maruyama step
+        of the reverse equation (17.12)}
+  \item \textbf{The variance $\sigma_t^{2}$:} the bound was derived
+        with $\tilde\beta_t$, which is exact if the data are a single
+        point.  $\sigma_t^{2}=\beta_t$ is exact if the data are
+        $\mathcal{N}(\bm{0},\bm{I})$.  The truth lies between, and
+        both become the same as $T\to\infty$
+  \item $T$ evaluations of the network for one sample.  This is the
+        price of the small steps, and the subject of next week
+  \item Compare the generators so far: a Gibbs chain with unknown
+        mixing time (weeks 12--13), one forward pass (week 14), a
+        chain of \emph{fixed} length $T$ here, which starts from an
+        exact sample of its initial distribution
+\end{itemize}
+\end{frame}
+
+\begin{insight}[is the network needed?]
+\question{For the two Gaussians we know $\nabla\log p_t$ exactly.  Run
+Eq.~(17.13) with it and no network is involved.  Is the result an
+exact sample of the data distribution?  If not, where does the error
+come from -- and what, then, does the network stand in for?}
+\answer{\begin{itemize}
+  \item \textbf{Not exact.}  The true reverse step
+        $q(\bm{x}_{t-1}\mid\bm{x}_t)$ is a mixture over the possible
+        $\bm{x}_0$, not a Gaussian.  A Gaussian step with the right
+        mean is correct only in the limit of small $\beta_t$: the
+        error is that of a numerical method for a differential
+        equation, and it is controlled by the number of steps (next
+        slide).
+  \item \textbf{The network stands in for the data distribution.}
+        The exact score here is a formula in the means and widths of
+        the mixture, that is, in the parameters of $p(\bm{x}_0)$.  For
+        real data there is no such formula, and
+        $\bm{\epsilon}_{\bm{\theta}}$ is the only place where the data
+        are stored.
+  \item Two errors, then, which we can separate on this problem: the
+        \emph{discretisation} of the reverse equation, and the
+        \emph{approximation} of the score.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}[fragile]{Sampling with the exact score: what the steps cost}
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+\begin{lstlisting}[style=out]
+=== 5. sampling with the exact score ===
+  Eq. (17.13) with eps_theta replaced by E[eps | x_t]: no network.
+  20000 samples, Kolmogorov-Smirnov distance to the data distribution
+  20000 data points themselves:      0.0074
+  variance of a step:                      beta_tilde_t     beta_t
+    linear, T = 10                            0.1189       0.0431
+    linear, T = 20                            0.0747       0.0266
+    linear, T = 50                            0.0343       0.0150
+    linear, T = 200                           0.0241       0.0105
+    linear, T = 1000                          0.0064       0.0051
+    1e-4 to 0.02 in 200 steps                 0.0097       0.0037
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item No network: the only error is the discretisation
+  \item With $\tilde\beta_t$ the distance falls from $0.12$ at 10
+        steps to the sampling noise ($0.006$) at 1000.  At $T=200$ it
+        is $0.024$, four times the noise
+  \item $\sigma_t^{2}=\beta_t$ is better at every $T$ for these data
+        (variance of order one): the samples with $\tilde\beta_t$ are
+        too narrow
+\end{itemize}
+\end{column}
+\begin{column}{0.53\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week15_sample1d}
+\footnotesize
+\begin{itemize}
+  \item 200 small steps with $\bar\alpha_T=0.13$ (last row) do well:
+        small steps matter more to the sampler than the last digit of
+        restriction 3
+  \item (b) is the network of the next slides: its distance,
+        $0.025$, is that of the exact score at the same $T$.
+        \textbf{The limit here is the sampler, not the network}
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The diffusion model in our own code (\texttt{diffusion\_own.py})}
+\begin{columns}[T]
+\begin{column}{0.60\textwidth}
+\begin{lstlisting}[style=codes]
+class EpsNet:
+    """eps_theta(x_t, t): dense layers (week 8) on x_t and
+    features of t."""
+
+def forward(self, xt, i, T):
+    h = np.concatenate([xt, time_features(i, T, self.n_freq)],
+                       axis=1)
+    for layer in self.layers:
+        h = layer.forward(h)
+    return h
+
+def cost_and_gradients(self, x0, i, eps, sch):
+    xt = q_sample(x0, i, sch, eps)
+    diff = self.forward(xt, i, sch.T) - eps
+    d = 2 * diff / len(x0)
+    for layer in reversed(self.layers):
+        d = layer.backward(d)
+    return float(np.sum(diff ** 2) / len(x0))
+
+def ddpm_sample(eps_fn, n, d, sch, rng, keep=None, var="tilde"):
+    sigma = np.sqrt(sch.beta_tilde if var == "tilde" else sch.beta)
+    x = rng.standard_normal((n, d))
+    path = [x[:keep].copy()] if keep else None
+    for i in reversed(range(sch.T)):
+        e = eps_fn(x, i)
+        x = (x - sch.beta[i] / np.sqrt(1 - sch.abar[i]) * e)
+        x = x / np.sqrt(sch.alpha[i])
+        if i > 0:
+            x = x + sigma[i] * rng.standard_normal(x.shape)
+        if keep:
+            path.append(x[:keep].copy())
+    return (x, np.array(path)) if keep else x
+\end{lstlisting}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The network is the dense network of the first weeks: its
+        input is $\bm{x}_t$ and twelve features
+        $\sin,\cos(\tfrac{\pi}{2}2^{j}t/T)$ of the step
+  \item The cost is a squared error; the backward pass is the one of
+        week 1.  All that is new is \emph{what} is regressed on what
+  \item $t$ and $\bm{\epsilon}$ are arguments, so the gradient can be
+        checked and the three codes compared
+  \item \texttt{ddpm\_sample} takes any function
+        $\bm{\epsilon}(\bm{x},t)$: the network, or the exact
+        minimiser
+  \item Training draws fresh data, a level and a noise for every
+        batch; Adam with the learning rate on half a cosine
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The network in one dimension}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 6. the network in one dimension ===
+  gradient of Eq. (17.9) against central differences (16 hidden
+  units, a batch of 6): 2.1e-10 of the largest component
+  3 hidden layers of 64 units (tanh), 8000 updates of 256 points, 6 s
+  cost, mean over 100 updates:  first 0.3216   last ten 0.2058   floor 0.2045
+  root mean square of eps_theta - E[eps | x_t] over x_t ~ p_t:
+      t              1      10      50     100     150     200
+      error     0.0801  0.0414  0.0318  0.0199  0.0218  0.0282
+  mean of the squared error over t: 0.0006 (the cost minus its floor)
+  20000 samples with the network: KS distance 0.0248
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The gradient agrees with differences to $10^{-10}$
+  \item The cost goes from $0.32$ to $0.206$; the floor is $0.2045$.
+        The part that can be learned is the difference: $0.0006$ at
+        the end
+\end{itemize}
+\end{column}
+\begin{column}{0.45\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week15_score}
+\footnotesize
+\begin{itemize}
+  \item (a) At $t=10$ the minimiser has a sharp step between the two
+        Gaussians: \emph{which of them did $x_t$ come from?}  The
+        network rounds it.  At large $t$ it is nearly the straight
+        line $\epsilon\approx x_t$
+  \item (b) The error is largest at small $t$, where the floor is
+        highest: there is least to learn there, and it is hardest
+  \item Samples: KS distance $0.025$, the value of the exact score
+        with the same 200 steps
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A ring of eight Gaussians}
+\begin{columns}[T]
+\begin{column}{0.51\textwidth}
+\begin{lstlisting}[style=out]
+=== 7. a ring of eight Gaussians in two dimensions ===
+  energy distance between 2000 samples and 2000 data points
+    two sets of data points             0.00233
+    exact score, 200 steps              0.00145
+    our network, 16000 updates (33 s)    0.00099
+  cost, last ten blocks 0.4052; squared error to the minimiser 0.0027
+  samples of the network: fraction within 3 sigma of a centre 0.983
+  (data: 0.989); samples per centre, smallest and largest: 238, 266 of 2000
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item Eight separated modes: the test on which a Gibbs chain or a
+        Langevin sampler started in one mode fails (week 13).  The
+        reverse chain starts from noise and \emph{decides late}: the
+        paths in (b) wander before they commit
+  \item All modes found, with 238 to 266 samples of 2000 each (250
+        expected), and $98\,\%$ of the samples within three standard
+        deviations of a centre
+  \item The three codes: the same picture, and errors against the
+        exact minimiser of $10^{-3}$ over most levels (f)
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week15_ring}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The same model in PyTorch (\texttt{diffusion\_pytorch.py})}
+\begin{columns}[T]
+\begin{column}{0.60\textwidth}
+\begin{lstlisting}[style=codes]
+class EpsNet(nn.Module):
+
+    def __init__(self, d, hidden=64, depth=3, n_freq=6):
+        super().__init__()
+        self.n_freq = n_freq
+        layers, n = [], d + 2 * n_freq
+        for _ in range(depth):
+            layers += [nn.Linear(n, hidden), nn.Tanh()]
+            n = hidden
+        self.net = nn.Sequential(*layers, nn.Linear(n, d))
+
+    def forward(self, xt, i, T):
+        s = (i.to(xt.dtype)[:, None] + 1) / T
+        ang = 0.5 * math.pi * s * 2.0 ** torch.arange(self.n_freq)
+        return self.net(torch.cat([xt, ang.sin(), ang.cos()], 1))
+
+def cost(model, x0, i, eps, abar):
+    a = abar[i][:, None]
+    xt = a.sqrt() * x0 + (1 - a).sqrt() * eps      # Eq. (17.2)
+    return ((model(xt, i, len(abar)) - eps) ** 2).sum(1).mean()
+
+@torch.no_grad()
+def sample(model, n, d, sch, var="tilde"):
+    beta, abar = sch.beta, sch.abar
+    sigma = np.sqrt(sch.beta_tilde if var == "tilde" else beta)
+    x = torch.randn(n, d)
+    for i in reversed(range(sch.T)):
+        e = model(x, torch.full((n,), i), sch.T)
+        x = (x - beta[i] / math.sqrt(1 - abar[i]) * e)
+        x = x / math.sqrt(1 - beta[i])
+        if i > 0:
+            x = x + sigma[i] * torch.randn_like(x)
+    return x.numpy().astype(float)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize
+\begin{itemize}
+  \item \texttt{cost} is Eq.~(17.9) in three lines; \texttt{backward}
+        does the rest
+  \item \texttt{sample} runs under \texttt{no\_grad}: generation is
+        $T$ forward passes, nothing is differentiated
+  \item The training loop (not shown) draws the level with
+        \texttt{randint} and the noise with \texttt{randn\_like}
+  \item For images the dense layers are replaced by a U-Net and the
+        features of $t$ are added to every block: next week
+  \item The library \texttt{diffusers} packages exactly these pieces:
+        a scheduler (the arrays and the step) and a model
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What the size of the network and the length of training buy}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the ring: size of the network and length of training ===
+  T = 200, batches of 256, Adam; 'error' is the mean over t of the
+  squared distance to the exact minimiser, 'near' the fraction of 2000
+  samples within 3 sigma of a centre (data: 0.989), 'per centre' the
+  smallest and largest number of samples at a centre (ideal: 250)
+    hidden  updates  decay    cost   error   energy dist.   near   per centre     s
+       64     8000   no    0.4231  0.0159      0.00353   0.965    202 - 331     10
+      128     8000   no    0.4205  0.0185      0.01528   0.967    186 - 306     11
+      128     8000   yes   0.4034  0.0025      0.00309   0.983    219 - 282     11
+      128    24000   yes   0.4054  0.0012      0.00267   0.989    223 - 279     38
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 2. two moons ===
+  128 hidden units, 24000 updates with decay (40 s); cost 0.4519
+  energy distance to 2000 data points:
+    two sets of data points    0.00214
+    samples of the network     0.00132
+\end{lstlisting}
+\centering
+\includegraphics[width=0.72\textwidth]{week15_moons}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\begin{itemize}
+  \item \textbf{The cost hardly moves:} $0.42$ to $0.40$ between the
+        worst and the best run.  The floor is about $0.40$
+  \item \textbf{The error does:} from $0.016$--$0.019$ without decay
+        to $0.0012$, more than a factor 10, and with it the fraction
+        of samples near a centre, from $0.965$ to the value of the
+        data, $0.989$
+  \item Letting the learning rate decay to zero is worth more than
+        doubling the width: the gradient of Eq.~(17.9) is noisy (a
+        random level and a random noise per point), and a constant
+        step keeps the weights jittering
+  \item Two moons: no exact answer, so only the samples can be
+        judged.  The energy distance is at the level of two sets of
+        data points
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The same model in Keras (\texttt{diffusion\_keras.py})}
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\begin{lstlisting}[style=codes]
+def call(self, xt, i):
+    s = (ops.cast(i, xt.dtype)[:, None] + 1) / self.T
+    freq = 2.0 ** ops.arange(self.n_freq, dtype=xt.dtype)
+    ang = 0.5 * np.pi * s * freq
+    return self.net(ops.concatenate(
+        [xt, ops.sin(ang), ops.cos(ang)], axis=1))
+
+def cost(self, x0, i, eps):
+    a = ops.take(self.abar, i)[:, None]
+    xt = ops.sqrt(a) * x0 + ops.sqrt(1 - a) * eps
+    return ops.mean(ops.sum((self(xt, i) - eps) ** 2, axis=1))
+
+def train_step(self, x0):
+    n = ops.shape(x0)[0]
+    i = keras.random.randint((n,), 0, self.T, seed=self.noise)
+    eps = keras.random.normal(ops.shape(x0), seed=self.noise)
+    with tf.GradientTape() as tape:
+        c = self.cost(x0, i, eps)
+    grads = tape.gradient(c, self.trainable_variables)
+    self.optimizer.apply_gradients(
+        zip(grads, self.trainable_variables))
+    self.mean_cost.update_state(c)
+    return {"cost": self.mean_cost.result()}
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 1. the ring with Keras ===
+  128 hidden units, 30 epochs of 800 batches of 256 (24000 updates),
+  Adam with the learning rate on half a cosine from 0.002 to zero
+  cost, mean of the last epoch 0.4047; squared distance to the minimiser 0.0022
+  energy distance to the data 0.00166; within 3 sigma of a centre 0.986
+  43 s
+\end{lstlisting}
+\end{column}
+\begin{column}{0.41\textwidth}
+\footnotesize
+\begin{itemize}
+  \item As for the variational autoencoder, the cost is not a function
+        of a prediction and a target, so \texttt{train\_step} is
+        written by hand: it draws the level and the noise, and the
+        only data given to \texttt{fit} are the points $\bm{x}_0$
+  \item A \texttt{Mean} metric averages the cost over the epoch;
+        returning the raw value would report the last batch only
+  \item The same numbers as PyTorch: cost $0.405$, error $0.002$,
+        $98.6\,\%$ of the samples near a centre
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Three codes, one function; and a first look at fewer steps}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\begin{lstlisting}[style=out]
+=== the three codes with the same weights, levels and noise ===
+  64 points of the ring, 3 hidden layers of 32 units, double precision
+                      cost of Eq. (17.9)
+    our own code      3.525754673172535
+    PyTorch           3.525754673172535
+    Keras             3.525754673172535
+  largest difference of the gradients to our own code:
+    layer        PyTorch      Keras
+    W1          2.2e-16    2.6e-16
+    b1          1.7e-16    1.1e-16
+    W2          1.7e-16    2.2e-16
+    b2          1.1e-16    1.7e-16
+    W3          1.1e-16    1.7e-16
+    b3          1.1e-16    2.8e-16
+    W4          3.3e-16    5.6e-16
+    b4          1.1e-16    1.1e-16
+  largest gradient component: 1.184
+\end{lstlisting}
+\end{column}
+\begin{column}{0.57\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. the variance of a reverse step ===
+  the ring network of part 1 (128 units, 24000 updates), sampled with
+  fewer steps: T' steps use every (200 / T')-th noise level
+    steps   beta_tilde_t: energy dist.  near     beta_t: energy dist.  near
+      200                     0.00267  0.989               0.00256  0.974
+      100                     0.00198  0.992               0.00160  0.966
+       50                     0.00196  0.979               0.00211  0.951
+       25                     0.00306  0.947               0.00222  0.909
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item With the same weights, levels and noise the three codes give
+        the same cost to all digits and the same gradients to
+        $10^{-16}$
+  \item \textbf{Fewer steps with the same network:} the network was
+        trained at 200 levels; a sampler may use every second, fourth
+        or eighth of them.  100 or 50 steps cost nothing here, 25
+        begin to show
+  \item The objective depends only on the marginals
+        $q(\bm{x}_t\mid\bm{x}_0)$: \emph{training and sampling are
+        decoupled}.  Next week exploits this fully
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[how do you know that training has worked?]
+\question{On real data the exact minimiser is unknown.  The cost
+flattens at a value you cannot interpret, and between a poor and a good
+network it differs in the second decimal.  How would you monitor the
+training of a diffusion model, and how would you compare two of them?}
+\answer{\begin{itemize}
+  \item \textbf{Not by the cost alone.}  Its floor is unknown and
+        dominates.  At best compare costs \emph{level by level} on
+        held-out data: a network that is better at every $t$ is
+        better.
+  \item \textbf{By the samples,} with a statistic of the kind used
+        today (energy distance; for images the Fr\'echet distance in
+        the feature space of a classifier), and for physics with
+        observables: next week the energy and the magnetisation of
+        generated Ising configurations.
+  \item \textbf{By the bound.}  The weighted sum of the
+        $\mathcal{L}_{t-1}$ is a bound on $\log p$ in nats, comparable
+        between models and with the variational autoencoder of week
+        14; and the model has an exact likelihood as well (next week).
+  \item \textbf{By a problem with a known answer first.}  Every
+        number on today's slides that says ``error'' needed one.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}{The variational autoencoder and the diffusion model, side by side}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{p{0.20\textwidth}p{0.35\textwidth}p{0.37\textwidth}}
+\hline
+ & \textbf{Variational autoencoder} & \textbf{Diffusion model}\\
+\hline
+Latent variables & one $\bm{h}$, $d_h<d$ &
+  $\bm{x}_1,\dots,\bm{x}_T$, each of dimension $d$\\
+Encoder & learned, $q_{\bm{\phi}}(\bm{h}\mid\bm{x})$ &
+  fixed, Eq.~(17.1)\\
+Decoder & $p_{\bm{\theta}}(\bm{x}\mid\bm{h})$, one large step &
+  $p_{\bm{\theta}}(\bm{x}_{t-1}\mid\bm{x}_t)$, $T$ small steps, one
+  network\\
+Bound & reconstruction $-$ one divergence &
+  reconstruction $-$ $T-1$ divergences $-$ prior term\\
+What is learned & two networks, jointly &
+  $\bm{\epsilon}_{\bm{\theta}}$: the score of the noisy data\\
+Gap to $\log p$ & Gaussian $q_{\bm{\phi}}$ is not the posterior &
+  Gaussian reverse step, exact as $\beta_t\to0$\\
+Failure & blur; posterior collapse &
+  none of the two; discretisation error\\
+Sampling & one forward pass & $T$ forward passes\\
+Code of a data point & $\bm{\mu}_{\bm{\phi}}(\bm{x})$, low-dimensional
+  & none of lower dimension\\
+\hline
+\end{tabular}
+\vspace{6pt}
+\begin{itemize}
+  \item Each restriction of week 14 removed one difficulty and the
+        last line is the price: there is no compressed representation.
+        \emph{Latent diffusion} restores it by running the diffusion
+        in the latent space of an autoencoder (next week)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Summary}
+\small
+\begin{itemize}
+  \item A diffusion model is a hierarchical variational autoencoder
+        with a fixed encoder, no bottleneck and a prior matched by
+        construction
+  \item The forward process is arithmetic:
+        $\bm{x}_t=\sqrt{\bar\alpha_t}\,\bm{x}_0
+        +\sqrt{1-\bar\alpha_t}\,\bm{\epsilon}$, and its posterior
+        given $\bm{x}_0$ is a Gaussian.  Both checked
+  \item The bound reduces to
+        $\mathcal{L}_{\mathrm{simple}}=\mathbb{E}\|\bm{\epsilon}
+        -\bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t)\|^{2}$: add noise,
+        predict the noise
+  \item Its minimiser is $\mathbb{E}[\bm{\epsilon}\mid\bm{x}_t]$, the
+        score of the noisy data up to a factor.  The cost has a floor
+        ($0.20$ for our two Gaussians); what is learned is the
+        distance to it
+  \item In continuous time: an Ornstein-Uhlenbeck process, a
+        Fokker-Planck equation for its density (solved to $10^{-6}$),
+        and a reverse-time equation whose only unknown is the score
+  \item Sampling is the numerical solution of that equation.  With
+        the exact score the error is the discretisation: KS distance
+        $0.024$ at 200 steps, $0.006$ at 1000
+  \item Our own code, PyTorch and Keras agree to $10^{-16}$ in the
+        gradients, find all eight modes of the ring, and reach an
+        error of $10^{-3}$ against the exact minimiser.  The decay of
+        the learning rate matters more than the width
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab work for Friday May 14}
+\small
+The notebook \texttt{week15.ipynb} runs every program of today (about
+four minutes).
+\begin{enumerate}
+  \item \textbf{Checks.}  Run \texttt{diffusion\_own.py}.  Replace the
+        variance in \texttt{posterior} by $\beta_t$ and see which
+        check finds it
+  \item \textbf{The schedule.}  Train the one-dimensional network with
+        the cosine schedule.  Compare the error by level and the KS
+        distance of the samples with the linear schedule
+  \item \textbf{The Fokker-Planck equation.}  \emph{(a)} Replace the
+        Crank-Nicolson scheme by the explicit scheme and find the
+        largest stable time step.  \emph{(b)} Compute the score from
+        the numerical solution, $\partial_x\log p$, and use it in
+        \texttt{ddpm\_sample}.  \emph{(c)} Solve the equation with the
+        physics-informed network of week 3
+  \item \textbf{Predicting $\bm{x}_0$.}  Train a network to predict
+        $\bm{x}_0$ in place of $\bm{\epsilon}$.  What is its exact
+        minimiser for the two Gaussians, and where is its error
+        largest?
+  \item \textbf{Variance exploding.}  Implement
+        $\bm{x}_t=\bm{x}_0+\sigma_t\bm{\epsilon}$ with $\sigma_t$
+        geometric between $0.01$ and $10$, derive the reverse step,
+        and sample the ring
+  \item \textbf{Lecture notes, Chapter 17:} the warm-up exercises of
+        Section 17.7 on the forward process and the objective
+  \item \textbf{Read} Chapter 17, Sections 17.3--17.5
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\scriptsize
+\begin{itemize}
+  \item Lecture notes, Chapter 17; D.~Foster, \emph{Generative Deep
+        Learning}, 2nd ed.\ (2023), Chapter 8; S.~J.~D.~Prince,
+        \emph{Understanding Deep Learning} (2023), Chapter 18
+  \item J.~Sohl-Dickstein, E.~Weiss, N.~Maheswaranathan and
+        S.~Ganguli, \emph{Deep unsupervised learning using
+        nonequilibrium thermodynamics}, ICML (2015), arXiv:1503.03585
+  \item J.~Ho, A.~Jain and P.~Abbeel, \emph{Denoising diffusion
+        probabilistic models}, NeurIPS (2020), arXiv:2006.11239
+  \item A.~Q.~Nichol and P.~Dhariwal, \emph{Improved denoising
+        diffusion probabilistic models}, ICML (2021),
+        arXiv:2102.09672
+  \item P.~Vincent, \emph{A connection between score matching and
+        denoising autoencoders}, Neural Computation \textbf{23}, 1661
+        (2011); Y.~Song and S.~Ermon, \emph{Generative modeling by
+        estimating gradients of the data distribution}, NeurIPS
+        (2019), arXiv:1907.05600
+  \item Y.~Song, J.~Sohl-Dickstein, D.~P.~Kingma, A.~Kumar, S.~Ermon
+        and B.~Poole, \emph{Score-based generative modeling through
+        stochastic differential equations}, ICLR (2021),
+        arXiv:2011.13456
+  \item B.~D.~O.~Anderson, \emph{Reverse-time diffusion equation
+        models}, Stochastic Processes and their Applications
+        \textbf{12}, 313 (1982)
+  \item C.~Luo, \emph{Understanding diffusion models: a unified
+        perspective}, arXiv:2208.11970 (2022)
+\end{itemize}
+\end{frame}
+
+\end{document}

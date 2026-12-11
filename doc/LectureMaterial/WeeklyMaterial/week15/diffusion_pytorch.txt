@@ -1,0 +1,26 @@
+=== 1. the ring: size of the network and length of training ===
+  T = 200, batches of 256, Adam; 'error' is the mean over t of the
+  squared distance to the exact minimiser, 'near' the fraction of 2000
+  samples within 3 sigma of a centre (data: 0.989), 'per centre' the
+  smallest and largest number of samples at a centre (ideal: 250)
+    hidden  updates  decay    cost   error   energy dist.   near   per centre     s
+       64     8000   no    0.4231  0.0159      0.00353   0.965    202 - 331     10
+      128     8000   no    0.4205  0.0185      0.01528   0.967    186 - 306     11
+      128     8000   yes   0.4034  0.0025      0.00309   0.983    219 - 282     11
+      128    24000   yes   0.4054  0.0012      0.00267   0.989    223 - 279     38
+
+=== 2. two moons ===
+  128 hidden units, 24000 updates with decay (40 s); cost 0.4519
+  energy distance to 2000 data points:
+    two sets of data points    0.00214
+    samples of the network     0.00132
+
+=== 3. the variance of a reverse step ===
+  the ring network of part 1 (128 units, 24000 updates), sampled with
+  fewer steps: T' steps use every (200 / T')-th noise level
+    steps   beta_tilde_t: energy dist.  near     beta_t: energy dist.  near
+      200                     0.00267  0.989               0.00256  0.974
+      100                     0.00198  0.992               0.00160  0.966
+       50                     0.00196  0.979               0.00211  0.951
+       25                     0.00306  0.947               0.00222  0.909
+

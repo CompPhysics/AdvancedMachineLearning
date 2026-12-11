@@ -1,0 +1,86 @@
+=== 1. the schedule and the forward marginal ===
+  x_0 = 2, 20000 chains of Eq. (17.1) against Eq. (17.2), T = 200
+      t   simulated mean / sd      closed form
+     10     1.9705 / 0.1723       1.9703 / 0.1716
+     50     1.4518 / 0.6869       1.4473 / 0.6902
+    100     0.5728 / 0.9543       0.5624 / 0.9597
+    200     0.0158 / 1.0034       0.0131 / 1.0000
+  what is left of the signal at t = T: the last term of the bound,
+  KL( q(x_T | x_0) || N(0, 1) ) for x_0 = 2, and the same for the
+  marginal q(x_T) of the two-Gaussian data of part 3
+    schedule                        abar_T    KL, x_0 = 2   KL, marginal
+    linear, T = 200                 4.3e-05       8.6e-05        2.6e-07
+    linear, T = 1000                4.3e-05       8.6e-05        2.6e-07
+    1e-4 to 0.02, 1000 steps (Ho)   4.0e-05       8.1e-05        2.4e-07
+    cosine, T = 200                 6.1e-08       1.2e-07        3.7e-10
+    1e-4 to 0.02 in 200 steps       1.3e-01       2.7e-01        1.1e-03
+
+=== 2. the forward posterior, Theorem 17.2 ===
+  one dimension, x_0 = 1.2, x_t = 0.9: Bayes on a grid of x_{t-1}
+  against Eq. (17.5)
+      t    quadrature mean / var       closed form mean / var
+      5     0.994234 / 1.878e-03       0.994234 / 1.878e-03
+     50     0.909711 / 2.412e-02       0.909711 / 2.412e-02
+    150     0.871986 / 7.212e-02       0.871986 / 7.212e-02
+    200     0.856996 / 9.494e-02       0.856996 / 9.494e-02
+
+=== 3. the continuous limit: the Fokker-Planck equation ===
+  dp/ds = beta(s)/2 [ d/dx (x p) + d2p/dx2 ], s in [0, 1], p(x, 0) the
+  density of the data (two Gaussians); Crank-Nicolson, 2401 points
+  on [-6, 6], 2000 time steps, against the exact mixture with
+  abar(s) = exp(-int_0^s beta)
+       s     abar(s)   max |p - exact|   integral of p   KL(p_s || N(0, 1))
+    0.10    8.96e-01        5.75e-06      1.00000000          0.397623
+    0.25    5.24e-01        1.15e-06      1.00000000          0.030770
+    0.50    7.91e-02        6.21e-07      0.99999997          0.000569
+    1.00    4.32e-05        6.90e-07      0.99999971          0.000000
+  the divergence to the normal distribution decreases at every one of
+  the 2000 steps: True
+
+=== 4. what the objective asks of the network ===
+  E[eps | x_t] by quadrature over x_0 against -sqrt(1 - abar_t) times
+  the score of p_t, Proposition 17.4 (two Gaussians, T = 200)
+      t     x_t    E[eps | x_t]   -sqrt(1-abar) score     difference
+     10    -1.3     0.338500440         0.338500440        3.9e-16
+     10     0.2    -1.119962754        -1.119962754        6.7e-16
+     60     0.5     0.130420701         0.130420701        0.0e+00
+    120    -0.4    -0.412049700        -0.412049700        2.8e-16
+    200     1.0     0.999248064         0.999248064        5.6e-16
+  the smallest value Eq. (17.9) can take at the level t, E Var(eps | x_t),
+  from 400000 draws:
+      t              1      10      50     100     150     200
+      floor     0.9875  0.6740  0.4593  0.0912  0.0040  0.0001
+  mean over t: 0.2045; a cost of zero is not attainable
+
+=== 5. sampling with the exact score ===
+  Eq. (17.13) with eps_theta replaced by E[eps | x_t]: no network.
+  20000 samples, Kolmogorov-Smirnov distance to the data distribution
+  20000 data points themselves:      0.0074
+  variance of a step:                      beta_tilde_t     beta_t
+    linear, T = 10                            0.1189       0.0431
+    linear, T = 20                            0.0747       0.0266
+    linear, T = 50                            0.0343       0.0150
+    linear, T = 200                           0.0241       0.0105
+    linear, T = 1000                          0.0064       0.0051
+    1e-4 to 0.02 in 200 steps                 0.0097       0.0037
+
+=== 6. the network in one dimension ===
+  gradient of Eq. (17.9) against central differences (16 hidden
+  units, a batch of 6): 2.1e-10 of the largest component
+  3 hidden layers of 64 units (tanh), 8000 updates of 256 points, 6 s
+  cost, mean over 100 updates:  first 0.3216   last ten 0.2058   floor 0.2045
+  root mean square of eps_theta - E[eps | x_t] over x_t ~ p_t:
+      t              1      10      50     100     150     200
+      error     0.0801  0.0414  0.0318  0.0199  0.0218  0.0282
+  mean of the squared error over t: 0.0006 (the cost minus its floor)
+  20000 samples with the network: KS distance 0.0248
+
+=== 7. a ring of eight Gaussians in two dimensions ===
+  energy distance between 2000 samples and 2000 data points
+    two sets of data points             0.00233
+    exact score, 200 steps              0.00145
+    our network, 16000 updates (33 s)    0.00099
+  cost, last ten blocks 0.4052; squared error to the minimiser 0.0027
+  samples of the network: fraction within 3 sigma of a centre 0.983
+  (data: 0.989); samples per centre, smallest and largest: 238, 266 of 2000
+

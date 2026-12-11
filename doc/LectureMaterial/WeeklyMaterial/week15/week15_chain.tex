@@ -1,0 +1,42 @@
+%% The forward and the reverse chain of a diffusion model, week 15.
+%% Build:  pdflatex week15_chain.tex
+%%         pdftoppm -png -r 200 -singlefile week15_chain.pdf week15_chain
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{uio}{rgb}{0.8,0.2,0}
+\definecolor{blue}{HTML}{004488}
+\definecolor{grey}{HTML}{777777}
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  var/.style={circle, draw=blue, line width=0.7pt, minimum size=11mm,
+              inner sep=1pt},
+  fwd/.style={-{Stealth[length=5pt]}, line width=0.8pt, grey},
+  bwd/.style={-{Stealth[length=5pt]}, line width=0.8pt, uio}]
+\node[var, fill=blue!18] (x0) at (0,0) {$\bm{x}_0$};
+\node[var, fill=blue!13] (x1) at (2.3,0) {$\bm{x}_1$};
+\node (d1) at (4.3,0) {$\cdots$};
+\node[var, fill=blue!8] (xa) at (6.3,0) {$\bm{x}_{t-1}$};
+\node[var, fill=blue!5] (xb) at (9.0,0) {$\bm{x}_t$};
+\node (d2) at (11.0,0) {$\cdots$};
+\node[var] (xT) at (13.0,0) {$\bm{x}_T$};
+\foreach \a/\b in {x0/x1, x1/d1, d1/xa, xa/xb, xb/d2, d2/xT}
+  {\draw[fwd] ([yshift=2.2mm]\a.east) -- ([yshift=2.2mm]\b.west);
+   \draw[bwd] ([yshift=-2.2mm]\b.west) -- ([yshift=-2.2mm]\a.east);}
+\node[text=grey, font=\footnotesize, above=3mm] at ($(xa)!0.5!(xb)$)
+  {$q(\bm{x}_t\mid\bm{x}_{t-1})$};
+\node[text=uio, font=\footnotesize, below=3mm] at ($(xa)!0.5!(xb)$)
+  {$p_{\bm{\theta}}(\bm{x}_{t-1}\mid\bm{x}_t)$};
+\node[font=\footnotesize, below=2mm of x0] {data};
+\node[font=\footnotesize, below=2mm of xT, align=center]
+  {$\mathcal{N}(\bm{0},\bm{I})$};
+\node[text=grey, font=\footnotesize, anchor=west] at (0,1.45)
+  {forward: add a little noise at each step; fixed, nothing to learn};
+\node[text=uio, font=\footnotesize, anchor=east] at (13.5,-1.75)
+  {reverse: remove it again; one network for all steps};
+\end{tikzpicture}
+\end{document}
