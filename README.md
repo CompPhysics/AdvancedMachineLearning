@@ -200,11 +200,17 @@ on your own projects related to for example your thesis or research.
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week13/week13.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week13/week13.ipynb)
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 15, sections 15.4.2-15.8. See also Goodfellow et al sections 18.1-18.2 and 20.1-20.7, Foster chapter 7 on energy-based models, and Babcock and Bali chapter 4 for Boltzmann machines with Keras
 
-## Week 14, Friday April 30, 2027. Variational Autoencoders
-  - From autoencoders to variational autoencoders (VAEs)
-  - The evidence lower bound and the training of VAEs, with codes
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 16. See also Goodfellow et al sections 20.10-20.14
+## Week 14, Friday April 30, 2027. Variational Autoencoders with Codes
+  - From autoencoders to generative models: latent-variable models, the evidence and why we need an encoder
+  - The evidence lower bound (ELBO) and what it leaves out, the closed form of the Gaussian Kullback-Leibler divergence, and tighter bounds from importance sampling
+  - The reparameterization trick, and the variance of the reparameterized and the score-function gradient estimators
+  - Building our own code for variational autoencoders with backpropagation through the sampling step, a problem where every term of the bound can be computed, and training on MNIST
+  - Implementations with PyTorch and with Keras/TensorFlow, and a comparison of the codes with identical weights and identical noise
+  - Variational autoencoders and physics: the latent variable as order parameter of the Ising model, and what a factorized decoder misses
+  - The two characteristic failures (blurred samples and posterior collapse), and hierarchical variational autoencoders as the road to diffusion models
+  - Lab/exercise session: work on the projects, and the notebook of week 13
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week14/week14.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week14/week14.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 16. See also Kingma and Welling, [An Introduction to Variational Autoencoders](https://arxiv.org/abs/1906.02691), chapters 1-2, Goodfellow et al sections 20.9-20.10, and Foster chapter 3 on variational autoencoders
 
 ## Week 15, Friday May 7, 2027. Diffusion Models
   - Diffusion models, basic mathematics: from variational autoencoders with many latent layers to diffusion

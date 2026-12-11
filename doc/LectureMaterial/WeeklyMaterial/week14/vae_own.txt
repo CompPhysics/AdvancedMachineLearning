@@ -1,0 +1,87 @@
+=== 1. the Gaussian divergence, Eq. (16.8) ===
+  KL( N(mu, diag sigma^2) || N(0, I) ) in closed form and as
+  the mean of log q - log p over 10^6 draws from q
+    d_h   closed form   Monte Carlo    difference   standard error
+      1      0.004940      0.004982     -4.21e-05      9.65e-05
+      3      0.488126      0.487928      1.98e-04      1.40e-03
+      8      2.272325      2.271888      4.38e-04      1.92e-03
+
+=== 2. two estimators of d/dmu E_q[f(h)] ===
+  f(h) = -(h - c)^2, c = 1.3, q = N(mu, sigma^2) with mu = 0.4,
+  sigma = 1.0; the exact gradient is -2 (mu - c) = 1.8000
+  variance of one draw, exact: reparameterised 4.0000,
+  score function 26.9961, ratio 6.749
+  400 repetitions with n draws each:
+        n   reparameterised          score function        variance ratio
+            mean      std            mean      std
+       10    1.8049   0.6231          1.8947   1.8200            8.53
+      100    1.8193   0.2044          1.7735   0.5441            7.08
+     1000    1.7980   0.0634          1.7999   0.1657            6.82
+    10000    1.8010   0.0199          1.8012   0.0484            5.94
+  the same for the mean of the encoder of an untrained network,
+  f = log p(x | h) with 64 pixels, 20000 single draws, summed
+  over the d_h coordinates; the last column is the leading order
+  E[f^2] sum_j 1/sigma_j^2 - |E grad f|^2 of the score function:
+    d_h   var reparameterised   var score function      ratio   leading order
+      1             66.6546             1400.5       21.0       1097.7
+      2             16.4762            10980.0      666.4      11145.8
+      4             13.1266             9988.0      760.9       9709.0
+      8              9.4781            44527.2     4697.9      44449.2
+     16             11.7308            53302.0     4543.8      52966.0
+     32             10.3715           118476.3    11423.2     118567.3
+
+=== 3. the gradient of our own code ===
+  16 inputs, 8 hidden units (tanh), d_h = 3, a batch of 5 with
+  fixed eps; largest difference to central differences over 40
+  parameters, in units of the largest gradient component:
+    beta = 1.00   encoder 2.4e-09   decoder 5.5e-07
+    beta = 0.25   encoder 4.2e-09   decoder 5.5e-07
+    beta = 4.00   encoder 9.0e-10   decoder 5.5e-07
+  with eps = 0 the encoder gradient changes by 1.269 (largest entry):
+  the noise is an input of the cost, not a side effect
+
+=== 4. bars and stripes: the bound, term by term ===
+  the 14 patterns of 3 x 3 pixels (week 13), d_h = 2, 32 hidden
+  units (tanh), 6000 updates with Adam on all patterns, gamma = 0.005
+  quadrature on a 961 x 961 grid over [-6, 6]^2; every number
+  below is an integral, none is sampled:
+    pattern   log p(x)       ELBO   KL(q || p(h|x))   log p - ELBO - KL
+        0    -2.837364  -3.140873       0.303510         8.43e-14
+        1    -2.993120  -3.433790       0.440670         9.31e-14
+        5    -2.973967  -3.239973       0.266006         8.83e-14
+       13    -2.863419  -3.152704       0.289285         8.40e-14
+    mean     -3.008685  -3.435309       0.426623         9.01e-14
+  the integral of q over the grid is 1.00000000 to 1.00000000
+  sum of p(x) over all 512 images: 1.00000000
+  probability on the 14 patterns:  0.6941
+  mean log p(x) of the patterns -3.0087; the optimum is -log 14 = -2.6391
+  the K-sample bound L_K, Eq. (16.5), mean over the patterns
+  and over 2000 repetitions:
+       K         1        2        4        8       16       64      256    log p
+     L_K   -3.4466  -3.2583  -3.1796  -3.1288  -3.0937  -3.0578  -3.0344   -3.0087
+
+=== 5. MNIST with our own code ===
+  binarised once; 60000 training images, 256 hidden units (ReLU),
+  Adam with gamma = 0.001, minibatches of 128, 5 epochs
+  on the test set after each epoch: reconstruction term, divergence
+  and their difference, the ELBO, in nats per image; the second
+  moment is the mean over the test set and the active coordinates
+    d_h = 2, beta = 1                        3.8 s/epoch
+      reconstruction  -174.32  -166.18  -162.07  -160.18  -158.52
+      divergence         5.79     5.54     5.50     5.25     5.51
+      ELBO            -180.10  -171.72  -167.57  -165.43  -164.03
+      active coordinates (KL_j > 0.01): 2 of 2
+      second moment E[mu_j^2 + sigma_j^2] of the codes: 1.68
+    d_h = 20, beta = 1                        3.9 s/epoch
+      reconstruction  -103.14   -91.74   -87.15   -84.04   -82.88
+      divergence        25.02    26.02    26.07    26.57    26.36
+      ELBO            -128.16  -117.76  -113.23  -110.61  -109.24
+      active coordinates (KL_j > 0.01): 20 of 20
+      second moment E[mu_j^2 + sigma_j^2] of the codes: 1.10
+    d_h = 20, beta = 0                        4.0 s/epoch
+      reconstruction   -88.20   -79.32   -75.41   -73.24   -71.08
+      divergence       181.06   194.22   202.03   198.85   204.28
+      ELBO            -269.26  -273.54  -277.44  -272.09  -275.36
+      active coordinates (KL_j > 0.01): 20 of 20
+      second moment E[mu_j^2 + sigma_j^2] of the codes: 7.35
+

@@ -1,0 +1,1364 @@
+%% FYS5429/9429, spring 2027.  Week 14, Friday April 30, 2027.
+%% Variational autoencoders: the latent-variable model, the evidence
+%% lower bound and what it leaves out, the closed form of the Gaussian
+%% divergence, the reparameterisation trick and the variance of the
+%% two gradient estimators, a variational autoencoder in our own code,
+%% in PyTorch and in Keras, on bars and stripes (every term of the
+%% bound by quadrature), on MNIST and on the Ising model, the two
+%% characteristic failures, and hierarchical models as the road to
+%% diffusion models.
+%% Sources: Chapter 16 of the lecture notes (chapter16.tex) and its
+%% programs in BookPrograms/chapter16_vae, and, from the FYS5429
+%% repository, doc/src/week13/week13.do.txt (the 2026 lecture on
+%% variational autoencoders) and doc/src/week14/LatexFiles/week15.tex
+%% (the 2026 slides from variational autoencoders to diffusion models).
+%% Equation, theorem and section numbers are those of chapter16.tex as
+%% of 2026-12-11 (Eqs. 16.1--16.15, Theorem 16.1, Propositions
+%% 16.2--16.4, Figures 16.1--16.2).
+%% Figures: seven from week14_figures.py, week14_vae.tex (TikZ) and
+%% the map of week 12.  Every block of program output is copied from
+%% the .txt files of this folder, every listing from the programs.
+%% Build:  pdflatex week14.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter16_vae/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+\title{Week 14: Variational autoencoders}
+\subtitle{The evidence lower bound and the reparameterisation trick, a
+  variational autoencoder in our own code, in PyTorch and in Keras,
+  what it learns about the Ising model, and where it fails\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday April 30, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 14}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The model and the bound:} a prior, a decoder, and an
+        evidence we cannot compute; the encoder and the evidence lower
+        bound (ELBO); what the bound leaves out (Sections 16.1--16.2)
+  \item \textbf{The gradient:} the reparameterisation trick, and why
+        the obvious alternative does not train (Section 16.3)
+  \item \textbf{The codes:} our own code with backpropagation through
+        the sampling step, PyTorch and Keras; every term of the bound
+        checked on a problem where it can be computed; MNIST
+        (Sections 16.4 and 16.6)
+  \item \textbf{Physics and failures:} the Ising model -- what the
+        latent variable finds and what the decoder misses; blurred
+        samples and posterior collapse (Section 16.5)
+  \item \textbf{The road ahead:} hierarchical models and the three
+        restrictions which give a diffusion model (Section 16.7)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project work, and the notebook of
+week 13.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 16.  Kingma and Welling,
+\emph{An introduction to variational autoencoders}, Chapters 1--2;
+Goodfellow et al., Sections 20.9--20.10; Foster, Chapter 3.\\[3pt]
+\textbf{Next week, Friday May 7:} diffusion models.
+\end{frame}
+
+\begin{frame}{Where we are on the map of week 12}
+\begin{columns}[T]
+\begin{column}{0.60\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week12_map}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize
+\begin{itemize}
+  \item \textbf{Weeks 12--13:} Boltzmann machines.  The model is
+        $e^{-E}/Z$; the obstruction is $Z$, and sampling needs a
+        Markov chain
+  \item \textbf{Today:} variational autoencoders.  The model is a
+        \emph{directed} latent-variable model, sampled in one forward
+        pass; the obstruction is an integral over the latent variable
+  \item Both have hidden variables.  In the restricted Boltzmann
+        machine $p(\bm{h}\mid\bm{x})$ factorises and is exact
+        (Theorem 15.7); here it is intractable and we
+        \emph{approximate} it with a network
+  \item \textbf{Link 1 of the map:} a chain of such models with a
+        fixed encoder is a diffusion model -- the last part of today
+        and all of next week
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{From the autoencoder of week 10 to a generative model}
+\small
+An autoencoder maps $\bm{x}\to\bm{h}=f(\bm{x})\to\tilde{\bm{x}}=g(\bm{h})$
+and minimises the reconstruction error.  It compresses; it does not
+generate:
+\begin{itemize}
+  \item to generate we would decode a code $\bm{h}$ which belongs to
+        no image -- but nothing in the cost says which codes are
+        legitimate.  In week 10 decoded noise was not a digit
+  \item the missing object is a \emph{probability distribution on the
+        code}
+\end{itemize}
+\begin{block}{The latent-variable model, Eqs.~(16.1)--(16.2)}
+\[
+  \bm{h}\sim p(\bm{h})=\mathcal{N}(\bm{0},\bm{I}),\qquad
+  \bm{x}\mid\bm{h}\sim p_{\bm{\theta}}(\bm{x}\mid\bm{h}),\qquad
+  p_{\bm{\theta}}(\bm{x})=\int p_{\bm{\theta}}(\bm{x}\mid\bm{h})\,
+     p(\bm{h})\,d\bm{h}.
+\]
+\end{block}
+\begin{itemize}
+  \item The decoder network returns the parameters of
+        $p_{\bm{\theta}}(\bm{x}\mid\bm{h})$: logits of Bernoulli
+        pixels, or the mean of a Gaussian
+  \item With a \emph{linear} decoder and Gaussian noise this is
+        probabilistic PCA (Section 12.7, week 10): the integral is
+        Gaussian and the optimum is the principal subspace
+  \item With a network as decoder the model is far richer -- and the
+        integral, the \emph{evidence}, has no closed form.  This is
+        the partition function of week 12 in another guise
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Why we need an encoder}
+\small
+Maximum likelihood needs $\log p_{\bm{\theta}}(\bm{x})$ and its
+gradient.  Two routes fail:
+\begin{itemize}
+  \item \textbf{Sampling the prior:}
+        $p_{\bm{\theta}}(\bm{x})\approx\frac1K\sum_k
+        p_{\bm{\theta}}(\bm{x}\mid\bm{h}_k)$, $\bm{h}_k\sim p(\bm{h})$.
+        For almost every $\bm{h}$ the decoder gives $\bm{x}$ a
+        negligible probability: the estimate is dominated by the few
+        draws which happen to land where the posterior is, and their
+        fraction falls exponentially with $d_h$
+  \item \textbf{Bayes:} the codes that matter are those of the
+        posterior
+        $p_{\bm{\theta}}(\bm{h}\mid\bm{x})
+        =p_{\bm{\theta}}(\bm{x}\mid\bm{h})p(\bm{h})/p_{\bm{\theta}}(\bm{x})$
+        -- which contains the evidence we are trying to compute
+\end{itemize}
+\begin{block}{The encoder, Eq.~(16.3)}
+A second network proposes, for each $\bm{x}$, where the posterior is:
+\[
+  q_{\bm{\phi}}(\bm{h}\mid\bm{x})
+  =\mathcal{N}\bigl(\bm{h};\,\bm{\mu}_{\bm{\phi}}(\bm{x}),\,
+    \mathrm{diag}\,\bm{\sigma}^{2}_{\bm{\phi}}(\bm{x})\bigr).
+\]
+\end{block}
+\begin{itemize}
+  \item One network serves all data points (\emph{amortised}
+        inference): no optimisation per image, and a new image is
+        encoded by one forward pass
+  \item The network outputs $\bm{\mu}$ and $\log\bm{\sigma}^{2}$, so
+        that the variance is positive without a constraint
+  \item Two approximations are made: the posterior is taken to be a
+        diagonal Gaussian, and its parameters a network's output
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The evidence lower bound: Theorem 16.1}
+\small
+\begin{block}{Theorem 16.1}
+For any distribution $q_{\bm{\phi}}(\bm{h}\mid\bm{x})$,
+\[
+  \log p_{\bm{\theta}}(\bm{x})
+  =\underbrace{\mathbb{E}_{q_{\bm{\phi}}}\!\left[\log
+    \frac{p_{\bm{\theta}}(\bm{x},\bm{h})}{q_{\bm{\phi}}(\bm{h}\mid\bm{x})}
+    \right]}_{\mathrm{ELBO}(\bm{\theta},\bm{\phi};\bm{x})}
+  +\underbrace{D_{\mathrm{KL}}\bigl(q_{\bm{\phi}}(\bm{h}\mid\bm{x})\,\|\,
+     p_{\bm{\theta}}(\bm{h}\mid\bm{x})\bigr)}_{\ge 0}.
+  \qquad\text{(16.4)}
+\]
+\end{block}
+\textbf{Proof.}  $\log p_{\bm{\theta}}(\bm{x})$ does not depend on
+$\bm{h}$, so it equals its own average over $q_{\bm{\phi}}$.  Write
+$p_{\bm{\theta}}(\bm{x})=p_{\bm{\theta}}(\bm{x},\bm{h})/
+p_{\bm{\theta}}(\bm{h}\mid\bm{x})$ and multiply and divide by
+$q_{\bm{\phi}}$:
+\[
+  \log p_{\bm{\theta}}(\bm{x})
+  =\mathbb{E}_{q_{\bm{\phi}}}\!\left[\log
+     \frac{p_{\bm{\theta}}(\bm{x},\bm{h})}{q_{\bm{\phi}}(\bm{h}\mid\bm{x})}
+     \right]
+  +\mathbb{E}_{q_{\bm{\phi}}}\!\left[\log
+     \frac{q_{\bm{\phi}}(\bm{h}\mid\bm{x})}{p_{\bm{\theta}}(\bm{h}\mid\bm{x})}
+     \right].\qquad\square
+\]
+\begin{itemize}
+  \item The first term contains only quantities we can evaluate: the
+        joint $p_{\bm{\theta}}(\bm{x}\mid\bm{h})p(\bm{h})$ and
+        $q_{\bm{\phi}}$.  The second contains everything we cannot
+  \item The 2026 lecture reached the bound by Jensen's inequality,
+        $\log\mathbb{E}_q[p/q]\ge\mathbb{E}_q[\log(p/q)]$.  That gives
+        the inequality; the identity also says \emph{what is lost}
+  \item Maximising the ELBO over $\bm{\phi}$ at fixed $\bm{\theta}$
+        minimises the divergence to the true posterior: the encoder
+        learns inference.  Over $\bm{\theta}$ it raises a lower bound
+        on the likelihood
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The two terms, and the Gaussian divergence in closed form}
+\small
+Split the joint as $p_{\bm{\theta}}(\bm{x}\mid\bm{h})p(\bm{h})$,
+Eq.~(16.7):
+\[
+  \mathrm{ELBO}
+  =\underbrace{\mathbb{E}_{q_{\bm{\phi}}(\bm{h}\mid\bm{x})}\bigl[
+     \log p_{\bm{\theta}}(\bm{x}\mid\bm{h})\bigr]}_{\text{reconstruction}}
+  -\underbrace{D_{\mathrm{KL}}\bigl(q_{\bm{\phi}}(\bm{h}\mid\bm{x})\,\|\,
+     p(\bm{h})\bigr)}_{\text{regularisation}} .
+\]
+\begin{itemize}
+  \item \textbf{Reconstruction:} encode, add noise, decode, and score
+        the original.  For Bernoulli pixels this is minus the
+        cross-entropy; for a Gaussian decoder with fixed variance,
+        minus the squared error over $2\sigma^{2}$ -- the autoencoder
+        cost of week 10
+  \item \textbf{Regularisation:} the price, in nats, of sending a code
+        which differs from the prior.  It is what makes codes drawn
+        from the prior legitimate inputs of the decoder
+\end{itemize}
+\begin{block}{Proposition 16.3}
+For $q=\mathcal{N}(\bm{\mu},\mathrm{diag}\,\bm{\sigma}^{2})$ and
+$p=\mathcal{N}(\bm{0},\bm{I})$:\quad
+$\displaystyle D_{\mathrm{KL}}(q\,\|\,p)=\frac12\sum_{j=1}^{d_h}
+\bigl(\mu_j^{2}+\sigma_j^{2}-\log\sigma_j^{2}-1\bigr).$\hfill (16.8)
+\end{block}
+\textbf{Proof.}  Both factorise, so it is enough to do one coordinate:
+$\mathbb{E}_q[\log q-\log p]=\mathbb{E}_q\bigl[-\tfrac12\log\sigma^{2}
+-\tfrac{(h-\mu)^{2}}{2\sigma^{2}}+\tfrac12h^{2}\bigr]
+=-\tfrac12\log\sigma^{2}-\tfrac12+\tfrac12(\mu^{2}+\sigma^{2})$.
+\hfill$\square$
+\begin{itemize}
+  \item Zero only at $\mu_j=0$, $\sigma_j=1$: a coordinate which
+        carries no information about $\bm{x}$ costs nothing
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what would the best encoder be?]
+\question{Suppose the encoder could represent any distribution.  What
+would the optimal $q(\bm{h}\mid\bm{x})$ be, what would the ELBO then
+equal -- and why is that not the end of the story?}
+\answer{\begin{itemize}
+  \item \textbf{The posterior.}  By Eq.~(16.4) the gap is
+        $D_{\mathrm{KL}}(q\,\|\,p_{\bm{\theta}}(\bm{h}\mid\bm{x}))$,
+        which vanishes only for
+        $q=p_{\bm{\theta}}(\bm{h}\mid\bm{x})$.  The ELBO is then
+        $\log p_{\bm{\theta}}(\bm{x})$ and training is exact maximum
+        likelihood.  This is the EM algorithm: the E-step sets $q$ to
+        the posterior, the M-step raises the bound in $\bm{\theta}$.
+  \item \textbf{A Gaussian is not the posterior.}  With a network as
+        decoder, $p_{\bm{\theta}}(\bm{h}\mid\bm{x})$ can be skewed or
+        have several modes.  The gap stays open, and we will measure
+        it: $0.43$ nats on a problem where we can integrate, several
+        nats on MNIST.
+  \item \textbf{The bound shapes the model.}  We do not maximise
+        $\log p$ but $\log p$ minus the gap.  The decoder is therefore
+        pushed towards models \emph{whose posterior is easy to
+        approximate} -- a bias which is not in the data.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}{The gradient problem}
+\small
+We need the gradients of
+$\mathbb{E}_{q_{\bm{\phi}}(\bm{h}\mid\bm{x})}[f(\bm{h})]$ with
+$f=\log p_{\bm{\theta}}(\bm{x}\mid\bm{h})$.
+\begin{itemize}
+  \item \textbf{In $\bm{\theta}$:} easy.  The distribution we average
+        over does not depend on $\bm{\theta}$; draw $\bm{h}$ and
+        differentiate $f$
+  \item \textbf{In $\bm{\phi}$:} the parameters sit in the
+        distribution we \emph{sample} from.  A sample is a number;
+        it has no derivative
+\end{itemize}
+\begin{block}{The score-function estimator, Eq.~(16.11)}
+\[
+  \nabla_{\bm{\phi}}\mathbb{E}_{q_{\bm{\phi}}}[f(\bm{h})]
+  =\int f(\bm{h})\,\nabla_{\bm{\phi}}q_{\bm{\phi}}\,d\bm{h}
+  =\mathbb{E}_{q_{\bm{\phi}}}\bigl[f(\bm{h})\,
+     \nabla_{\bm{\phi}}\log q_{\bm{\phi}}(\bm{h}\mid\bm{x})\bigr].
+\]
+\end{block}
+\begin{itemize}
+  \item Unbiased, and it needs nothing from $f$ but its values:
+        $\bm{h}$ may be discrete and $f$ a black box
+  \item The same log-derivative identity gave the two-phase gradient
+        of the Boltzmann machine (Theorem 15.2), and it is the policy
+        gradient (REINFORCE) of reinforcement learning
+  \item Its weakness: it uses the \emph{size} of $f$, not its slope.
+        Here $f$ is a log-likelihood over 784 pixels, of order
+        $-100$, multiplied by a quantity of mean zero.  The signal is
+        the small difference of large numbers
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The reparameterisation trick}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week14_vae}
+\end{column}
+\begin{column}{0.44\textwidth}
+\footnotesize
+\begin{block}{Eqs.~(16.9)--(16.10)}
+\begin{gather*}
+  \bm{h}=\bm{\mu}_{\bm{\phi}}(\bm{x})
+    +\bm{\sigma}_{\bm{\phi}}(\bm{x})\odot\bm{\epsilon},
+  \quad \bm{\epsilon}\sim\mathcal{N}(\bm{0},\bm{I}),\\[2pt]
+  \nabla_{\bm{\phi}}\mathbb{E}_{q_{\bm{\phi}}}[f(\bm{h})]
+  =\mathbb{E}_{\bm{\epsilon}}\bigl[\nabla_{\bm{\phi}}
+     f(\bm{\mu}_{\bm{\phi}}\!+\bm{\sigma}_{\bm{\phi}}\!\odot\bm{\epsilon})
+     \bigr].
+\end{gather*}
+\end{block}
+\end{column}
+\end{columns}
+\small
+\begin{itemize}
+  \item The same distribution for $\bm{h}$, but the randomness now
+        comes from a source which does \emph{not} depend on
+        $\bm{\phi}$.  The expectation is over a fixed distribution and
+        the gradient moves inside
+  \item $\bm{h}$ is a deterministic, differentiable function of
+        $\bm{\phi}$ and of an \emph{input} $\bm{\epsilon}$:
+        backpropagation passes through it as through any other layer,
+        with $\partial\bm{h}/\partial\bm{\mu}=\bm{I}$ and
+        $\partial\bm{h}/\partial\bm{\sigma}=\mathrm{diag}\,\bm{\epsilon}$
+  \item It needs $f$ to be differentiable in $\bm{h}$ and $\bm{h}$ to
+        be continuous.  The evidence lower bound is from the 1990s;
+        this estimator (Kingma and Welling; Rezende, Mohamed and
+        Wierstra, 2014) is what made it trainable
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The two estimators, measured}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. two estimators of d/dmu E_q[f(h)] ===
+  f(h) = -(h - c)^2, c = 1.3, q = N(mu, sigma^2) with mu = 0.4,
+  sigma = 1.0; the exact gradient is -2 (mu - c) = 1.8000
+  variance of one draw, exact: reparameterised 4.0000,
+  score function 26.9961, ratio 6.749
+  400 repetitions with n draws each:
+        n   reparameterised          score function        variance ratio
+            mean      std            mean      std
+       10    1.8049   0.6231          1.8947   1.8200            8.53
+      100    1.8193   0.2044          1.7735   0.5441            7.08
+     1000    1.7980   0.0634          1.7999   0.1657            6.82
+    10000    1.8010   0.0199          1.8012   0.0484            5.94
+  the same for the mean of the encoder of an untrained network,
+  f = log p(x | h) with 64 pixels, 20000 single draws, summed
+  over the d_h coordinates; the last column is the leading order
+  E[f^2] sum_j 1/sigma_j^2 - |E grad f|^2 of the score function:
+    d_h   var reparameterised   var score function      ratio   leading order
+      1             66.6546             1400.5       21.0       1097.7
+      2             16.4762            10980.0      666.4      11145.8
+      4             13.1266             9988.0      760.9       9709.0
+      8              9.4781            44527.2     4697.9      44449.2
+     16             11.7308            53302.0     4543.8      52966.0
+     32             10.3715           118476.3    11423.2     118567.3
+\end{lstlisting}
+\end{column}
+\begin{column}{0.45\textwidth}
+\footnotesize
+\textbf{Proposition 16.4} (one draw, gradient in $\bm{\mu}$,
+$\bm{h}=\bm{\mu}+\bm{\sigma}\odot\bm{\epsilon}$):
+\[
+  \nabla^{\mathrm{rep}}=\nabla f(\bm{h}),\qquad
+  \nabla^{\mathrm{sf}}=f(\bm{h})\,\bm{\epsilon}/\bm{\sigma},
+\]
+with the same mean, and with summed variances
+\[
+  \mathbb{E}\|\nabla f\|^{2}-\|\mathbb{E}\nabla f\|^{2}
+  \quad\text{and}\quad
+  \mathbb{E}\Bigl[f^{2}\sum_j\frac{\epsilon_j^{2}}{\sigma_j^{2}}\Bigr]
+  -\|\mathbb{E}\nabla f\|^{2}.
+\]
+\begin{itemize}
+  \item The second grows with the size of $f$ and with $d_h$; to
+        leading order it is
+        $\mathbb{E}[f^{2}]\sum_j\sigma_j^{-2}$ (last column, good
+        from $d_h=2$)
+  \item One dimension, $f$ of order one: a factor $6.7$, as computed
+        by hand
+  \item $f$ a log-likelihood of 64 pixels: a factor $21$ at $d_h=1$
+        and $10^{4}$ at $d_h=32$.  The score-function estimator needs
+        that many more draws for the same noise
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The algorithm, and backpropagation through the sampling step}
+\small
+\begin{block}{One step of training, Eq.~(16.14)}
+For a minibatch: draw \emph{one} $\bm{\epsilon}$ per image, set
+$\bm{h}=\bm{\mu}+\bm{\sigma}\odot\bm{\epsilon}$, and take a gradient
+step in $\bm{\theta}$ and $\bm{\phi}$ on the cost
+\[
+  C=\frac1n\sum_{i=1}^{n}\Bigl[\beta\,D_{\mathrm{KL}}\bigl(
+     q_{\bm{\phi}}(\bm{h}\mid\bm{x}_i)\,\|\,p(\bm{h})\bigr)
+     -\log p_{\bm{\theta}}(\bm{x}_i\mid\bm{h}_i)\Bigr],
+  \qquad\beta=1 .
+\]
+\end{block}
+One draw is enough: the minibatch already averages, and the noise of
+the estimator is small (previous slide).  The divergence is in closed
+form and adds no noise.\\[4pt]
+\textbf{The backward pass by hand} (Bernoulli decoder with logits
+$\bm{a}$, $\bm{s}=\log\bm{\sigma}^{2}$):
+\begin{align*}
+  \frac{\partial C}{\partial\bm{a}_i}&=\frac1n\bigl(
+     \mathrm{sigmoid}(\bm{a}_i)-\bm{x}_i\bigr)
+  &&\text{then through the decoder to }
+     \bm{\delta}_i=\frac{\partial C}{\partial\bm{h}_i},\\
+  \frac{\partial C}{\partial\bm{\mu}_i}&=\bm{\delta}_i
+     +\frac{\beta}{n}\bm{\mu}_i,
+  &\frac{\partial C}{\partial\bm{s}_i}&=\frac12\,\bm{\delta}_i\odot
+     \bm{\sigma}_i\odot\bm{\epsilon}_i
+     +\frac{\beta}{2n}\bigl(\bm{\sigma}_i^{2}-1\bigr),
+\end{align*}
+then through the encoder.
+\begin{itemize}
+  \item The two terms pull in opposite directions on every coordinate:
+        the reconstruction wants $\bm{\sigma}\to0$ (no noise on the
+        code) and $\bm{\mu}$ far apart for different images; the
+        divergence wants $\bm{\sigma}=1$ and $\bm{\mu}=0$
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The variational autoencoder in our own code (\texttt{vae\_own.py})}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=codes]
+class VAE:
+    """Encoder x -> (mu, log sigma^2) and decoder
+    h -> logits; layers of week 8."""
+
+def encode(self, X):
+    """The mean and the log-variance of q(h | x)."""
+    for layer in self.enc:
+        X = layer.forward(X)
+    return X[:, :self.dh], X[:, self.dh:]
+
+def decode(self, H):
+    """The logits of p(x | h)."""
+    for layer in self.dec:
+        H = layer.forward(H)
+    return H
+
+def elbo_terms(self, X, eps):
+    """log p(x | h) at h = mu + sigma eps, Eq. (16.9),
+    and the divergence of Eq. (16.8), for every row."""
+    mu, logvar = self.encode(X)
+    sigma = np.exp(0.5 * logvar)
+    logits = self.decode(mu + sigma * eps)
+    self.cache = mu, sigma, logits
+    rec = bernoulli_logpdf(logits, X)
+    return rec, kl_gaussian(mu, logvar)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=codes]
+def cost_and_gradients(self, X, eps, beta=1.0):
+    rec, kl = self.elbo_terms(X, eps)
+    mu, sigma, logits = self.cache
+    n = len(X)
+    d = (sigmoid(logits) - X) / n   # d cost / d logits
+    for layer in reversed(self.dec):
+        d = layer.backward(d)       # now d cost / d h
+    d_mu = d + beta * mu / n
+    d_logvar = (0.5 * d * sigma * eps
+                + 0.5 * beta * (sigma ** 2 - 1.0) / n)
+    d = np.concatenate([d_mu, d_logvar], axis=1)
+    for layer in reversed(self.enc):
+        d = layer.backward(d)
+    return float(np.mean(beta * kl - rec))
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The layers and \texttt{Adam} are those of week 8
+        (\texttt{cnn\_layers.py}), unchanged.  The encoder ends in
+        $2d_h$ numbers: $\bm{\mu}$, then $\log\bm{\sigma}^{2}$
+  \item \texttt{eps} is an \emph{argument}.  With the same
+        \texttt{eps} the cost is a deterministic function, which is
+        what makes the checks of the next slide possible
+  \item The cost is minus Eq.~(16.14) with a weight $\beta$ on the
+        divergence.  The lines \texttt{d\_mu} and \texttt{d\_logvar}
+        are the whole of the reparameterisation trick
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The checks before any training}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the Gaussian divergence, Eq. (16.8) ===
+  KL( N(mu, diag sigma^2) || N(0, I) ) in closed form and as
+  the mean of log q - log p over 10^6 draws from q
+    d_h   closed form   Monte Carlo    difference   standard error
+      1      0.004940      0.004982     -4.21e-05      9.65e-05
+      3      0.488126      0.487928      1.98e-04      1.40e-03
+      8      2.272325      2.271888      4.38e-04      1.92e-03
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 3. the gradient of our own code ===
+  16 inputs, 8 hidden units (tanh), d_h = 3, a batch of 5 with
+  fixed eps; largest difference to central differences over 40
+  parameters, in units of the largest gradient component:
+    beta = 1.00   encoder 2.4e-09   decoder 5.5e-07
+    beta = 0.25   encoder 4.2e-09   decoder 5.5e-07
+    beta = 4.00   encoder 9.0e-10   decoder 5.5e-07
+  with eps = 0 the encoder gradient changes by 1.269 (largest entry):
+  the noise is an input of the cost, not a side effect
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item \textbf{Proposition 16.3:} the closed form agrees with a
+        Monte Carlo average of $\log q-\log p$ within its standard
+        error, in 1, 3 and 8 dimensions
+  \item \textbf{The gradient:} with \texttt{eps} fixed, the gradients
+        of \texttt{cost\_and\_gradients} agree with central
+        differences to $10^{-7}$ of the largest component or better,
+        for the encoder and the decoder and for three values of
+        $\beta$
+  \item The encoder is the part that matters: its gradient exists
+        only because of the path through $\bm{h}$
+  \item \textbf{The noise is an input:} with $\bm{\epsilon}=0$ the
+        encoder gradient is a different one.  A code which draws the
+        noise \emph{inside} the cost cannot be checked this way
+  \item A wrong factor $\tfrac12$ in $\partial C/\partial\bm{s}$ would
+        still train, and give a model with the wrong variances.
+        These checks cost a second
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Bars and stripes: every term of Theorem 16.1 as an integral}
+\begin{columns}[T]
+\begin{column}{0.51\textwidth}
+\begin{lstlisting}[style=out]
+=== 4. bars and stripes: the bound, term by term ===
+  the 14 patterns of 3 x 3 pixels (week 13), d_h = 2, 32 hidden
+  units (tanh), 6000 updates with Adam on all patterns, gamma = 0.005
+  quadrature on a 961 x 961 grid over [-6, 6]^2; every number
+  below is an integral, none is sampled:
+    pattern   log p(x)       ELBO   KL(q || p(h|x))   log p - ELBO - KL
+        0    -2.837364  -3.140873       0.303510         8.43e-14
+        1    -2.993120  -3.433790       0.440670         9.31e-14
+        5    -2.973967  -3.239973       0.266006         8.83e-14
+       13    -2.863419  -3.152704       0.289285         8.40e-14
+    mean     -3.008685  -3.435309       0.426623         9.01e-14
+  the integral of q over the grid is 1.00000000 to 1.00000000
+  sum of p(x) over all 512 images: 1.00000000
+  probability on the 14 patterns:  0.6941
+  mean log p(x) of the patterns -3.0087; the optimum is -log 14 = -2.6391
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\footnotesize
+The 14 patterns of week 13, now with $d_h=2$: the integral over
+$\bm{h}$ is a sum over a grid, and nothing has to be sampled.
+\begin{itemize}
+  \item $\log p(\bm{x})$, the ELBO and the divergence to the true
+        posterior are computed separately.  They add up to
+        $10^{-13}$, and the model sums to one over all 512 images
+  \item \textbf{The gap is real:} $0.43$ nats on average, of a
+        log-likelihood of $-3.01$.  The ELBO, $-3.44$, understates the
+        model by that much
+  \item \textbf{The model is not at the optimum:} $-3.01$ against
+        $-\log14=-2.64$, with $69\,\%$ of the probability on the
+        patterns.  Two causes we cannot separate here: the
+        optimisation, and training on the bound in place of the
+        likelihood
+  \item The restricted Boltzmann machine of week 13 was checked by
+        enumerating $2^{M}$ states; here the same role is played by
+        quadrature in the latent plane.  Neither is available at
+        $d_h=20$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The posterior, the encoder, and a tighter bound}
+\centering
+\includegraphics[width=0.72\textwidth]{week14_bound}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+  the K-sample bound L_K, Eq. (16.5), mean over the patterns
+  and over 2000 repetitions:
+       K         1        2        4        8       16       64      256    log p
+     L_K   -3.4466  -3.2583  -3.1796  -3.1288  -3.0937  -3.0578  -3.0344   -3.0087
+\end{lstlisting}
+\footnotesize
+(a) The exact posterior of one pattern is not an ellipse along the
+axes; the encoder (one and two $\bm{\sigma}$) does what a diagonal
+Gaussian can.  (b) The 14 codes fill the prior.
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\textbf{Proposition 16.2} (Burda et al.).  With $K$ draws from the
+encoder and
+$w_k=p_{\bm{\theta}}(\bm{x},\bm{h}_k)/q_{\bm{\phi}}(\bm{h}_k\mid\bm{x})$,
+\begin{gather*}
+  \mathcal{L}_K=\mathbb{E}\Bigl[\log\frac1K\sum_{k=1}^{K}w_k\Bigr],
+  \quad \mathcal{L}_K\to\log p_{\bm{\theta}}(\bm{x}),\\
+  \mathrm{ELBO}=\mathcal{L}_1\le\mathcal{L}_2\le\dots\le
+  \log p_{\bm{\theta}}(\bm{x}).
+\end{gather*}
+Importance sampling with the encoder as proposal: a tighter bound from
+the same networks.  (c) $-3.45$ at $K=1$, $-3.03$ at $K=256$, $-3.01$
+exact.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what is the autoencoder inside?]
+\question{Set $\beta=0$ in the cost.  What does the model become, what
+happens to $\bm{\sigma}$, and what will the decoder make of
+$\bm{h}\sim\mathcal{N}(\bm{0},\bm{I})$?  And what if we instead keep
+$\beta=1$ but fix $\bm{\epsilon}=0$?}
+\answer{\begin{itemize}
+  \item \textbf{$\beta=0$:} only the reconstruction is left.  Noise on
+        the code can only hurt it, so $\bm{\sigma}\to0$ and the model
+        is the deterministic autoencoder of week 10.  Nothing ties the
+        codes to the prior: on MNIST the second moment
+        $\mathbb{E}[\mu_j^{2}+\sigma_j^{2}]$ becomes $7.4$ where the
+        prior has $1$, and prior samples decode to fragments (two
+        slides ahead).
+  \item \textbf{$\bm{\epsilon}=0$, $\beta=1$:} the code is $\bm{\mu}$,
+        and the divergence is then minimised by $\bm{\sigma}=1$
+        without consequence: what remains is an autoencoder with the
+        penalty $\tfrac12\|\bm{\mu}\|^{2}$ on the code.  The codes are
+        pulled towards the origin, but each is a point: the decoder is
+        never asked about the space \emph{between} them.
+  \item \textbf{Both are needed.}  The noise makes the decoder answer
+        for a neighbourhood of every code; the divergence makes the
+        neighbourhoods overlap and fill the prior.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}[fragile]{MNIST with our own code}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 5. MNIST with our own code ===
+  binarised once; 60000 training images, 256 hidden units (ReLU),
+  Adam with gamma = 0.001, minibatches of 128, 5 epochs
+  on the test set after each epoch: reconstruction term, divergence
+  and their difference, the ELBO, in nats per image; the second
+  moment is the mean over the test set and the active coordinates
+    d_h = 2, beta = 1                        3.8 s/epoch
+      reconstruction  -174.32  -166.18  -162.07  -160.18  -158.52
+      divergence         5.79     5.54     5.50     5.25     5.51
+      ELBO            -180.10  -171.72  -167.57  -165.43  -164.03
+      active coordinates (KL_j > 0.01): 2 of 2
+      second moment E[mu_j^2 + sigma_j^2] of the codes: 1.68
+    d_h = 20, beta = 1                        3.9 s/epoch
+      reconstruction  -103.14   -91.74   -87.15   -84.04   -82.88
+      divergence        25.02    26.02    26.07    26.57    26.36
+      ELBO            -128.16  -117.76  -113.23  -110.61  -109.24
+      active coordinates (KL_j > 0.01): 20 of 20
+      second moment E[mu_j^2 + sigma_j^2] of the codes: 1.10
+    d_h = 20, beta = 0                        4.0 s/epoch
+      reconstruction   -88.20   -79.32   -75.41   -73.24   -71.08
+      divergence       181.06   194.22   202.03   198.85   204.28
+      ELBO            -269.26  -273.54  -277.44  -272.09  -275.36
+      active coordinates (KL_j > 0.01): 20 of 20
+      second moment E[mu_j^2 + sigma_j^2] of the codes: 7.35
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{lstlisting}[style=codes]
+def fit(self, X, rng, epochs=5, batch=128, gamma=1e-3,
+        beta=1.0, report=None):
+    opt = Adam(gamma)
+    for epoch in range(1, epochs + 1):
+        perm = rng.permutation(len(X))
+        for i in range(0, len(X) - batch + 1, batch):
+            x = X[perm[i:i + batch]]
+            eps = rng.standard_normal((batch, self.dh))
+            self.cost_and_gradients(x, eps.astype(x.dtype),
+                                    beta)
+            opt.step(self.layers)
+\end{lstlisting}
+\begin{itemize}
+  \item 784--256--$2d_h$ and $d_h$--256--784, ReLU; four seconds per
+        epoch in NumPy
+  \item \textbf{$d_h=2$:} 5.5 nats of code per image and $-164$.
+        \textbf{$d_h=20$:} 26 nats of code buy 76 nats of
+        reconstruction: $-109$
+  \item The divergence settles within an epoch; after that the gain
+        is in the reconstruction
+  \item \textbf{$\beta=0$:} the best reconstruction, $-71$, and a
+        bound of $-275$: as a generative model it is the worst of the
+        three.  The second moment of its codes is $7.4$; with
+        $\beta=1$ it is $1.1$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Reconstructions and samples}
+\begin{columns}[T]
+\begin{column}{0.57\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week14_samples}
+\end{column}
+\begin{column}{0.42\textwidth}
+\footnotesize
+\begin{itemize}
+  \item (b), (c): two numbers keep the class and the slant; twenty
+        keep the shape of the stroke
+  \item (d): codes from the prior give digit-like images in
+        \textbf{one forward pass} -- no Markov chain as in week 13
+  \item (e): the same networks trained with $\beta=0$.  The prior
+        misses the codes
+  \item (f), (g): \textbf{the first failure.}  The decoder returns a
+        mean for each pixel, grey where the model is unsure, and a
+        draw from the factorised
+        $p_{\bm{\theta}}(\bm{x}\mid\bm{h})$ puts independent noise
+        there.  All correlation between pixels has to pass through
+        the code
+  \item Maximum likelihood with a restricted decoder spreads
+        probability over what it cannot resolve (Section 16.5)
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The latent plane at $d_h=2$}
+\begin{columns}[T]
+\begin{column}{0.64\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week14_latent}
+\end{column}
+\begin{column}{0.35\textwidth}
+\footnotesize
+\begin{itemize}
+  \item (a) The labels were never used.  The classes separate where
+        two numbers allow it: 0 and 1 cleanly, several others share
+        the centre
+  \item (b) The decoder is continuous: moving in the plane morphs one
+        digit into another.  This is what the autoencoder of week 10
+        could not promise between its codes
+  \item The dotted circles are one and two standard deviations of the
+        prior.  The codes reach further out: the aggregate
+        $\frac1n\sum_i q(\bm{h}\mid\bm{x}_i)$ has second moment
+        $1.7$ per coordinate, not $1$
+  \item Where the \textbf{aggregate posterior and the prior} differ,
+        the decoder is asked about codes it has not seen: samples
+        there are poor
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The same model in PyTorch (\texttt{vae\_pytorch.py})}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=codes]
+class VAE(nn.Module):
+
+    def __init__(self, dh, d=784, hidden=256):
+        super().__init__()
+        self.dh = dh
+        self.enc = nn.Sequential(
+            nn.Linear(d, hidden), nn.ReLU(),
+            nn.Linear(hidden, 2 * dh))
+        self.dec = nn.Sequential(
+            nn.Linear(dh, hidden), nn.ReLU(),
+            nn.Linear(hidden, d))
+
+    def encode(self, x):
+        mu, logvar = self.enc(x).chunk(2, dim=1)
+        return mu, logvar
+
+    def forward(self, x, eps=None):
+        mu, logvar = self.encode(x)
+        if eps is None:
+            eps = torch.randn_like(mu)
+        h = mu + torch.exp(0.5 * logvar) * eps  # (16.9)
+        rec = -F.binary_cross_entropy_with_logits(
+            self.dec(h), x, reduction="none").sum(1)
+        kl = 0.5 * (mu ** 2 + logvar.exp() - logvar - 1.0)
+        return rec, kl
+\end{lstlisting}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=codes]
+def train(model, X, epochs=EPOCHS, beta=1.0, gamma=1e-3):
+    opt = torch.optim.Adam(model.parameters(), lr=gamma)
+    t0 = time.time()
+    for epoch in range(epochs):
+        perm = torch.randperm(len(X))
+        for i in range(0, len(X) - BATCH + 1, BATCH):
+            rec, kl = model(X[perm[i:i + BATCH]])
+            cost = (beta * kl.sum(1) - rec).mean()
+            opt.zero_grad()
+            cost.backward()
+            opt.step()
+    return (time.time() - t0) / epochs
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The sampling step is one line of \texttt{forward}.  The
+        \texttt{backward} call does what our four lines did
+  \item \texttt{randn\_like} is outside the graph: PyTorch treats
+        $\bm{\epsilon}$ as a constant, which is the whole trick
+  \item \texttt{rsample()} of
+        \texttt{torch.distributions.Normal} is this line;
+        \texttt{sample()} is not, and gives no gradient
+  \item \texttt{eps} can be passed in: used for the comparison of the
+        three codes
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The same model in Keras (\texttt{vae\_keras.py})}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=codes]
+def encode(self, x):
+    out = self.enc(x)
+    return out[:, :self.dh], out[:, self.dh:]
+
+def terms(self, x, eps=None):
+    mu, logvar = self.encode(x)
+    if eps is None:
+        eps = keras.random.normal(ops.shape(mu),
+                                  seed=self.noise)
+    h = mu + ops.exp(0.5 * logvar) * eps   # (16.9)
+    rec = -ops.sum(ops.binary_crossentropy(
+        x, self.dec(h), from_logits=True), axis=1)
+    kl = 0.5 * (mu ** 2 + ops.exp(logvar) - logvar - 1.0)
+    return rec, kl
+
+def train_step(self, x):
+    with tf.GradientTape() as tape:
+        rec, kl = self.terms(x)
+        cost = ops.mean(
+            self.beta * ops.sum(kl, axis=1) - rec)
+    grads = tape.gradient(cost,
+                          self.trainable_variables)
+    self.optimizer.apply_gradients(
+        zip(grads, self.trainable_variables))
+    return {"cost": cost}
+\end{lstlisting}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. MNIST with Keras ===
+  784 - 256 - 2 d_h, ReLU, Adam 0.001, batch 128, 5 epochs;
+  test set after each epoch, nats per image
+    d_h = 2                                    2.7 s/epoch
+      reconstruction  -172.14  -165.58  -162.94  -161.38  -160.06
+      divergence         4.82     4.66     4.93     4.88     5.03
+      ELBO            -176.96  -170.24  -167.87  -166.25  -165.08
+      active coordinates (KL_j > 0.01): 2 of 2
+    d_h = 20                                    2.5 s/epoch
+      reconstruction  -110.77   -93.59   -88.16   -85.62   -82.61
+      divergence        22.36    25.36    25.50    25.13    26.19
+      ELBO            -133.13  -118.95  -113.67  -110.76  -108.79
+      active coordinates (KL_j > 0.01): 20 of 20
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The cost is not a function of a prediction and a target, so
+        \texttt{compile(loss=...)} does not fit.  We override
+        \texttt{train\_step} and keep \texttt{fit}, the callbacks and
+        the optimiser
+  \item \texttt{enc} and \texttt{dec} are two \texttt{Sequential}
+        models with one hidden layer each
+  \item The same numbers as our own code within the differences of
+        initialisation: $-165$ and $-109$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Three codes, one function}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== the three codes with the same weights and the same eps ===
+  32 images, d_h = 8, 64 hidden units, double precision
+                      reconstruction        divergence              cost
+    our own code    -736.763174262412    1.080958753529  737.844133015941
+    PyTorch         -736.763174262412    1.080958753529  737.844133015941
+    Keras           -736.763174262412    1.080958753529  737.844133015941
+  largest difference of the gradients to our own code:
+    layer                  PyTorch      Keras
+    encoder W1             5.3e-15    5.3e-15
+    encoder b1             7.1e-15    4.4e-15
+    encoder W2             8.9e-15    1.1e-14
+    encoder b2             7.1e-15    3.6e-15
+    decoder W1             1.8e-15    3.1e-15
+    decoder b1             1.8e-15    1.8e-15
+    decoder W2             4.4e-16    4.4e-16
+    decoder b2             3.3e-16    3.3e-16
+  largest gradient component: 32.109
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\footnotesize
+The weights of our own network are copied into the PyTorch and the
+Keras model; all three get the same 32 images and the same
+$\bm{\epsilon}$, in double precision.
+\begin{itemize}
+  \item The two terms of the bound agree to all twelve decimals shown
+  \item The gradients -- backpropagation through the sampling step by
+        hand, against two implementations of automatic
+        differentiation -- agree to $10^{-14}$, of components of
+        order $30$
+  \item With this established, a difference between the codes in
+        training is a difference of initialisation, of the random
+        numbers or of the optimiser's details -- not of the model
+  \item The comparison is possible because $\bm{\epsilon}$ is an
+        argument in all three
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The latent dimension, and how far the bound is from the truth}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the latent dimension ===
+  784 - 256 - 2 d_h, ReLU, Adam 0.001, batch 128, 5 epochs;
+  test set, nats per image
+    d_h   reconstruction   divergence      ELBO   active   s/epoch
+      2          -155.78         5.21   -160.99     2/2       1.7
+      5          -120.06        10.97   -131.04     5/5       1.8
+     10           -97.60        17.60   -115.20    10/10      1.7
+     20           -81.80        25.95   -107.75    20/20      1.8
+     50           -80.79        27.09   -107.88    49/50      1.9
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 2. the gap of Theorem 16.1 ===
+  L_K on the first 500 test images; L_1 is the ELBO and L_K
+  increases to log p(x), so that L_1024 - L_1 is a lower bound
+  on the mean of KL(q || p(h | x))
+    d_h     L_1        L_16       L_128      L_1024   L_1024 - L_1
+      2    -157.90   -155.94   -155.48   -155.29        2.61
+     10    -113.21   -110.75   -110.07   -109.77        3.45
+     50    -106.20   -101.99   -100.81   -100.14        6.06
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item From $d_h=2$ to $20$ the bound gains 53 nats per image.  From
+        $20$ to $50$ nothing: the divergence stops at 26 to 27 nats.
+        The model \emph{chooses} how much to send through the code
+  \item \textbf{The gap of Theorem 16.1 on MNIST.}  We cannot
+        integrate over 50 dimensions, but
+        $\mathcal{L}_{1024}\le\log p$ and so
+        $\mathcal{L}_{1024}-\mathcal{L}_1$ is a lower bound on the
+        gap: 2.6, 3.5 and 6.1 nats
+  \item $\mathcal{L}_K$ is still rising at $K=1024$.  The truth is
+        further away than this
+  \item \textbf{What to report:} the ELBO is what we train on;
+        $\mathcal{L}_K$ with large $K$ is the better estimate of
+        $\log p(\bm{x})$ and the number to compare between models.  A
+        model with a better ELBO can have a worse likelihood
+  \item The gap grows with $d_h$: a diagonal Gaussian is a poorer fit
+        to a posterior in more dimensions
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The second failure: posterior collapse}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. the weight beta on the divergence ===
+  d_h = 50, cost = beta KL - reconstruction, 5 epochs;
+  the ELBO column is the bound itself (beta = 1)
+    beta   reconstruction   divergence      ELBO   active
+    0.25           -61.33        65.54   -126.86    50/50
+    0.50           -69.97        41.87   -111.85    50/50
+    1.00           -80.84        27.09   -107.93    49/50
+    2.00           -97.98        15.97   -113.94    42/50
+    4.00          -121.80         8.45   -130.26    17/50
+    8.00          -151.54         3.71   -155.25     6/50
+\end{lstlisting}
+\centering
+\includegraphics[width=\textwidth]{week14_collapse}
+\end{column}
+\begin{column}{0.52\textwidth}
+\footnotesize
+A coordinate with $\mu_j(\bm{x})=0$ and $\sigma_j(\bm{x})=1$ for every
+$\bm{x}$ costs nothing and says nothing: the decoder receives pure
+noise on it and learns to ignore it.  It has \emph{collapsed} onto the
+prior.
+\begin{itemize}
+  \item (a) At $\beta=1$ and $d_h=50$ about 22 coordinates carry of
+        the order of a nat each, as many as at $d_h=20$; the rest fall
+        away over two orders of magnitude
+  \item The model prunes itself: the bound pays for a coordinate
+        only if it earns more in reconstruction
+  \item (b) $\beta>1$ raises the price: 42, 17 and 6 active
+        coordinates at $\beta=2,4,8$.  A smaller code ($\beta$-VAE,
+        Higgins et al.) at the cost of the bound
+  \item $\beta<1$: all 50 alive, better reconstruction, worse bound
+  \item With a \emph{powerful} decoder (autoregressive) collapse can
+        be total: the decoder models $\bm{x}$ alone and ignores the
+        code (Bowman et al.).  The usual remedy: raise $\beta$ from 0
+        to 1 during training
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Physics: what a variational autoencoder learns about the Ising model}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the sampler ===
+  checkerboard Metropolis, independent chains, the last state of each
+  4 x 4 lattice, 2000 chains of 200 sweeps, against enumeration:
+       T    E/N sampled     exact     <|m|> sampled     exact
+    1.500      -1.9510   -1.9506         0.9858    0.9862
+    2.269      -1.5711   -1.5658         0.8470    0.8439
+    3.500      -0.7705   -0.7762         0.4886    0.4884
+  standard errors about 0.01 for E/N and 0.005 for <|m|>
+  16 x 16 lattice, 400 chains of 1000 sweeps at each of 16
+  temperatures; E/N against Onsager (infinite lattice):
+       T    E/N sampled   Onsager    <|m|>
+    1.000      -1.9974   -1.9972   0.9993
+    1.600      -1.9312   -1.9282   0.9804
+    2.200      -1.5495   -1.5465   0.7917
+    2.800      -0.9104   -0.9081   0.2163
+    3.400      -0.6798   -0.6860   0.1324
+    4.000      -0.5628   -0.5573   0.1048
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 2. what the latent variable learns ===
+  3200 configurations for training and as many for testing,
+  the temperature is not given; 128 hidden units (tanh), 150 epochs
+    d_h     ELBO   reconstruction   divergence   active   |corr(mu, m)|
+      1  -108.61          -106.24         2.37   1/1         0.9805
+      2  -108.78          -105.07         3.71   2/2         0.9519
+      8  -105.22           -97.76         7.46   8/8         0.9738
+  <|mu|> of the d_h = 1 machine and <|m|>, by temperature:
+       T     1.00   1.60   2.20   2.80   3.40   4.00
+    <|m|>   0.999  0.980  0.800  0.222  0.141  0.106
+    <|mu|>  1.696  1.512  0.950  0.239  0.168  0.137
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+$16\times16$ spins, $E=-\sum_{\langle ij\rangle}s_is_j$, sampled at 16
+temperatures from $1.0$ to $4.0$ ($T_c=2.269$).  The network sees the
+configurations and nothing else (the experiment of Wetzel, 2017).
+\begin{itemize}
+  \item \textbf{The sampler is checked first:} against enumeration of
+        the $4\times4$ lattice, and against Onsager's energy
+  \item \textbf{One latent variable is enough for the bound:}
+        $-108.6$ at $d_h=1$, $-108.8$ at $d_h=2$.  Eight give three
+        nats more
+  \item \textbf{The variable it finds is the magnetisation:}
+        correlation $0.98$ between $\mu(\bm{x})$ and $m(\bm{x})$,
+        with no label and no Hamiltonian
+  \item $\langle|\mu|\rangle$ falls from $1.7$ to $0.14$ across the
+        transition: the network has found the order parameter, and
+        uses $2.4$ nats per configuration to transmit it
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Physics: what the factorised decoder cannot learn}
+\centering
+\includegraphics[width=0.72\textwidth]{week14_ising}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. what a factorised decoder cannot learn ===
+  energy per spin of the test configurations and of configurations
+  drawn from p(x | h) with h from q(h | x); -2 m^2 is the energy of
+  independent spins with the magnetisation of the data
+       T         1.00    1.60    2.20    2.80    3.40    4.00
+    data       -1.997  -1.931  -1.549  -0.915  -0.684  -0.567
+    -2 m^2     -1.997  -1.923  -1.310  -0.146  -0.059  -0.036
+    d_h = 1    -1.936  -1.901  -1.371  -0.147  -0.039  -0.027
+    d_h = 2    -1.925  -1.907  -1.420  -0.172  -0.085  -0.077
+    d_h = 8    -1.917  -1.876  -1.423  -0.454  -0.353  -0.326
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item Given $h$ the spins are independent.  At $d_h=1$ the
+        generated states have the energy of independent spins with
+        the right magnetisation, $-2m^{2}$: \textbf{a mean-field
+        theory}
+  \item Above $T_c$, $m\approx0$ but neighbours are correlated:
+        $-0.57$ per spin at $T=4$, against $-0.03$ from the model
+  \item Eight latent variables recover part of it ($-0.33$).  This
+        is the blurring of the digits, as a number
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which model for the Ising configurations?]
+\question{The restricted Boltzmann machine of week 13 and today's
+variational autoencoder are both trained on Ising configurations.
+Which would you trust for (i) the magnetisation distribution,
+(ii) the energy, (iii) drawing ten thousand independent
+configurations, (iv) the probability of a given configuration?}
+\answer{\begin{itemize}
+  \item \textbf{(i)} The autoencoder: $m$ \emph{is} its code.  In
+        week 13 contrastive divergence did not learn the relative
+        weight of the two ordered states at $T=1.5$.
+  \item \textbf{(ii)} The Boltzmann machine: its energy contains
+        products $x_iW_{ij}h_j$ which couple neighbouring spins, and
+        the machine with one hidden unit per bond \emph{is} the Ising
+        model.  The autoencoder with a factorised decoder is
+        mean-field unless the code is large.
+  \item \textbf{(iii)} The autoencoder: one forward pass per
+        configuration, independent by construction.  The Gibbs chain
+        of the Boltzmann machine is slowest exactly at $T_c$ and below.
+  \item \textbf{(iv)} Neither exactly.  One has $Z$ in the way, the
+        other an integral; but the autoencoder gives a \emph{bound},
+        and $\mathcal{L}_K$ tightens it at a known cost.
+\end{itemize}
+The remedy for (ii) within today's framework is a decoder which is not
+factorised -- autoregressive, or the many small steps of next week.}
+\end{insight}
+
+\begin{frame}{Strengths and limitations}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{block}{Strengths}
+\begin{itemize}
+  \item A normalised probabilistic model, trained by ordinary
+        stochastic gradient descent on one cost: no chain, no
+        adversary, stable
+  \item Sampling in one forward pass
+  \item An encoder comes with it: a continuous code for every data
+        point, useful on its own (order parameters, anomaly detection,
+        compression, the latent space of latent diffusion)
+  \item A bound on $\log p(\bm{x})$ on held-out data, which can be
+        tightened ($\mathcal{L}_K$): models can be compared
+\end{itemize}
+\end{block}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{block}{Limitations}
+\begin{itemize}
+  \item \textbf{Blurred samples:} a factorised decoder puts the
+        uncertainty it cannot resolve into independent noise
+  \item \textbf{Posterior collapse:} latent coordinates, or the whole
+        code, are switched off
+  \item \textbf{The gap:} the Gaussian encoder is not the posterior;
+        we train on a bound and the bound shapes the model
+  \item \textbf{The prior is not matched:} the aggregate of the
+        codes differs from $\mathcal{N}(\bm{0},\bm{I})$
+  \item One code of fixed dimension has to carry everything
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\vspace{4pt}
+Remedies within the framework: richer encoders (normalizing flows,
+week 16), richer decoders (autoregressive), learned priors, discrete
+codes (VQ-VAE) -- and \emph{several} latent layers.
+\end{frame}
+
+\begin{frame}{Towards diffusion models: hierarchical variational autoencoders}
+\small
+A chain of latent variables $\bm{h}_1,\dots,\bm{h}_T$, each depending
+only on its neighbour (Markov), with $\bm{h}_0\equiv\bm{x}$,
+Eq.~(16.15):
+\[
+  q(\bm{h}_{1:T}\mid\bm{x})=\prod_{t=1}^{T}q(\bm{h}_t\mid\bm{h}_{t-1}),
+  \qquad
+  p(\bm{x},\bm{h}_{1:T})=p(\bm{h}_T)\prod_{t=1}^{T}
+     p_{\bm{\theta}}(\bm{h}_{t-1}\mid\bm{h}_t).
+\]
+Theorem 16.1 used nothing about the structure of $\bm{h}$: the bound
+holds for $\bm{h}_{1:T}$ and becomes a sum of $T$ terms.
+\begin{block}{Three restrictions (Section 16.7; Luo, 2022)}
+\begin{enumerate}
+  \item every $\bm{h}_t$ has the \textbf{dimension of the data}: no
+        bottleneck
+  \item the encoder is \textbf{not learned}: a fixed Gaussian which
+        adds a little noise at each step,
+        $q(\bm{h}_t\mid\bm{h}_{t-1})=\mathcal{N}\bigl(
+        \sqrt{\alpha_t}\,\bm{h}_{t-1},(1-\alpha_t)\bm{I}\bigr)$
+  \item the schedule $\alpha_t$ is such that $\bm{h}_T$ is pure
+        $\mathcal{N}(\bm{0},\bm{I})$, whatever $\bm{x}$ was
+\end{enumerate}
+\end{block}
+\begin{itemize}
+  \item No encoder to train, no bottleneck to collapse, a prior
+        matched by construction.  Each
+        $p_{\bm{\theta}}(\bm{h}_{t-1}\mid\bm{h}_t)$ undoes a
+        \emph{small} step, for which a Gaussian is a good
+        approximation
+  \item The price: $T$ network evaluations for one sample.  This is a
+        \textbf{diffusion model}, the subject of next week
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Summary}
+\small
+\begin{itemize}
+  \item A variational autoencoder is a directed latent-variable model,
+        $p(\bm{h})\,p_{\bm{\theta}}(\bm{x}\mid\bm{h})$, trained
+        together with an encoder $q_{\bm{\phi}}(\bm{h}\mid\bm{x})$
+        which approximates its posterior
+  \item $\log p_{\bm{\theta}}(\bm{x})=\mathrm{ELBO}
+        +D_{\mathrm{KL}}(q_{\bm{\phi}}\|p_{\bm{\theta}}(\bm{h}\mid\bm{x}))$.
+        We maximise the first term; the second is the price of the
+        approximation: 0.43 nats on bars and stripes (exact), at least
+        2.6 to 6.1 nats on MNIST
+  \item ELBO $=$ reconstruction $-$ divergence to the prior, the latter
+        in closed form for Gaussians
+  \item The reparameterisation
+        $\bm{h}=\bm{\mu}+\bm{\sigma}\odot\bm{\epsilon}$ turns the
+        bound into an ordinary differentiable cost.  Against the
+        score-function estimator its variance is lower by a factor of
+        $20$ to $10^{4}$ in our measurements
+  \item Our own code, PyTorch and Keras compute the same function, to
+        $10^{-14}$ in the gradients
+  \item On the Ising model the code is the magnetisation; with a
+        factorised decoder the model is a mean-field theory
+  \item Two failures, both measured: blur, from the factorised
+        decoder; and collapse, from the price on the code
+  \item A chain of such models with a fixed encoder is a diffusion
+        model
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab work for Friday May 7}
+\small
+The notebook \texttt{week14.ipynb} runs every program of today (about
+six minutes).
+\begin{enumerate}
+  \item \textbf{Checks.}  Run \texttt{vae\_own.py}.  Introduce an
+        error in $\partial C/\partial\bm{s}$ (drop the factor
+        $\tfrac12$) and see which of the checks finds it
+  \item \textbf{The bound by quadrature.}  For bars and stripes,
+        train with the $K$-sample bound in place of the ELBO (PyTorch
+        is easiest) and compute $\log p$ on the grid.  Does a tighter
+        bound give a better model?
+  \item \textbf{A Gaussian decoder.}  Use grey-scale MNIST and
+        $p_{\bm{\theta}}(\bm{x}\mid\bm{h})=\mathcal{N}(
+        \bm{g}_{\bm{\theta}}(\bm{h}),\sigma^{2}\bm{I})$.  Show that
+        $\sigma^{2}$ plays the role of $\beta$, and learn it
+  \item \textbf{Warm-up.}  Raise $\beta$ linearly from 0 to 1 over the
+        first epochs at $d_h=50$.  How many coordinates are active at
+        the end?
+  \item \textbf{Ising.}  \emph{(a)} Plot the reconstruction term
+        against temperature: does it mark the transition?
+        \emph{(b)} Give the decoder the temperature as an extra input
+        (a conditional model) and generate at a temperature of your
+        choice.  \emph{(c)} Replace the dense networks by the
+        convolutional layers of week 8.  Does the energy improve at
+        fixed $d_h$?
+  \item \textbf{Lecture notes, Chapter 16:} the exercises of
+        Section 16.9, in particular the one on the linear model and
+        probabilistic PCA
+  \item \textbf{Read} Chapter 17 of the lecture notes, Sections
+        17.1--17.3
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\scriptsize
+\begin{itemize}
+  \item Lecture notes, Chapter 16; I.~Goodfellow, Y.~Bengio and
+        A.~Courville, \emph{Deep Learning} (2016), Sections 19.1--19.4
+        and 20.9--20.10; D.~Foster, \emph{Generative Deep Learning},
+        2nd ed.\ (2023), Chapter 3
+  \item D.~P.~Kingma and M.~Welling, \emph{Auto-encoding variational
+        Bayes}, ICLR (2014), arXiv:1312.6114; D.~J.~Rezende,
+        S.~Mohamed and D.~Wierstra, \emph{Stochastic backpropagation
+        and approximate inference in deep generative models}, ICML
+        (2014)
+  \item D.~P.~Kingma and M.~Welling, \emph{An introduction to
+        variational autoencoders}, Foundations and Trends in Machine
+        Learning \textbf{12}, 307 (2019), arXiv:1906.02691;
+        C.~Doersch, \emph{Tutorial on variational autoencoders},
+        arXiv:1606.05908 (2016)
+  \item Y.~Burda, R.~Grosse and R.~Salakhutdinov, \emph{Importance
+        weighted autoencoders}, ICLR (2016), arXiv:1509.00519
+  \item I.~Higgins et al., \emph{$\beta$-VAE: learning basic visual
+        concepts with a constrained variational framework}, ICLR
+        (2017); S.~R.~Bowman et al., \emph{Generating sentences from
+        a continuous space}, CoNLL (2016), arXiv:1511.06349
+  \item R.~J.~Williams, \emph{Simple statistical gradient-following
+        algorithms for connectionist reinforcement learning}, Machine
+        Learning \textbf{8}, 229 (1992)
+  \item S.~J.~Wetzel, \emph{Unsupervised learning of phase
+        transitions: from principal component analysis to variational
+        autoencoders}, Phys.\ Rev.\ E \textbf{96}, 022140 (2017)
+  \item C.~Luo, \emph{Understanding diffusion models: a unified
+        perspective}, arXiv:2208.11970 (2022); C.~K.~S{\o}nderby et
+        al., \emph{Ladder variational autoencoders}, NeurIPS (2016);
+        A.~Vahdat and J.~Kautz, \emph{NVAE: a deep hierarchical
+        variational autoencoder}, NeurIPS (2020)
+\end{itemize}
+\end{frame}
+
+\end{document}

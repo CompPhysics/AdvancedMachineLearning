@@ -1,0 +1,41 @@
+=== 1. the sampler ===
+  checkerboard Metropolis, independent chains, the last state of each
+  4 x 4 lattice, 2000 chains of 200 sweeps, against enumeration:
+       T    E/N sampled     exact     <|m|> sampled     exact
+    1.500      -1.9510   -1.9506         0.9858    0.9862
+    2.269      -1.5711   -1.5658         0.8470    0.8439
+    3.500      -0.7705   -0.7762         0.4886    0.4884
+  standard errors about 0.01 for E/N and 0.005 for <|m|>
+  16 x 16 lattice, 400 chains of 1000 sweeps at each of 16
+  temperatures; E/N against Onsager (infinite lattice):
+       T    E/N sampled   Onsager    <|m|>
+    1.000      -1.9974   -1.9972   0.9993
+    1.600      -1.9312   -1.9282   0.9804
+    2.200      -1.5495   -1.5465   0.7917
+    2.800      -0.9104   -0.9081   0.2163
+    3.400      -0.6798   -0.6860   0.1324
+    4.000      -0.5628   -0.5573   0.1048
+
+=== 2. what the latent variable learns ===
+  3200 configurations for training and as many for testing,
+  the temperature is not given; 128 hidden units (tanh), 150 epochs
+    d_h     ELBO   reconstruction   divergence   active   |corr(mu, m)|
+      1  -108.61          -106.24         2.37   1/1         0.9805
+      2  -108.78          -105.07         3.71   2/2         0.9519
+      8  -105.22           -97.76         7.46   8/8         0.9738
+  <|mu|> of the d_h = 1 machine and <|m|>, by temperature:
+       T     1.00   1.60   2.20   2.80   3.40   4.00
+    <|m|>   0.999  0.980  0.800  0.222  0.141  0.106
+    <|mu|>  1.696  1.512  0.950  0.239  0.168  0.137
+
+=== 3. what a factorised decoder cannot learn ===
+  energy per spin of the test configurations and of configurations
+  drawn from p(x | h) with h from q(h | x); -2 m^2 is the energy of
+  independent spins with the magnetisation of the data
+       T         1.00    1.60    2.20    2.80    3.40    4.00
+    data       -1.997  -1.931  -1.549  -0.915  -0.684  -0.567
+    -2 m^2     -1.997  -1.923  -1.310  -0.146  -0.059  -0.036
+    d_h = 1    -1.936  -1.901  -1.371  -0.147  -0.039  -0.027
+    d_h = 2    -1.925  -1.907  -1.420  -0.172  -0.085  -0.077
+    d_h = 8    -1.917  -1.876  -1.423  -0.454  -0.353  -0.326
+

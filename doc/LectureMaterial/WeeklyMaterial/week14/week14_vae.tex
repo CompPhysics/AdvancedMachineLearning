@@ -1,0 +1,59 @@
+%% The computational graph of the variational autoencoder, week 14.
+%% Build:  pdflatex week14_vae.tex
+%%         pdftoppm -png -r 200 -singlefile week14_vae.pdf week14_vae
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{uio}{rgb}{0.8,0.2,0}
+\definecolor{blue}{HTML}{004488}
+\definecolor{grey}{HTML}{777777}
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  var/.style={circle, draw=blue, line width=0.7pt, minimum size=9mm,
+              inner sep=1pt},
+  net/.style={draw=blue, line width=0.7pt, rounded corners=2pt,
+              align=center, minimum height=1.5cm, minimum width=2.1cm,
+              fill=blue!6},
+  noise/.style={circle, draw=uio, line width=0.7pt, minimum size=9mm,
+              inner sep=1pt, fill=uio!10},
+  cost/.style={draw=grey, line width=0.6pt, rounded corners=2pt,
+              align=center, inner sep=4pt, text=black},
+  flow/.style={-{Stealth[length=5pt]}, line width=0.8pt},
+  back/.style={-{Stealth[length=5pt]}, line width=0.8pt, uio, dashed}]
+\node[var] (x) at (0,0) {$\bm{x}$};
+\node[net] (enc) at (2.4,0) {encoder\\ $\bm{\phi}$};
+\node[var] (mu) at (4.9,0.75) {$\bm{\mu}$};
+\node[var] (ls) at (4.9,-0.75) {$\bm{\sigma}$};
+\node[var] (h) at (7.3,0) {$\bm{h}$};
+\node[noise] (eps) at (7.3,2.0) {$\bm{\epsilon}$};
+\node[net] (dec) at (9.8,0) {decoder\\ $\bm{\theta}$};
+\node[cost] (rec) at (13.0,0) {$\log p_{\bm{\theta}}(\bm{x}\mid\bm{h})$\\[1pt]
+  \footnotesize reconstruction};
+\node[cost] (kl) at (4.9,-2.5) {$D_{\mathrm{KL}}\bigl(q_{\bm{\phi}}(\bm{h}\mid\bm{x})
+  \,\|\,p(\bm{h})\bigr)$\\[1pt] \footnotesize closed form, Eq.~(16.8)};
+\node[text=uio, font=\footnotesize, align=left, anchor=west] at (7.9,2.0)
+  {$\bm{\epsilon}\sim\mathcal{N}(\bm{0},\bm{I})$\\ an input, not a parameter};
+\node[font=\footnotesize, anchor=north] at (7.3,-0.55)
+  {$\bm{h}=\bm{\mu}+\bm{\sigma}\odot\bm{\epsilon}$};
+\draw[flow] (x) -- (enc);
+\draw[flow] (enc) -- (mu);
+\draw[flow] (enc) -- (ls);
+\draw[flow] (mu) -- (h);
+\draw[flow] (ls) -- (h);
+\draw[flow, uio] (eps) -- (h);
+\draw[flow] (h) -- (dec);
+\draw[flow] (dec) -- (rec);
+\draw[flow] (mu) to[out=-120,in=120] ($(kl.north)+(-0.5,0)$);
+\draw[flow] (ls) -- (kl);
+\draw[flow, grey] (x) to[out=62,in=125] node[above, pos=0.5, font=\footnotesize,
+  text=grey] {the target of the reconstruction} (rec.north);
+\draw[back] ($(rec.south west)+(0.2,0)$) to[out=-150,in=-30]
+  node[below, pos=0.45, font=\footnotesize, text=uio, align=center]
+  {gradients flow back through $\bm{h}$\\ to $\bm{\mu}$ and $\bm{\sigma}$, and on to $\bm{\phi}$}
+  ($(h.south east)+(0.05,-0.05)$);
+\end{tikzpicture}
+\end{document}

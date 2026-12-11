@@ -1,0 +1,18 @@
+=== the three codes with the same weights and the same eps ===
+  32 images, d_h = 8, 64 hidden units, double precision
+                      reconstruction        divergence              cost
+    our own code    -736.763174262412    1.080958753529  737.844133015941
+    PyTorch         -736.763174262412    1.080958753529  737.844133015941
+    Keras           -736.763174262412    1.080958753529  737.844133015941
+  largest difference of the gradients to our own code:
+    layer                  PyTorch      Keras
+    encoder W1             5.3e-15    5.3e-15
+    encoder b1             7.1e-15    4.4e-15
+    encoder W2             8.9e-15    1.1e-14
+    encoder b2             7.1e-15    3.6e-15
+    decoder W1             1.8e-15    3.1e-15
+    decoder b1             1.8e-15    1.8e-15
+    decoder W2             4.4e-16    4.4e-16
+    decoder b2             3.3e-16    3.3e-16
+  largest gradient component: 32.109
+
