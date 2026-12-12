@@ -1,0 +1,46 @@
+%% The U-Net of week 16 (unet.py).
+%% Build:  pdflatex week16_unet.tex
+%%         pdftoppm -png -r 200 -singlefile week16_unet.pdf week16_unet
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{uio}{rgb}{0.8,0.2,0}
+\definecolor{blue}{HTML}{004488}
+\definecolor{grey}{HTML}{777777}
+\begin{document}
+\begin{tikzpicture}[
+  font=\footnotesize,
+  blk/.style={draw=blue, line width=0.7pt, rounded corners=2pt,
+              fill=blue!7, align=center, minimum width=2.0cm,
+              minimum height=0.85cm},
+  io/.style={align=center},
+  flow/.style={-{Stealth[length=5pt]}, line width=0.8pt},
+  skip/.style={-{Stealth[length=5pt]}, line width=0.8pt, grey, dashed},
+  emb/.style={-{Stealth[length=4pt]}, line width=0.6pt, uio}]
+\node[io] (x) at (0,0) {$\bm{x}_t$\\ $16\times16$};
+\node[blk] (d1) at (2.3,0) {block\\ 24 ch., $16^2$};
+\node[blk] (d2) at (4.1,-1.5) {block\\ 48 ch., $8^2$};
+\node[blk] (m) at (6.4,-3.0) {block\\ 48 ch., $4^2$};
+\node[blk] (u2) at (8.7,-1.5) {block\\ 24 ch., $8^2$};
+\node[blk] (u1) at (10.5,0) {block\\ 24 ch., $16^2$};
+\node[io] (o) at (13.0,0) {$\bm{\epsilon}_{\bm{\theta}}$\\ $16\times16$};
+\draw[flow] (x) -- (d1);
+\draw[flow] (d1.south) |- node[pos=0.25, left] {pool} (d2.west);
+\draw[flow] (d2.south) |- node[pos=0.25, left] {pool} (m.west);
+\draw[flow] (m.east) -| node[pos=0.75, right] {upsample} (u2.south);
+\draw[flow] (u2.east) -| node[pos=0.75, right] {upsample} (u1.south);
+\draw[flow] (u1) -- node[above] {$1\times1$} (o);
+\draw[skip] (d1) -- (u1);
+\draw[skip] (d2) -- (u2);
+\node[align=left, text=grey] at (1.6,-3.0)
+  {dashed: skip connections\\ (concatenation of channels)};
+\node[draw=uio, line width=0.7pt, rounded corners=2pt, align=center,
+      text=uio] (e) at (6.4,1.6)
+  {embedding of the step $t$ and of the condition $\bm{c}$};
+\foreach \b in {d1,d2,u2,u1} {\draw[emb] (e) -- (\b.north);}
+\draw[emb] (e) -- (m.north);
+\end{tikzpicture}
+\end{document}

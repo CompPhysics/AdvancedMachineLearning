@@ -1,0 +1,31 @@
+=== 1. the data and the classifier ===
+  MNIST at 16 x 16 pixels, 60000 training images
+  classifier (two convolutions, one epoch): 0.9700 of the test images
+  standard deviation of a pixel within a class, test images: 0.247
+
+=== 2. training ===
+  U-Net, 145113 parameters, the class as condition (dropped for one
+  image in ten); 2000 updates of 128 images, 166 s
+  cost of Eq. (17.9) per pixel: first 100 updates 0.1430, last 100 0.0336
+
+=== 3. generated digits ===
+  30 digits of each class, 50 steps; 'accuracy' is the fraction the
+  classifier assigns to the class asked for, 'spread' as above
+                  DDIM (eta = 0)        stochastic (eta = 1)
+    guidance w   accuracy   spread     accuracy   spread
+         0.0      0.707     0.248      0.777     0.217
+         1.0      0.967     0.224      0.970     0.193
+         3.0      0.680     0.266      0.970     0.198
+  without a condition, 300 samples: the classes the classifier finds
+                   0   1   2   3   4   5   6   7   8   9
+    DDIM          23   7  62  29  23  34   2  15  80  25
+    stochastic    19  11  61  44  34  18   5  11  71  26
+
+=== 4. fewer steps (guidance 1) ===
+            DDIM (eta = 0)        stochastic (eta = 1)
+    steps   accuracy   spread     accuracy   spread
+        5      0.990    0.162        0.997    0.133
+       10      0.977    0.194        0.987    0.161
+       20      0.970    0.212        0.990    0.179
+       50      0.967    0.224        0.970    0.193
+

@@ -1,0 +1,39 @@
+=== 1. few steps with a network ===
+  the ring, network of week 15 (128 units, 24000 updates), 2000 samples;
+  energy distance to the data (two sets of data: 0.0023) and fraction
+  within 3 sigma of a centre (data: 0.989)
+    steps    ancestral (eta = 1)      DDIM (eta = 0)
+        5      0.13810  0.117         0.11194  0.146
+       10      0.01027  0.674         0.00954  0.700
+       20      0.00329  0.935         0.00287  0.919
+       50      0.00194  0.983         0.00211  0.967
+      200      0.00267  0.989         0.00191  0.981
+
+=== 2. the likelihood of the model ===
+  1000 points of the ring at the first noise level (abar = 0.99925):
+  log p from the probability-flow equation with the network (Runge-
+  Kutta 4) against the exact density
+    mean log p, exact                -0.3490  (minus the entropy)
+    mean log p, model, 100 steps     -0.5438  (1 s)
+    mean log p, model, 400 steps     -0.5439  (2 s)
+    difference                        0.1949  nats per point:
+                                    an estimate of KL(data || model)
+    root mean square of the difference, point by point: 0.6531
+
+=== 3. a condition, and classifier-free guidance ===
+  the network gets the index of the centre as a one-hot vector, set to
+  zero for one point in five; 24000 updates (39 s)
+  the noise used by the sampler is (1 + w) eps(x, t, c) - w eps(x, t, 0)
+  250 samples for each centre, 200 steps; the centres lie on a circle
+  of radius 1.5.  'in': fraction within 3 sigma of the centre asked
+  for; 'radius': median distance from the origin; 'std': of those
+  within 3 sigma
+                    DDIM (eta = 0)            stochastic (eta = 1)
+    guidance w     in   radius    std        in   radius    std
+        -1.0    0.107   1.496  0.101     0.126   1.491  0.097
+         0.0    0.992   1.499  0.091     0.998   1.504  0.086
+         1.0    0.990   1.601  0.093     0.999   1.522  0.082
+         3.0    0.777   1.751  0.170     0.996   1.545  0.089
+  w = -1 is the unconditional model: one sample in eight lands in the
+  centre that was asked for; data: radius 1.500, std 0.097
+

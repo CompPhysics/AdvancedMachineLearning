@@ -1,0 +1,66 @@
+=== 1. from the Fokker-Planck to a continuity equation ===
+  two Gaussians (week 15), exact p(x, s) on a grid: the residuals of
+    dp/ds = beta/2 [d/dx (x p) + d2p/dx2]      (Fokker-Planck)
+    dp/ds = -d/dx (v p),  v = -beta/2 (x + d/dx log p)  (continuity)
+  with central differences, largest absolute value over the grid
+       s    max |dp/ds|   Fokker-Planck    continuity
+    0.05    5.202e+00         3.8e-04       1.8e-04
+    0.20    1.715e+00         3.4e-05       1.3e-05
+    0.50    8.397e-02         5.9e-06       3.0e-07
+    0.90    4.088e-03         1.1e-05       9.7e-09
+
+=== 2. the probability-flow equation, four solvers ===
+  dx/ds = v(x, s) from s = 1 to 0 for 2000 starting points x(1) ~ N(0, 1),
+  two Gaussians, exact score.  Root mean square distance of x(0) to a
+  reference (Runge-Kutta 4, 4000 steps), against the number of
+  evaluations of the score
+    evaluations      Euler       Heun    Runge-Kutta 4       DDIM
+           8      9.88e-02   2.32e-01       2.04e-01    2.05e-01
+          16      4.13e-02   6.24e-02       3.43e-02    1.27e-01
+          32      2.87e-02   1.71e-02       3.79e-03    7.12e-02
+          64      2.11e-02   5.37e-03       1.07e-03    3.83e-02
+         128      1.37e-02   1.56e-03       1.64e-04    1.21e-02
+         256      1.15e-02   4.27e-04       2.07e-05    6.19e-03
+         512      3.91e-03   1.12e-04       1.69e-06    3.33e-03
+  observed order between 128 and 512 evaluations:
+    Euler 0.90   Heun 1.90   Runge-Kutta 4 3.30   DDIM 0.93
+  the reference solution as a sample of the data: KS distance 0.0184
+  (2000 exact samples: about 0.019)
+
+=== 3. few steps: ancestral sampling against DDIM ===
+  two Gaussians, 20000 samples, KS distance to the data; the network
+  is that of week 15 (trained at 200 levels), the samplers visit a
+  subsequence of the levels
+             exact score                     network
+    steps    ancestral   DDIM(1)   DDIM(0)   ancestral   DDIM(1)   DDIM(0)
+        5    0.2265    0.2254    0.1877      0.2257    0.2226    0.2155
+       10    0.1147    0.1286    0.1019      0.1184    0.1366    0.1253
+       20    0.0573    0.0764    0.0530      0.0566    0.0823    0.0608
+       50    0.0206    0.0329    0.0261      0.0202    0.0330    0.0291
+      100    0.0101    0.0230    0.0175      0.0107    0.0237    0.0215
+      200    0.0105    0.0241    0.0132      0.0116    0.0248    0.0178
+  ancestral: variance beta_t of the subsequence; DDIM(1), DDIM(0):
+  Eq. (17.14) with eta = 1 and eta = 0; 20000 exact samples: about 0.006
+  the ring of eight Gaussians, exact score, energy distance to 2000
+  data points (two sets of data: 0.0023):
+    steps    ancestral   DDIM(0)
+        5      0.04843   0.11392
+       10      0.01971   0.01054
+       20      0.00485   0.00294
+       50      0.00215   0.00214
+
+=== 4. the exact likelihood along the flow ===
+  log p_0(x) = log N(x(1); 0, I) + int_0^1 div v ds along dx/ds = v,
+  Runge-Kutta 4, against the density of the data (exact score)
+    data               points   steps   largest difference   mean log p
+    two Gaussians       2000      50              2.1e-02      -0.6366
+    two Gaussians       2000     200              3.0e-03      -0.6367
+    two Gaussians       2000     800              3.0e-03      -0.6367
+    exact               2000       -                    -      -0.6367
+    ring, 2 dim.        2000      50              4.5e+00      -0.2953
+    ring, 2 dim.        2000     200              4.9e-02      -0.2990
+    ring, 2 dim.        2000     800              4.7e-05      -0.2990
+    exact               2000       -                    -      -0.2990
+  the mean of log p over the data is minus the entropy of the data:
+  no model can do better, and a model is measured by how far below it is
+

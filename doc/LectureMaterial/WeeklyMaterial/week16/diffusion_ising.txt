@@ -1,0 +1,42 @@
+=== 1. the data ===
+  16 x 16 spins, 16 temperatures, 400 Metropolis chains of 1000 sweeps
+  at each; half for training, half for testing
+  largest difference between the energy per spin of the test set and
+  the exact value of the finite lattice: 0.0221
+
+=== 2. training ===
+  U-Net with circular padding, 144601 parameters, the temperature as
+  condition; 3000 updates of 64 configurations, 212 s
+  cost of Eq. (17.9) per pixel: first 100 updates 0.2493, last 100 0.0634
+
+=== 3. generated configurations, by temperature ===
+  100 configurations at each temperature, 50 steps, DDIM (eta = 0): 22 s
+  100 configurations at each temperature, 50 steps, stochastic (eta = 1): 23 s
+  the spins are the signs of the generated values; fraction of values
+  with |x| between 0.5 and 1.5 (eta = 1): 0.997
+       T                     1.00    1.60    2.20    2.80    3.40    4.00
+    E/N exact             -1.997  -1.928  -1.550  -0.910  -0.686  -0.557
+    E/N Metropolis        -1.997  -1.932  -1.536  -0.925  -0.689  -0.572
+    E/N DDIM              -1.980  -1.869  -1.391  -0.776  -0.582  -0.515
+    E/N stochastic        -1.993  -1.953  -1.518  -0.822  -0.642  -0.544
+       std. error          0.001   0.004   0.021   0.014   0.012   0.010
+    <|m|> Metropolis       0.999   0.980   0.784   0.209   0.119   0.096
+    <|m|> stochastic       0.998   0.988   0.802   0.226   0.128   0.108
+  largest difference of E/N to the exact value over the 16 temperatures:
+    DDIM                 0.159 (at T = 2.2),   mean 0.086
+    stochastic           0.088 (at T = 2.8),   mean 0.036
+    Metropolis test set  0.022 (at T = 3.8),   mean 0.007
+  fraction of generated configurations with positive magnetisation,
+  T <= 2.0: 0.46 (0.5 expected)
+
+=== 4. the correlation function <s_i s_{i+r}> ===
+    T = 2.2    r           1      2      3      4      5      6      7      8
+      Metropolis        0.768  0.691  0.660  0.642  0.634  0.627  0.626  0.626
+      diffusion         0.759  0.704  0.681  0.670  0.661  0.655  0.651  0.651
+    T = 2.6    r           1      2      3      4      5      6      7      8
+      Metropolis        0.517  0.321  0.227  0.174  0.137  0.116  0.105  0.103
+      diffusion         0.477  0.314  0.239  0.189  0.155  0.137  0.124  0.121
+    T = 4.0    r           1      2      3      4      5      6      7      8
+      Metropolis        0.286  0.089  0.031  0.007  0.002 -0.002 -0.002  0.000
+      diffusion         0.272  0.085  0.022  0.004  0.006  0.001  0.003  0.003
+

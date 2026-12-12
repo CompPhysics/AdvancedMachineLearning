@@ -1,0 +1,26 @@
+=== 1. the transfer matrix ===
+  8 sites; for lam = 0 the integral is Gaussian:
+    log Z      Gaussian integral 3.5022668717   transfer matrix 3.5022668717
+    <phi^2>    Gaussian integral 0.4476190476    transfer matrix 0.4476190476
+
+=== 2. flows trained on the action ===
+  eight coupling layers of 64 units, 3000 updates of 512 samples of the
+  flow; 20000 samples for the results
+  F_q = <S + log q> >= -log Z;  w = exp(-S) / q
+  single well, m2 = 1, lam = 1 (31 s)
+    -log Z:  exact  -1.8115  F_q  -1.7566  gap 0.0549  from w  -1.8133
+    <phi^2>: exact   0.2125  model 0.2059  reweighted 0.2131  ESS/n 0.902
+    fraction of samples with positive mean field: 0.495
+  double well, m2 = -8, lam = 1 (33 s)
+    -log Z:  exact -28.9458  F_q -28.1628  gap 0.7830  from w -28.1841
+    <phi^2>: exact   1.8404  model 1.8609  reweighted 1.8593  ESS/n 0.851
+    fraction of samples with positive mean field: 0.000
+  double well, symmetric model (48 s)
+    -log Z:  exact -28.9458  F_q -28.8600  gap 0.0858  from w -28.8900
+    <phi^2>: exact   1.8404  model 1.8617  reweighted 1.8556  ESS/n 0.498
+    fraction of samples with positive mean field: 0.498
+  double well, from the transfer matrix: the chains with all phi_i > 0
+  carry Z_+ with -log(Z_+ / Z) = 0.7839; both signs, -log(2 Z_+ / Z) = 0.0908.
+  These are the gaps of models which describe one or both of the two
+  sectors perfectly, and nothing else (log 2 = 0.6931)
+

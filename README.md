@@ -213,23 +213,40 @@ on your own projects related to for example your thesis or research.
   - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 16. See also Kingma and Welling, [An Introduction to Variational Autoencoders](https://arxiv.org/abs/1906.02691), chapters 1-2, Goodfellow et al sections 20.9-20.10, and Foster chapter 3 on variational autoencoders
 
 ## Week 15, Friday May 7, 2027. Diffusion Models
-  - Diffusion models, basic mathematics: from variational autoencoders with many latent layers to diffusion
-  - The forward and the reverse process, the training objective as denoising, and the link to the score and to stochastic differential equations
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.1-17.3. See also Foster chapter 8
+  - From hierarchical variational autoencoders to diffusion models: latent variables of the dimension of the data, a fixed encoder and a prior matched by construction
+  - The forward process, its marginal and its posterior in closed form, and the noise schedule
+  - The training objective: from the evidence lower bound to predicting the noise, the exact minimizer, and noise prediction as an estimate of the score
+  - The differential equations behind the model: the Ornstein-Uhlenbeck process, the Fokker-Planck equation for its density (solved numerically and compared with the exact solution), and the reverse-time equation
+  - Ancestral sampling with the exact score and what the number of steps costs
+  - Building our own code for a diffusion model, with implementations in PyTorch and in Keras/TensorFlow, on data where the exact answer is known, and a comparison of the three codes with identical weights and identical noise
+  - Lab/exercise session: work on the projects, and the notebook of week 14
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week15/week15.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week15/week15.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.1-17.3. See also Luo, [Understanding Diffusion Models: A Unified Perspective](https://arxiv.org/abs/2208.11970), Ho et al, [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239), and Foster chapter 8
 
-## Week 16, Friday May 14, 2027. Diffusion Models with Codes, and Normalizing Flows
-  - Reminder from last week on diffusion models, sampling, and discussion of codes
-  - Normalizing flows: invertible maps, the change of variables and exact likelihoods, and the link between flows and diffusion models
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.3-17.4. See also Foster chapters 6 and 8
+## Week 16, Friday May 14, 2027. Diffusion Models with Applications
+  - Sampling as the solution of a differential equation: the Fokker-Planck equation as a continuity equation and the probability-flow equation
+  - Solvers (Euler, Heun, Runge-Kutta) and their order, DDIM, sampling with few steps, and what the noise of a stochastic sampler is good for
+  - The exact likelihood of a diffusion model, with the exact score and with a network
+  - Conditional models and classifier-free guidance
+  - A U-Net for images, and a conditional diffusion model for handwritten digits
+  - Diffusion models and physics: the two-dimensional Ising model with the temperature as condition, compared with the exact partition function of the finite lattice and with the Boltzmann machines and variational autoencoders of weeks 13 and 14
+  - Codes in NumPy, PyTorch and Keras/TensorFlow, and three codes which return the same samples
+  - Latent diffusion, and strengths and limitations of diffusion models
+  - Lab/exercise session: work on the projects, and the notebook of week 15
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week16/week16.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week16/week16.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.2.2, 17.3 and 17.5. See also Song et al, [Score-Based Generative Modeling through Stochastic Differential Equations](https://arxiv.org/abs/2011.13456), Song et al, [Denoising Diffusion Implicit Models](https://arxiv.org/abs/2010.02502), and Foster chapter 8
 
-## Week 17, Friday May 21, 2027. Summary and Comparison of Deep Generative Models
-  - Summary and comparison of the generative methods of the course: Boltzmann machines and energy-based models, variational autoencoders, diffusion models and normalizing flows
+## Week 17, Friday May 21, 2027. Normalizing Flows, and Comparison of Deep Generative Models
+  - Normalizing flows: invertible maps, the change of variables and exact likelihoods
+  - Coupling layers (RealNVP): building our own code with a hand-written backward pass, implementations in PyTorch and in Keras/TensorFlow, and the checks a flow must pass before and after training
+  - Continuous flows as differential equations, the diffusion model as a continuous flow, and flow matching
+  - Flows and physics: training on an energy function without data, the variational free energy, and reweighting to exact results, for a lattice field theory in one dimension with the partition function from the transfer matrix
+  - The Ising model with an exact likelihood: an autoregressive model compared with the exact entropy and free energy of the finite lattice
+  - Summary and comparison of the generative methods of the course: Boltzmann machines and energy-based models, variational autoencoders, diffusion models, normalizing flows and autoregressive models
   - Generative adversarial networks are not lectured in spring 2027; for those interested, see chapter 18 of the lecture notes
-  - Lab/exercise session: work on the second project
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/CompPhysics/AdvancedMachineLearning/tree/main/doc/LectureMaterial/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, section 17.5, and chapters 15-17. See also Goodfellow et al chapter 20
+  - Lab/exercise session: work on the projects, and the notebook of week 16
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week17/week17.pdf) and [Jupyter notebook](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/LectureMaterial/WeeklyMaterial/week17/week17.ipynb)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 17, sections 17.4-17.5, and chapters 15-17. See also Papamakarios et al, [Normalizing Flows for Probabilistic Modeling and Inference](https://arxiv.org/abs/1912.02762), Goodfellow et al chapter 20, and Foster chapter 6
 
 ## Week 18, Friday May 28, 2027. Summary of the Course and Discussion of Projects
   - Summary of the course and perspectives

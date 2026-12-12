@@ -1,0 +1,43 @@
+=== 1. the change of variables in one dimension ===
+  two Gaussians (week 15); the increasing map x = g(z) with F(g(z)) = Phi(z)
+  takes N(0, 1) to the data.  Eq. (17.15): p(x) = N(z) / g'(z)
+        z        x = g(z)    g'(z)     N(z)/g'(z)     p(x)
+     -3.00      -2.1530    0.2806     0.015795     0.015794
+     -1.50      -1.6908    0.3620     0.357787     0.357791
+      0.00       0.6585    0.4192     0.951730     0.951735
+      0.50       0.8373    0.3187     1.104704     1.104704
+      1.50       1.1270    0.2727     0.474860     0.474861
+      3.00       1.5224    0.2580     0.017175     0.017175
+  largest relative difference over 13 points: 2.3e-05
+  the probability-flow equation of week 16, dx/ds = v(x, s), is such a map:
+  in one dimension an increasing map between two densities is unique, so
+  x(0) must equal F_0^{-1}(F_1(x(1))).  Runge-Kutta 4:
+    steps    largest |x(0) - F_0^{-1}(F_1(x(1)))|
+      100    3.1e-06
+      400    1.0e-08
+     1600    3.5e-09
+
+=== 2. coupling layers: four checks ===
+  d = 6, four layers, random weights
+  inverse(forward(x)) - x, largest:         1.3e-15
+  log-determinant against the Jacobian by differences: 4.9e-09
+  gradient of the cost against differences (relative): 4.7e-09
+  d = 2, random weights: integral of p(x) over [-L, L]^2, trapezoidal rule
+    L =  4.0    0.929558
+    L =  8.0    0.998435
+    L = 16.0    1.000000
+
+=== 3. maximum likelihood on the ring ===
+  eight Gaussians on a circle (weeks 15 and 16); 4000 updates of 256 points
+  mean log p of the data under the data density: -0.3039 (4000 test points)
+  KL(data || model): mean of log p_data - log p_model over test points
+  KL(model || data): the same with the roles exchanged, over 4000 samples
+  layers   mean log p   KL(data||model)   KL(model||data)   integral   std of z
+       2      -1.8500            1.5462           14.6897     0.9995      1.005
+       4      -0.9141            0.6102            2.8555     0.9995      0.998
+       8      -0.7280            0.4242            1.7296     0.9999      1.011
+  the flow with 8 layers as a generator, 2000 samples, one pass each:
+    energy distance to the data           0.01254  (two sets of data: 0.0023)
+    within 3 sigma of a centre            0.782    (data: 0.989)
+    samples per centre                    189 to 365  (250 expected)
+

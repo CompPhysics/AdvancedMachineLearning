@@ -1,0 +1,1207 @@
+%% FYS5429/9429, spring 2027.  Week 16, Friday May 14, 2027.
+%% Diffusion models, part two: the reverse process as a differential
+%% equation (the probability-flow equation as the continuity form of
+%% the Fokker-Planck equation), its numerical solution, DDIM and
+%% sampling with few steps, the exact likelihood of a diffusion model,
+%% conditional models and classifier-free guidance, a U-Net, and two
+%% applications: MNIST and the two-dimensional Ising model of weeks
+%% 13 and 14, judged against the exact partition function.
+%% Sources: Chapter 17 of the lecture notes (chapter17.tex, Sections
+%% 17.2.2, 17.3 and 17.5) and its programs in
+%% BookPrograms/chapter17_diffusion, and, from the FYS5429 repository,
+%% doc/src/week15/Latexfiles (week15.tex, diffusionmodels.tex, add.tex,
+%% compare.tex), the 2026 slides on diffusion models.
+%% Equation, theorem and section numbers are those of chapter17.tex as
+%% of 2026-12-11 (Eqs. 17.1-17.20, Sections 17.1-17.7).
+%% Figures: six from week16_figures.py (a seventh, week16_mnist_steps,
+%% is shown in the notebook only) and week16_unet.tex (TikZ).
+%% Every block of program output is copied from the .txt files of
+%% this folder, every listing from the programs.
+%% Build:  pdflatex week16.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\graphicspath{{./}{../../../BookFigures/chapter17_diffusion/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 16: Diffusion models with applications}
+\subtitle{Sampling as the solution of a differential equation, few
+  steps, exact likelihoods, guidance, and diffusion models for
+  handwritten digits and for the Ising model\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday May 14, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 16}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Sampling is solving a differential equation:} the
+        Fokker-Planck equation of week 15 as a continuity equation,
+        and the ordinary differential equation that follows from it
+        (Section 17.3)
+  \item \textbf{Solvers and few steps:} Euler, Heun, Runge-Kutta and
+        DDIM; what the noise of the sampler is good for
+  \item \textbf{The exact likelihood} of a diffusion model, with the
+        exact score and with a network
+  \item \textbf{Conditions and guidance:} asking the model for a
+        class, or for a temperature
+  \item \textbf{Applications:} a U-Net for images; handwritten digits;
+        and the Ising model of weeks 13 and 14, judged against the
+        exact partition function of the finite lattice
+  \item \textbf{The codes:} our own code, PyTorch and Keras; three
+        codes which produce the same samples
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project work, and the notebook of
+week 15.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 17, Sections 17.2.2, 17.3 and
+17.5.  Song et al.\ (2021), \emph{Score-based generative modeling
+through stochastic differential equations}; Karras et al.\ (2022);
+Foster, Chapter 8; Prince, Chapter 18.\\[3pt]
+\textbf{Next week, Friday May 21:} normalizing flows, and a comparison
+of the generative models of weeks 12--17.
+\end{frame}
+
+\begin{frame}{Where week 15 ended}
+\small
+\begin{itemize}
+  \item \textbf{Forward:}
+        $\bm{x}_t=\sqrt{\bar\alpha_t}\,\bm{x}_0
+        +\sqrt{1-\bar\alpha_t}\,\bm{\epsilon}$, Eq.~(17.2): any noise
+        level in one step
+  \item \textbf{Training:}
+        $\mathcal{L}_{\mathrm{simple}}=\mathbb{E}\,\|\bm{\epsilon}
+        -\bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t)\|^{2}$, Eq.~(17.9).
+        Its minimiser is the score of the noisy data,
+        $\bm{\epsilon}^{*}(\bm{x},t)=-\sqrt{1-\bar\alpha_t}\,
+        \nabla\log p_t(\bm{x})$, Eq.~(17.10)
+  \item \textbf{Sampling:} ancestral sampling, Eq.~(17.13), one call
+        of the network for each of the $T$ levels
+  \item \textbf{In continuous time} $s=t/T\in[0,1]$: the
+        Ornstein-Uhlenbeck process and the Fokker-Planck equation for
+        its density,
+        \[
+          \mathrm{d}\bm{x}=-\tfrac12\beta(s)\,\bm{x}\,\mathrm{d}s
+            +\sqrt{\beta(s)}\,\mathrm{d}\bm{W},
+          \qquad
+          \frac{\partial p}{\partial s}=\frac{\beta(s)}{2}\Bigl[
+            \nabla\!\cdot(\bm{x}\,p)+\nabla^{2}p\Bigr].
+          \qquad\text{(17.11)}
+        \]
+\end{itemize}
+\begin{block}{Four questions for today}
+\begin{enumerate}
+  \item The sampler needed 200 to 1000 calls of the network.
+        \textbf{Can it be done with 10 or 20?}
+  \item The variational autoencoder gave a bound on $\log p(\bm{x})$.
+        \textbf{What is the likelihood of a diffusion model?}
+  \item The sampler returns \emph{some} sample.
+        \textbf{Can we ask for a class, or a temperature?}
+  \item The data were points in the plane.
+        \textbf{Does it work for images, and for a lattice model where
+        we know the exact answer?}
+\end{enumerate}
+\end{block}
+\end{frame}
+
+\begin{frame}[fragile]{From the Fokker-Planck equation to a continuity equation}
+\small
+Write the diffusion term as a divergence,
+$\nabla^{2}p=\nabla\!\cdot(p\,\nabla\log p)$.  The Fokker-Planck
+equation becomes
+\[
+  \frac{\partial p}{\partial s}=-\nabla\!\cdot\bigl(\bm{v}\,p\bigr),
+  \qquad
+  \bm{v}(\bm{x},s)=-\frac{\beta(s)}{2}\Bigl[\bm{x}
+     +\nabla\log p_s(\bm{x})\Bigr].
+\]
+This is the continuity equation of a fluid with velocity field
+$\bm{v}$.  The \emph{same} densities $p_s$ are therefore produced by
+particles which move without any noise,
+\[
+  \frac{\mathrm{d}\bm{x}}{\mathrm{d}s}=\bm{v}(\bm{x},s):
+  \qquad\text{the \emph{probability-flow} equation, Eq.~(17.20).}
+\]
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. from the Fokker-Planck to a continuity equation ===
+  two Gaussians (week 15), exact p(x, s) on a grid: the residuals of
+    dp/ds = beta/2 [d/dx (x p) + d2p/dx2]      (Fokker-Planck)
+    dp/ds = -d/dx (v p),  v = -beta/2 (x + d/dx log p)  (continuity)
+  with central differences, largest absolute value over the grid
+       s    max |dp/ds|   Fokker-Planck    continuity
+    0.05    5.202e+00         3.8e-04       1.8e-04
+    0.20    1.715e+00         3.4e-05       1.3e-05
+    0.50    8.397e-02         5.9e-06       3.0e-07
+    0.90    4.088e-03         1.1e-05       9.7e-09
+\end{lstlisting}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The two Gaussians of week 15: $p_s$ is known, and both forms
+        of the equation hold to the accuracy of the differences
+  \item Diffusion has been traded for a drift along
+        $-\nabla\log p$: where the density is high the particles move
+        out, as a diffusing cloud does on average
+  \item The only unknown is again the score: \textbf{the network of
+        week 15 is all that is needed}
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{One family of densities, many processes}
+\small
+For every $\lambda\ge0$ the process, run from $s=1$ to $s=0$,
+\[
+  \mathrm{d}\bm{x}=\Bigl[-\tfrac12\beta\,\bm{x}
+    -\tfrac12(1+\lambda^{2})\,\beta\,\nabla\log p_s(\bm{x})\Bigr]
+    \mathrm{d}s+\lambda\sqrt{\beta}\,\mathrm{d}\bar{\bm{W}}
+\]
+has the densities $p_s$ of the forward process.  $\lambda=1$ is the
+reverse-time equation of week 15, Eq.~(17.12); $\lambda=0$ is the
+probability-flow equation.
+\begin{center}
+\includegraphics[width=0.92\textwidth]{week16_solvers}
+\end{center}
+\vspace{-4pt}
+\begin{itemize}
+  \item (a), (b): twelve paths from the same starting points.  The
+        densities at every $s$ agree, the paths do not
+  \item Without noise the paths cannot cross: $\bm{x}(1)\mapsto
+        \bm{x}(0)$ is an invertible map from noise to data.  This
+        gives \textbf{a code for every data point, any solver for
+        ordinary differential equations, and a likelihood}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Solving the probability-flow equation (\texttt{samplers\_own.py})}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\begin{lstlisting}[style=codes]
+def velocity(mix):
+    def v(x, s):
+        score = mix.score(x, abar_linear(s))
+        return -0.5 * beta(s) * (x + score)
+    return v
+
+def solve(v, x, n_steps, method="euler", s0=1.0, s1=0.0):
+    h = (s1 - s0) / n_steps
+    for k in range(n_steps):
+        s = s0 + k * h
+        k1 = v(x, s)
+        if method == "euler":
+            x = x + h * k1
+        elif method == "heun":
+            k2 = v(x + h * k1, s + h)
+            x = x + 0.5 * h * (k1 + k2)
+        else:                                   # Runge-Kutta 4
+            k2 = v(x + 0.5 * h * k1, s + 0.5 * h)
+            k3 = v(x + 0.5 * h * k2, s + 0.5 * h)
+            k4 = v(x + h * k3, s + h)
+            x = x + h * (k1 + 2 * k2 + 2 * k3 + k4) / 6
+    calls = {"euler": 1, "heun": 2}.get(method, 4)
+    return x, n_steps * calls
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The solvers of the first courses in computational physics,
+        applied to a velocity field made of a score
+\end{itemize}
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. the probability-flow equation, four solvers ===
+  dx/ds = v(x, s) from s = 1 to 0 for 2000 starting points x(1) ~ N(0, 1),
+  two Gaussians, exact score.  Root mean square distance of x(0) to a
+  reference (Runge-Kutta 4, 4000 steps), against the number of
+  evaluations of the score
+    evaluations      Euler       Heun    Runge-Kutta 4       DDIM
+           8      9.88e-02   2.32e-01       2.04e-01    2.05e-01
+          16      4.13e-02   6.24e-02       3.43e-02    1.27e-01
+          32      2.87e-02   1.71e-02       3.79e-03    7.12e-02
+          64      2.11e-02   5.37e-03       1.07e-03    3.83e-02
+         128      1.37e-02   1.56e-03       1.64e-04    1.21e-02
+         256      1.15e-02   4.27e-04       2.07e-05    6.19e-03
+         512      3.91e-03   1.12e-04       1.69e-06    3.33e-03
+  observed order between 128 and 512 evaluations:
+    Euler 0.90   Heun 1.90   Runge-Kutta 4 3.30   DDIM 0.93
+  the reference solution as a sample of the data: KS distance 0.0184
+  (2000 exact samples: about 0.019)
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The observed orders are those of the methods: 1, 2 and 4
+        (panel (c) of the previous slide)
+  \item Runge-Kutta 4 with 64 evaluations is ahead of Euler with 512.
+        With the exact score the solver is the only error
+  \item The last column is DDIM (next slide): of first order, on
+        this grid no better than Euler
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{DDIM: a deterministic sampler from the same network}
+\small
+The cost of week 15 contains only the marginals
+$q(\bm{x}_t\mid\bm{x}_0)$, so any process with these marginals may be
+used for sampling.  A family of them gives, for any earlier level
+$t'<t$, Eq.~(17.14):
+\[
+  \bm{x}_{t'}=\sqrt{\bar\alpha_{t'}}\,\hat{\bm{x}}_0
+   +\sqrt{1-\bar\alpha_{t'}-\sigma^{2}}\;\bm{\epsilon}_{\bm{\theta}}
+   +\sigma\,\bm{z},
+  \qquad
+  \hat{\bm{x}}_0=\frac{\bm{x}_t-\sqrt{1-\bar\alpha_t}\,
+     \bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t)}{\sqrt{\bar\alpha_t}} .
+\]
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item Predict the data, then return to the level $t'$ along the
+        predicted noise
+  \item $\sigma^{2}=\eta^{2}\tilde\beta$, with $\tilde\beta$ the
+        posterior variance of the pair $(t',t)$: $\eta=1$ is a chain
+        with fresh noise, $\eta=0$ is \textbf{deterministic}
+  \item $t'$ need not be $t-1$: levels can be skipped
+  \item With $\bm{y}=\bm{x}/\sqrt{\bar\alpha}$ and
+        $\lambda=\sqrt{(1-\bar\alpha)/\bar\alpha}$ the step with
+        $\eta=0$ reads $\bm{y}_{t'}=\bm{y}_t+(\lambda_{t'}-\lambda_t)
+        \,\bm{\epsilon}_{\bm{\theta}}$: \textbf{Euler's method for}
+        $\mathrm{d}\bm{y}/\mathrm{d}\lambda=\bm{\epsilon}$, which is
+        the probability-flow equation in these variables
+  \item Exact when the predicted noise does not change along the
+        path; otherwise of first order
+\end{itemize}
+\end{column}
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=codes]
+def ddim_sample(eps_fn, n, d, sch, steps, rng, eta=0.0):
+    x = rng.standard_normal((n, d))
+    levels = np.linspace(sch.T - 1, 0, steps).round().astype(int)
+    abar = np.append(sch.abar[levels], 1.0)
+    for k, i in enumerate(levels):
+        a, a_next = abar[k], abar[k + 1]
+        e = eps_fn(x, i)
+        x0 = (x - np.sqrt(1 - a) * e) / np.sqrt(a)
+        var = eta ** 2 * (1 - a_next) / (1 - a) * (1 - a / a_next)
+        x = np.sqrt(a_next) * x0 + np.sqrt(1 - a_next - var) * e
+        if var > 0:
+            x = x + np.sqrt(var) * rng.standard_normal(x.shape)
+    return x
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Few steps}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. few steps: ancestral sampling against DDIM ===
+  two Gaussians, 20000 samples, KS distance to the data; the network
+  is that of week 15 (trained at 200 levels), the samplers visit a
+  subsequence of the levels
+             exact score                     network
+    steps    ancestral   DDIM(1)   DDIM(0)   ancestral   DDIM(1)   DDIM(0)
+        5    0.2265    0.2254    0.1877      0.2257    0.2226    0.2155
+       10    0.1147    0.1286    0.1019      0.1184    0.1366    0.1253
+       20    0.0573    0.0764    0.0530      0.0566    0.0823    0.0608
+       50    0.0206    0.0329    0.0261      0.0202    0.0330    0.0291
+      100    0.0101    0.0230    0.0175      0.0107    0.0237    0.0215
+      200    0.0105    0.0241    0.0132      0.0116    0.0248    0.0178
+  ancestral: variance beta_t of the subsequence; DDIM(1), DDIM(0):
+  Eq. (17.14) with eta = 1 and eta = 0; 20000 exact samples: about 0.006
+  the ring of eight Gaussians, exact score, energy distance to 2000
+  data points (two sets of data: 0.0023):
+    steps    ancestral   DDIM(0)
+        5      0.04843   0.11392
+       10      0.01971   0.01054
+       20      0.00485   0.00294
+       50      0.00215   0.00214
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\centering
+\includegraphics[width=0.84\textwidth]{week16_fewsteps}
+\raggedright\footnotesize
+\begin{itemize}
+  \item 200 steps were used in week 15; 20 to 50 do nearly as well,
+        with the same network.  Five do not
+  \item DDIM is ahead at few steps (10 and 20 on the ring).  With
+        many steps the chain with noise catches up, and in one
+        dimension passes: \textbf{no sampler wins everywhere}
+  \item Network and exact score give the same numbers: at few steps
+        the solver is the error, not the network
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which solver for a real model?]
+\question{Runge-Kutta 4 reached an error of $10^{-6}$ with 512
+evaluations, Euler $4\times10^{-3}$.  Is a high-order solver with
+many steps the right choice for a trained diffusion model?  What is
+the noise of the stochastic samplers good for?}
+\answer{\begin{itemize}
+  \item \textbf{The network sets the floor.}  In week 15 the error of
+        the network against the exact minimiser was $10^{-3}$.  A
+        solver more accurate than the velocity field solves the wrong
+        equation very precisely.  In practice: second order (Heun)
+        and 20 to 50 evaluations.
+  \item \textbf{A deterministic solver keeps its errors.}  Whatever
+        the network gets wrong at a high noise level is transported
+        to the sample.  A step with noise is a step of the Langevin
+        dynamics of week 13: it pulls the points back towards the
+        density $p_s$ of the current level, and errors made earlier
+        are partly forgotten.
+  \item \textbf{So the answer depends on the regime.}  Few steps, good
+        network: deterministic.  Many steps, imperfect network:
+        stochastic.  We will see both today, on the ring, on the
+        digits and on the Ising model.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}[fragile]{The exact likelihood of a diffusion model}
+\small
+Along a solution $\bm{x}(s)$ of the probability-flow equation the
+density changes as, Eq.~(17.19),
+\[
+  \frac{\mathrm{d}}{\mathrm{d}s}\log p_s(\bm{x}(s))
+    =-\nabla\!\cdot\bm{v}(\bm{x}(s),s)
+  \quad\Longrightarrow\quad
+  \log p_0(\bm{x}(0))=\log\mathcal{N}(\bm{x}(1);\bm{0},\bm{I})
+    +\int_0^1\nabla\!\cdot\bm{v}\,\mathrm{d}s .
+\]
+(Differentiate $p_s(\bm{x}(s))$ and use the continuity equation.)
+One more equation is integrated along with $\bm{x}$.
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+=== 4. the exact likelihood along the flow ===
+  log p_0(x) = log N(x(1); 0, I) + int_0^1 div v ds along dx/ds = v,
+  Runge-Kutta 4, against the density of the data (exact score)
+    data               points   steps   largest difference   mean log p
+    two Gaussians       2000      50              2.1e-02      -0.6366
+    two Gaussians       2000     200              3.0e-03      -0.6367
+    two Gaussians       2000     800              3.0e-03      -0.6367
+    exact               2000       -                    -      -0.6367
+    ring, 2 dim.        2000      50              4.5e+00      -0.2953
+    ring, 2 dim.        2000     200              4.9e-02      -0.2990
+    ring, 2 dim.        2000     800              4.7e-05      -0.2990
+    exact               2000       -                    -      -0.2990
+  the mean of log p over the data is minus the entropy of the data:
+  no model can do better, and a model is measured by how far below it is
+\end{lstlisting}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\begin{itemize}
+  \item With the exact score the density of the data is recovered to
+        $5\times10^{-5}$ on the ring.  In one dimension $3\times
+        10^{-3}$ remain: $p_1$ is not exactly a standard normal
+  \item A variational autoencoder gives a bound, a Boltzmann machine
+        needs $Z$.  \textbf{Here the likelihood is a differential
+        equation away}
+  \item The mean of $\log p$ over the data is at most minus their
+        entropy.  The distance to it is
+        $\mathrm{KL}(\text{data}\,\|\,\text{model})$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The likelihood with a network (\texttt{samplers\_pytorch.py})}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=codes]
+def flow_log_likelihood(model, x, T, s_min, n_steps=100):
+    d = x.shape[1]
+
+    def rhs(x, s):
+        x = x.detach().requires_grad_(True)
+        level = torch.full((len(x),), s * T - 1.0)
+        score = -model(x, level, T) / math.sqrt(1 - abar_linear(s))
+        v = -0.5 * beta(s) * (x + score)
+        div = sum(torch.autograd.grad(v[:, j].sum(), x,
+                                      retain_graph=True)[0][:, j]
+                  for j in range(d))
+        return v.detach(), div.detach()
+
+    h = (1.0 - s_min) / n_steps
+    integral = torch.zeros(len(x))
+    for k in range(n_steps):
+        s = s_min + k * h
+        k1, d1 = rhs(x, s)
+        k2, d2 = rhs(x + 0.5 * h * k1, s + 0.5 * h)
+        k3, d3 = rhs(x + 0.5 * h * k2, s + 0.5 * h)
+        k4, d4 = rhs(x + h * k3, s + h)
+        x = x + h * (k1 + 2 * k2 + 2 * k3 + k4) / 6
+        integral = integral + h * (d1 + 2 * d2 + 2 * d3 + d4) / 6
+    log_prior = (-0.5 * (x ** 2).sum(1)
+                 - 0.5 * d * math.log(2 * math.pi))
+    return (log_prior + integral).numpy().astype(float)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. the likelihood of the model ===
+  1000 points of the ring at the first noise level (abar = 0.99925):
+  log p from the probability-flow equation with the network (Runge-
+  Kutta 4) against the exact density
+    mean log p, exact                -0.3490  (minus the entropy)
+    mean log p, model, 100 steps     -0.5438  (1 s)
+    mean log p, model, 400 steps     -0.5439  (2 s)
+    difference                        0.1949  nats per point:
+                                    an estimate of KL(data || model)
+    root mean square of the difference, point by point: 0.6531
+\end{lstlisting}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.34\textwidth}
+\includegraphics[width=\textwidth]{week16_likelihood}
+\end{column}
+\begin{column}{0.63\textwidth}
+\scriptsize
+\begin{itemize}
+  \item The divergence by automatic differentiation: $d$ backward
+        passes.  For images: a random projection (Hutchinson)
+  \item The solver has converged.  The $0.19$ nats are the network
+\end{itemize}
+\end{column}
+\end{columns}
+\footnotesize
+Samples as close to the data as data are (week 15), a density which
+is not: \textbf{good samples and a good likelihood are different
+goals.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Conditions, and classifier-free guidance}
+\small
+\textbf{A conditional model.}  Give the network the condition
+$\bm{c}$ (a class, a text, a temperature) as one more input,
+$\bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t,\bm{c})$, and train as before
+on pairs $(\bm{x}_0,\bm{c})$.  Nothing else changes: the minimiser is
+the score of $p_t(\bm{x}\mid\bm{c})$.\\[4pt]
+\textbf{Guidance.}  By Bayes' theorem
+\[
+  \nabla_{\bm{x}}\log p_t(\bm{x}\mid\bm{c})
+   =\nabla_{\bm{x}}\log p_t(\bm{x})
+   +\nabla_{\bm{x}}\log p_t(\bm{c}\mid\bm{x}),
+\]
+and the last term, the gradient of a classifier, pulls towards
+samples in which the condition is recognisable.  Weight it by $1+w$:
+\[
+  \tilde{\bm{\epsilon}}=(1+w)\,
+    \bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t,\bm{c})
+    -w\,\bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t,\varnothing).
+\]
+\begin{itemize}
+  \item No classifier is trained: the difference of a conditional and
+        an unconditional prediction \emph{is} its gradient.
+        \textbf{One network} gives both, if the condition is replaced
+        by an empty one ($\varnothing$, zeros) for a fraction of the
+        training batches
+  \item $w=0$: the conditional model.  $w=-1$: the unconditional
+        model.  $w>0$: \emph{guidance}, the setting behind
+        text-to-image models
+  \item Two calls of the network per step, and a distribution which
+        is no longer $p(\bm{x}\mid\bm{c})$
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Guidance on the ring}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. a condition, and classifier-free guidance ===
+  the network gets the index of the centre as a one-hot vector, set to
+  zero for one point in five; 24000 updates (39 s)
+  the noise used by the sampler is (1 + w) eps(x, t, c) - w eps(x, t, 0)
+  250 samples for each centre, 200 steps; the centres lie on a circle
+  of radius 1.5.  'in': fraction within 3 sigma of the centre asked
+  for; 'radius': median distance from the origin; 'std': of those
+  within 3 sigma
+                    DDIM (eta = 0)            stochastic (eta = 1)
+    guidance w     in   radius    std        in   radius    std
+        -1.0    0.107   1.496  0.101     0.126   1.491  0.097
+         0.0    0.992   1.499  0.091     0.998   1.504  0.086
+         1.0    0.990   1.601  0.093     0.999   1.522  0.082
+         3.0    0.777   1.751  0.170     0.996   1.545  0.089
+  w = -1 is the unconditional model: one sample in eight lands in the
+  centre that was asked for; data: radius 1.500, std 0.097
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The condition is the index of the centre.  $w=0$ puts 99 per
+        cent of the samples in the centre asked for
+  \item With $w>0$ the samples move \emph{outwards}, away from the
+        other seven centres: the radius grows from $1.50$ to $1.75$
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week16_guidance}
+\raggedright\footnotesize
+\begin{itemize}
+  \item (c) With DDIM and $w=3$ the clusters contract and move so
+        far out that a fifth of the samples are no longer within
+        $3\sigma$ of the centre.  The chain with noise holds them:
+        radius $1.55$ and 99.6 per cent
+  \item Guidance buys recognisability and pays with the distribution.
+        For a picture this is a good trade.  \textbf{For a physical
+        ensemble it is a bias}
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what does guidance sample from?]
+\question{With guidance $w$ the sampler uses the score
+$\nabla\log p_t(\bm{x}\mid\bm{c})+w\,\nabla\log p_t(\bm{c}\mid\bm{x})$
+at every noise level.  For the ring, why do the samples move
+outwards and not simply closer to the centre?  And does the sampler
+draw from $p_0(\bm{x}\mid\bm{c})\,p_0(\bm{c}\mid\bm{x})^{w}$?}
+\answer{\begin{itemize}
+  \item \textbf{The classifier term compares, it does not attract.}
+        $p_t(\bm{c}\mid\bm{x})$ is the probability that a noisy point
+        came from centre $\bm{c}$ and not from another.  It is largest
+        far from all the other centres, which is outside the ring,
+        not at the centre itself.  Close to the centre at small noise
+        it is flat (equal to one) and gives no force.
+  \item \textbf{The push acts at the high noise levels,} where the
+        clouds of the centres overlap, and decides early where the
+        path goes.  The fine structure is drawn later, without
+        guidance.
+  \item \textbf{No.}  The noisy versions of $p_0(\bm{x}\mid\bm{c})\,
+        p_0(\bm{c}\mid\bm{x})^{w}$ do not have the guided scores:
+        adding noise and raising to a power do not commute.  The
+        guided sampler draws from a distribution without a simple
+        formula, and it depends on the sampler (the table).
+\end{itemize}}
+\end{insight}
+
+\begin{frame}{A network for images: the U-Net}
+\small
+\begin{columns}[T]
+\begin{column}{0.60\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week16_unet}
+\end{column}
+\begin{column}{0.39\textwidth}
+\footnotesize
+\begin{itemize}
+  \item Input and output have the same shape: an image goes in, the
+        noise in it comes out
+  \item \textbf{Down:} convolutions (week 8) and pooling.  The
+        coarse levels see the whole image: \emph{what} is there
+  \item \textbf{Up:} upsampling, and the feature maps of the same
+        resolution from the way down: \emph{where} it is
+  \item \textbf{One network for all noise levels:} the step $t$
+        enters every block through sines and cosines of $t$, the
+        positional encoding of week 11
+  \item The condition enters in the same way
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{4pt}
+\begin{itemize}
+  \item At a high noise level only the coarse structure of the image
+        can be predicted, at a low level only the fine detail.  The
+        U-Net has a path for each, and the skip connections keep the
+        detail from being squeezed through the bottleneck: the
+        autoencoder of week 10 would lose it
+  \item Ours: 16$\times$16 images, three resolutions, $1.4\times10^{5}$
+        parameters.  Published models add attention (week 11) at the
+        coarse levels and have $10^{8}$ to $10^{9}$
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The U-Net and its training in PyTorch (\texttt{unet.py})}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=codes]
+class Block(nn.Module):
+def forward(self, x, e):
+    h = F.silu(self.norm1(self.conv1(x)))
+    h = h + self.emb(e)[:, :, None, None]
+    h = F.silu(self.norm2(self.conv2(h)))
+    return h + self.skip(x)
+
+class UNet(nn.Module):
+def forward(self, x, t, c):
+    e = self.t_emb(time_embedding(t, self.dim)) + self.c_emb(c)
+    h1 = self.down1(x, e)
+    h2 = self.down2(F.avg_pool2d(h1, 2), e)
+    m = self.mid(F.avg_pool2d(h2, 2), e)
+    u = F.interpolate(m, scale_factor=2.0)
+    u = self.up2(torch.cat([u, h2], 1), e)
+    u = F.interpolate(u, scale_factor=2.0)
+    u = self.up1(torch.cat([u, h1], 1), e)
+    return self.out(u)
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item A block: two convolutions with group normalisation, the
+        embedding added in between, a residual connection
+  \item \texttt{circular=True} makes the padding periodic: the
+        boundary conditions of a lattice model
+\end{itemize}
+\end{column}
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=codes]
+def train(model, batches, sch, iters, gamma=2e-3, p_drop=0.1):
+    abar = torch.tensor(sch.abar, dtype=torch.float32)
+    opt = torch.optim.Adam(model.parameters(), lr=gamma)
+    plan = torch.optim.lr_scheduler.CosineAnnealingLR(opt, iters)
+    hist, block = [], []
+    for it in range(1, iters + 1):
+        x0, c = batches()
+        keep = (torch.rand(len(x0), 1) > p_drop).float()
+        t = torch.randint(0, sch.T, (len(x0),))
+        eps = torch.randn_like(x0)
+        a = abar[t][:, None, None, None]
+        xt = a.sqrt() * x0 + (1 - a).sqrt() * eps
+        cost = ((model(xt, t, c * keep) - eps) ** 2).mean()
+        opt.zero_grad()
+        cost.backward()
+        opt.step()
+        plan.step()
+        block.append(cost.item())
+        if it % 100 == 0:
+            hist.append(np.mean(block))
+            block = []
+    return np.array(hist)
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The training loop of week 15 with one line added:
+        \texttt{c * keep} replaces the condition by zeros for one
+        sample in ten
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Handwritten digits (\texttt{diffusion\_mnist.py})}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. training ===
+  U-Net, 145113 parameters, the class as condition (dropped for one
+  image in ten); 2000 updates of 128 images, 166 s
+  cost of Eq. (17.9) per pixel: first 100 updates 0.1430, last 100 0.0336
+
+=== 3. generated digits ===
+  30 digits of each class, 50 steps; 'accuracy' is the fraction the
+  classifier assigns to the class asked for, 'spread' as above
+                  DDIM (eta = 0)        stochastic (eta = 1)
+    guidance w   accuracy   spread     accuracy   spread
+         0.0      0.707     0.248      0.777     0.217
+         1.0      0.967     0.224      0.970     0.193
+         3.0      0.680     0.266      0.970     0.198
+  without a condition, 300 samples: the classes the classifier finds
+                   0   1   2   3   4   5   6   7   8   9
+    DDIM          23   7  62  29  23  34   2  15  80  25
+    stochastic    19  11  61  44  34  18   5  11  71  26
+
+=== 4. fewer steps (guidance 1) ===
+            DDIM (eta = 0)        stochastic (eta = 1)
+    steps   accuracy   spread     accuracy   spread
+        5      0.990    0.162        0.997    0.133
+       10      0.977    0.194        0.987    0.161
+       20      0.970    0.212        0.990    0.179
+       50      0.967    0.224        0.970    0.193
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\centering
+\includegraphics[width=0.78\textwidth]{week16_mnist}
+\raggedright\footnotesize
+\begin{itemize}
+  \item MNIST at 16$\times$16 pixels, the class as condition, less
+        than three minutes of training.  A classifier trained on real
+        digits is the judge
+  \item Without guidance a quarter of the digits are not recognised.
+        \textbf{With $w=1$: 97 per cent}, and less variation within a
+        class than the data have ($0.19$ to $0.22$ against $0.25$)
+  \item $w=3$ with DDIM breaks down; with noise it holds.  The
+        pattern of the ring
+  \item Five steps give digits the classifier likes: smooth
+        averages, with little more than half the variation
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{DDIM in Keras, and three codes with the same samples}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}[style=codes]
+def ddim(model, n, sch, steps, rng):
+    levels = np.linspace(sch.T - 1, 0, steps).round().astype(int)
+    abar = np.append(sch.abar[levels], 1.0)
+    x = rng.standard_normal((n, model.d)).astype("float32")
+    for k, i in enumerate(levels):
+        a, a_next = abar[k], abar[k + 1]
+        e = ops.convert_to_numpy(model(x, np.full(n, i)))
+        x0 = (x - np.sqrt(1 - a) * e) / np.sqrt(a)
+        x = np.sqrt(a_next) * x0 + np.sqrt(1 - a_next) * e
+        x = x.astype("float32")
+    return x.astype(float)
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 1. DDIM with Keras ===
+  the ring, network of week 15 (128 units, 24000 updates), 2000 samples
+    steps   energy distance   within 3 sigma of a centre
+        5           0.11363          0.150
+       10           0.00976          0.679
+       20           0.00281          0.914
+       50           0.00203          0.970
+      200           0.00191          0.983
+\end{lstlisting}
+\end{column}
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+=== DDIM from the same x_T with the same weights ===
+  the ring, our own network (64 units, 4000 updates), 2000 samples,
+  double precision; largest difference between the samples
+    steps   own - PyTorch   own - Keras   energy distance (own)
+       10         3.6e-14       7.5e-14           0.01460
+       50         7.1e-14       1.1e-13           0.00792
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The sampler does not belong to a framework: it calls the
+        network and does arithmetic.  The Keras model of week 15 is
+        sampled with the same lines as our own
+  \item A deterministic sampler is a function of $\bm{x}_T$.  With
+        the weights of our own network copied into the PyTorch and
+        the Keras model, \textbf{the three codes return the same
+        2000 samples}, to rounding
+  \item A stochastic sampler can be compared only in distribution.
+        This check is one more use of the probability-flow equation
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The Ising model, for the third time}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{itemize}
+  \item \textbf{Week 13, Boltzmann machines:} a 4$\times$4 lattice,
+        all 65536 states.  Kullback-Leibler divergences from the
+        exact distribution between $0.07$ and $1$ at and above $T_c$;
+        at $T=1.5$ the machines found one of the two ground states
+  \item \textbf{Week 14, variational autoencoder:} 16$\times$16.  The
+        latent variable found the magnetisation, and the factorised
+        decoder was a mean-field theory.  Energy per spin at $T=4$:
+        $-0.03$ and $-0.33$ ($d_h=1$, 8) against $-0.57$
+  \item \textbf{Today:} the same configurations, a diffusion model
+        with the temperature as condition
+\end{itemize}
+\end{column}
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=out]
+=== the exact partition function against enumeration ===
+  4 x 4 lattice, all 65536 states
+      T     log Z enumerated     log Z Kaufman    difference
+    1.500      22.1170139117     22.1170139117     0.0e+00
+    2.269      15.5219154588     15.5219154588     0.0e+00
+    3.500      12.6004380253     12.6004380253     1.8e-15
+  16 x 16 lattice: the energy per spin -d(log Z)/d(1/T) / N from log Z
+      T    from log Z    Onsager (infinite lattice)
+    1.000    -1.997160     -1.997160
+    2.000    -1.745531     -1.745565
+    2.400    -1.255043     -1.203974
+    3.000    -0.817689     -0.817310
+    4.000    -0.557273     -0.557272
+\end{lstlisting}
+\end{column}
+\end{columns}
+\footnotesize
+\textbf{The yardstick} (Kaufman 1949).  For $L\times L$ spins with
+periodic boundaries and $K=1/T$,
+\[
+  Z=\tfrac12\,(2\sinh 2K)^{L^{2}/2}\sum_{f=\cosh,\,\sinh}
+    \Bigl[\prod_{k\ \mathrm{odd}}2f\bigl(\tfrac{L\gamma_k}{2}\bigr)
+     +\prod_{k\ \mathrm{even}}2f\bigl(\tfrac{L\gamma_k}{2}\bigr)
+    \Bigr],
+  \qquad
+  \cosh\gamma_k=\cosh 2K\coth 2K-\cos\frac{\pi k}{L},
+\]
+$k=0,\dots,2L-1$, $\gamma_0=2K+\ln\tanh K$.  $2^{256}$ states, and
+$Z$ to all digits; the energy is $-\partial\log Z/\partial K$.  Near
+$T_c$ the finite lattice differs from Onsager's infinite one by
+$0.05$: \textbf{compare with the finite lattice}.
+\end{frame}
+
+\begin{frame}[fragile]{A diffusion model for the Ising model (\texttt{diffusion\_ising.py})}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=codes]
+def condition(T):
+    T = np.atleast_1d(np.asarray(T, np.float32))
+    return torch.tensor(np.column_stack([(T - 2.5) / 1.5,
+                                         np.ones_like(T)]))
+
+def batches(size=64):
+    idx = torch.tensor(rng.integers(0, len(X), size))
+    x = torch.roll(X[idx], tuple(rng.integers(0, 16, 2)), (2, 3))
+    if rng.random() < 0.5:
+        x = x.transpose(2, 3)
+    sign = torch.tensor(rng.choice([-1.0, 1.0], size),
+                        dtype=torch.float32)
+    return x * sign[:, None, None, None], C[idx]
+
+    model = UNet(2, ch=24, circular=True)
+    hist = train(model, batches, sch, 3000, p_drop=0.0)
+    x = sample(model, c, sch, steps=50, eta=eta)
+    spins = np.sign(x)
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 2. training ===
+  U-Net with circular padding, 144601 parameters, the temperature as
+  condition; 3000 updates of 64 configurations, 212 s
+  cost of Eq. (17.9) per pixel: first 100 updates 0.2493, last 100 0.0634
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+What we know about the model goes into the network and the data, not
+into the cost:
+\begin{itemize}
+  \item \textbf{Periodic boundaries:} circular padding in every
+        convolution
+  \item \textbf{Symmetries:} every batch is translated by a random
+        vector, transposed with probability one half, and each
+        configuration multiplied by a random sign.  The global flip
+        is the symmetry the Boltzmann machines of week 13 broke
+  \item \textbf{The temperature} is the condition: one model for the
+        16 temperatures from $1.0$ to $4.0$, and for those in between
+  \item \textbf{Spins} are $\pm1$ and the model is continuous: the
+        sign of the generated value is taken.  99.7 per cent of the
+        values lie within $0.5$ of $\pm1$
+\end{itemize}
+3200 configurations for training (200 at each temperature), 3200 for
+testing.  The model never sees the energy function.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The energy, against the exact result}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. generated configurations, by temperature ===
+  100 configurations at each temperature, 50 steps, DDIM (eta = 0): 22 s
+  100 configurations at each temperature, 50 steps, stochastic (eta = 1): 23 s
+  the spins are the signs of the generated values; fraction of values
+  with |x| between 0.5 and 1.5 (eta = 1): 0.997
+       T                     1.00    1.60    2.20    2.80    3.40    4.00
+    E/N exact             -1.997  -1.928  -1.550  -0.910  -0.686  -0.557
+    E/N Metropolis        -1.997  -1.932  -1.536  -0.925  -0.689  -0.572
+    E/N DDIM              -1.980  -1.869  -1.391  -0.776  -0.582  -0.515
+    E/N stochastic        -1.993  -1.953  -1.518  -0.822  -0.642  -0.544
+       std. error          0.001   0.004   0.021   0.014   0.012   0.010
+    <|m|> Metropolis       0.999   0.980   0.784   0.209   0.119   0.096
+    <|m|> stochastic       0.998   0.988   0.802   0.226   0.128   0.108
+  largest difference of E/N to the exact value over the 16 temperatures:
+    DDIM                 0.159 (at T = 2.2),   mean 0.086
+    stochastic           0.088 (at T = 2.8),   mean 0.036
+    Metropolis test set  0.022 (at T = 3.8),   mean 0.007
+  fraction of generated configurations with positive magnetisation,
+  T <= 2.0: 0.46 (0.5 expected)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\begin{itemize}
+  \item \textbf{At $T=4$: $-0.544$ against $-0.557$.}  The variational
+        autoencoder gave $-0.03$ and $-0.33$.  The correlations
+        between neighbouring spins, which a factorised decoder cannot
+        represent, are there
+  \item Over all temperatures the mean error is $0.036$ (the test set
+        itself: $0.007$).  The largest, $0.09$, is just above $T_c$,
+        where the correlation length is largest
+  \item \textbf{DDIM does twice as badly,} always towards too little
+        order.  The noise of the stochastic sampler repairs what the
+        network gets wrong (pause 1)
+  \item Both signs of the magnetisation appear at low temperature
+  \item The magnetisation follows the data to $0.02$ at these
+        temperatures
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Energy, magnetisation, correlations and configurations}
+\centering
+\includegraphics[width=0.80\textwidth]{week16_ising}
+\raggedright\footnotesize
+\begin{itemize}
+  \item (c) Above $T_c$ the model has too little correlation between
+        nearest neighbours ($0.48$ against $0.52$ at $T=2.6$) and
+        slightly too much at long distances.  By eye, (d), the
+        configurations cannot be told apart: \textbf{the observables
+        are the test}
+  \item Cost: 50 calls of the network for a batch of independent
+        configurations at any temperature, against 1000 sweeps of
+        Metropolis for each configuration of the data
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what is such a model good for?]
+\question{Metropolis sampling has no error apart from the statistical
+one.  The diffusion model has an error of $0.04$ in the energy per
+spin, and it was trained on configurations which Metropolis sampling
+produced.  What is it good for?  What would it take to make its
+results exact?}
+\answer{\begin{itemize}
+  \item \textbf{Independent samples.}  Near $T_c$ a Markov chain
+        needs a number of sweeps which grows with the lattice size
+        before it gives a new configuration (week 12).  Every sample
+        of the model is new.  And one model covers a range of
+        temperatures; ensembles which are expensive to generate are
+        the application (lattice field theory).
+  \item \textbf{Exactness needs the density of the model.}  With
+        $p_{\bm{\theta}}(\bm{x})$ known, the samples are proposals of
+        a Metropolis-Hastings step, or are reweighted by
+        $\mathrm{e}^{-E(\bm{x})/T}/p_{\bm{\theta}}(\bm{x})$: the
+        errors of the model then cost efficiency, not correctness.
+  \item \textbf{A diffusion model has a density, at a price:} a
+        differential equation with a divergence for every
+        configuration, in 256 dimensions.
+  \item \textbf{A model with an exact density in one pass} is a
+        normalizing flow: next week.  It can also be trained on the
+        energy function itself, without any data.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}{From our models to the ones in use}
+\small
+\begin{itemize}
+  \item \textbf{Latent diffusion.}  An autoencoder (weeks 10 and 14)
+        compresses an image by a factor of eight in each direction;
+        the diffusion model works in its latent space; the decoder
+        returns the image.  The compressed representation which the
+        diffusion model gave up (week 15) is restored, and the cost
+        falls by orders of magnitude
+  \item \textbf{Conditions.}  A text is encoded by a transformer and
+        enters the U-Net through cross-attention (week 11), with
+        guidance weights of 3 to 10.  The U-Net itself is being
+        replaced by transformers on patches of the latent image
+  \item \textbf{What is predicted.}  The noise, the data, or the
+        ``velocity'' $\bm{v}=\sqrt{\bar\alpha_t}\,\bm{\epsilon}
+        -\sqrt{1-\bar\alpha_t}\,\bm{x}_0$, which is better conditioned
+        at both ends of the schedule (Section 17.2.1)
+  \item \textbf{Samplers.}  Heun's method on a grid chosen in the
+        noise level (Karras et al.), solvers which treat the linear
+        part of the equation exactly (DPM-Solver), and networks
+        distilled to one to four steps
+  \item \textbf{Flow matching.}  Train the velocity field of the
+        probability-flow equation directly, with straighter paths.
+        This is where diffusion models and the flows of next week
+        meet
+  \item \textbf{In the physical sciences:} lattice field theory,
+        where the reverse process is stochastic quantisation run by a
+        network; molecular and protein structures; weather
+        forecasts as ensembles; inverse problems, with the diffusion
+        model as the prior
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Strengths and limitations}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Strengths}
+\begin{itemize}
+  \item A regression cost, stable to train: no adversary (GANs), no
+        chain inside the training loop (Boltzmann machines), no
+        collapse (variational autoencoders)
+  \item No constraint on the network: any architecture which maps an
+        image to an image
+  \item Mode coverage: all eight centres, both ground states
+  \item One network, many samplers, chosen afterwards
+  \item A likelihood, through the probability-flow equation
+  \item Conditions and guidance without a classifier
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{Limitations}
+\begin{itemize}
+  \item Sampling costs tens of network calls, against one for a
+        variational autoencoder or a flow
+  \item No compressed representation of a data point; the code
+        $\bm{x}(1)$ has the dimension of the data
+  \item The likelihood is expensive, and good samples do not imply a
+        good likelihood ($0.19$ nats on the ring)
+  \item Guidance and few-step samplers change the distribution: a
+        bias, for physics
+  \item Errors are small but systematic: $0.04$ in the energy of the
+        Ising model, and nothing in the model says so
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{3pt}
+\begin{itemize}
+  \item The last point is the theme of next week: a model whose
+        density is known exactly can be \emph{corrected}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Summary}
+\small
+\begin{itemize}
+  \item The Fokker-Planck equation of the forward process is a
+        continuity equation with velocity
+        $\bm{v}=-\tfrac12\beta\,[\bm{x}+\nabla\log p_s]$.
+        Generation is the solution of
+        $\mathrm{d}\bm{x}/\mathrm{d}s=\bm{v}$ from noise to data, or
+        of a stochastic equation with the same densities
+  \item Euler, Heun and Runge-Kutta 4 show their orders, 1, 2 and 4;
+        DDIM is Euler's method in other variables.  20 to 50 steps
+        replace 200; five are too few
+  \item The same equation gives the likelihood: exact to $10^{-5}$
+        with the exact score, $0.19$ nats from the data for a network
+        whose samples are excellent
+  \item A condition is one more input.  Classifier-free guidance
+        mixes a conditional and an unconditional prediction: digits
+        recognised in 97 per cent of the cases in place of 71 to 78,
+        with less variation, and from another distribution
+  \item A U-Net predicts the noise in an image at every level.  With
+        periodic padding, the symmetries in the data and the
+        temperature as condition it generates Ising configurations
+        with the energy right to $0.04$ per spin against the exact
+        partition function, where the variational autoencoder missed
+        most of it
+  \item Noise in the sampler corrects errors of the network: on the
+        ring with guidance, on the digits, and on the Ising model the
+        stochastic sampler was the better one
+  \item Our own code, PyTorch and Keras return the same samples from
+        the same noise
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab work for Friday May 21}
+\small
+The notebook \texttt{week16.ipynb} runs every program of today (about
+thirteen minutes; the two U-Nets take three to four minutes each).
+\begin{enumerate}
+  \item \textbf{Solvers.}  Add the midpoint method to \texttt{solve}
+        and confirm its order.  Then solve the probability-flow
+        equation on a grid which is uniform in
+        $\log\lambda$, $\lambda=\sqrt{(1-\bar\alpha)/\bar\alpha}$,
+        instead of in $s$, and compare Euler and DDIM again
+  \item \textbf{Between the samplers.}  Plot the energy distance on
+        the ring against $\eta\in[0,1]$ for 10 and for 50 steps
+  \item \textbf{The likelihood.}  Replace the exact divergence in
+        \texttt{flow\_log\_likelihood} by Hutchinson's estimator,
+        $\nabla\!\cdot\bm{v}\approx\bm{u}^{T}(\partial\bm{v}/\partial
+        \bm{x})\,\bm{u}$ with random $\bm{u}$, and measure the noise
+        it adds to $\log p$
+  \item \textbf{Guidance as a bias.}  Train the Ising model with
+        \texttt{p\_drop=0.1} and sample with $w=1$.  What happens to
+        the energy and the magnetisation, and why?
+  \item \textbf{The heat capacity.}  Compute it from the fluctuations
+        of the energy of generated configurations and compare with
+        the second derivative of Kaufman's $\log Z$.  Is it better or
+        worse than the energy?
+  \item \textbf{A longer training.}  Does the error at $T=2.8$ fall
+        with 10000 updates, or with a wider network?
+  \item \textbf{Lecture notes, Chapter 17:} the exercises of Section
+        17.7 on sampling
+  \item \textbf{Read} Chapter 17, Sections 17.4--17.5
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\scriptsize
+\begin{itemize}
+  \item Lecture notes, Chapter 17; D.~Foster, \emph{Generative Deep
+        Learning}, 2nd ed.\ (2023), Chapter 8; S.~J.~D.~Prince,
+        \emph{Understanding Deep Learning} (2023), Chapter 18
+  \item Y.~Song, J.~Sohl-Dickstein, D.~P.~Kingma, A.~Kumar, S.~Ermon
+        and B.~Poole, \emph{Score-based generative modeling through
+        stochastic differential equations}, ICLR (2021),
+        arXiv:2011.13456
+  \item J.~Song, C.~Meng and S.~Ermon, \emph{Denoising diffusion
+        implicit models}, ICLR (2021), arXiv:2010.02502
+  \item T.~Karras, M.~Aittala, T.~Aila and S.~Laine, \emph{Elucidating
+        the design space of diffusion-based generative models},
+        NeurIPS (2022), arXiv:2206.00364
+  \item C.~Lu, Y.~Zhou, F.~Bao, J.~Chen, C.~Li and J.~Zhu,
+        \emph{DPM-Solver}, NeurIPS (2022), arXiv:2206.00927
+  \item R.~T.~Q.~Chen, Y.~Rubanova, J.~Bettencourt and D.~Duvenaud,
+        \emph{Neural ordinary differential equations}, NeurIPS (2018),
+        arXiv:1806.07366
+  \item P.~Dhariwal and A.~Nichol, \emph{Diffusion models beat GANs on
+        image synthesis}, NeurIPS (2021), arXiv:2105.05233; J.~Ho and
+        T.~Salimans, \emph{Classifier-free diffusion guidance} (2022),
+        arXiv:2207.12598
+  \item O.~Ronneberger, P.~Fischer and T.~Brox, \emph{U-Net:
+        convolutional networks for biomedical image segmentation},
+        MICCAI (2015), arXiv:1505.04597
+  \item R.~Rombach, A.~Blattmann, D.~Lorenz, P.~Esser and B.~Ommer,
+        \emph{High-resolution image synthesis with latent diffusion
+        models}, CVPR (2022), arXiv:2112.10752
+  \item B.~Kaufman, \emph{Crystal statistics. II. Partition function
+        evaluated by spinor analysis}, Phys.\ Rev.\ \textbf{76}, 1232
+        (1949)
+  \item L.~Wang, G.~Aarts and K.~Zhou, \emph{Diffusion models as
+        stochastic quantization in lattice field theory}, JHEP
+        \textbf{05}, 060 (2024), arXiv:2309.17082
+\end{itemize}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,44 @@
+=== 1. the ring: the size of the flow ===
+  maximum likelihood on fresh samples, batches of 256; the data have
+  mean log p = -0.3039 under their own density
+  KL(d||m), KL(m||d): the two divergences between data and model;
+  e.d.: energy distance of 2000 samples; near: fraction within 3 sigma
+  of a centre
+  layers units updates    log p  KL(d||m) KL(m||d) integral     e.d.   near
+       8    64    4000  -0.7662    0.4623   1.8622   1.0000  0.00855  0.754
+      16    64    4000  -0.7437    0.4398   1.6817   0.9996  0.00488  0.782
+      16   128   16000  -0.4118    0.1079   0.2192   0.9990  0.00455  0.964
+  two sets of data: e.d. 0.0023, near 0.989; training took 22, 32, 198 s
+
+=== 2. two moons, and a check to make after training ===
+  the data of Section 17.4 of the lecture notes; their density is an
+  integral over the arcs, done by quadrature
+  mean log p of the data under their own density: -1.3147  (no model
+  can have a larger mean on new data)
+                       log p   KL(d||m)   integral   round trip   std of z
+    masks fixed      -1.3655     0.0508     1.0000      3.2e-06      1.011
+    masks trained    35.8816   -37.1962    4.7e+16      2.6e+00      0.012
+  masks fixed: energy distance of 2000 samples to the data 0.00355
+  (two sets of data: 0.0021)
+  masks trained: the masks after training, layers 1 to 4:
+    (-0.420,  1.512)
+    ( 0.438, -0.807)
+    (-0.830,  1.411)
+    ( 0.320, -0.843)
+
+=== 3. a continuous flow by flow matching ===
+  the ring; a velocity network of 128 units, 24000 updates (35 s),
+  the budget of the diffusion model of weeks 15 and 16
+  2000 samples: energy distance to the data, and fraction within 3 sigma
+  of a centre
+    solver           steps   network calls   energy d.   near
+    Euler                5               5     0.00608   0.838
+    Euler               10              10     0.00309   0.934
+    Euler               20              20     0.00210   0.955
+    Euler               50              50     0.00177   0.963
+    Runge-Kutta 4       50             200     0.00167   0.973
+  the likelihood of 1000 data points from Eq. (17.19), 100 steps:
+    mean log p, exact    -0.2854
+    mean log p, model    -0.2942
+    KL(data || model)     0.0088  (estimate)
+

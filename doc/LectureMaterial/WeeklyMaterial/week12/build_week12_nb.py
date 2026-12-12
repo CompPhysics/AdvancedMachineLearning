@@ -104,7 +104,7 @@ $$
 | | the model | likelihood | training signal | sampling |
 |---|---|---|---|---|
 | autoregressive (week 11) | $\prod_i p(x_i\mid x_{<i})$ | exact | maximum likelihood | $M$ passes, in order |
-| normalizing flow (week 16) | $\bm{x}=g(\bm{z})$, $g$ invertible | exact (a Jacobian) | maximum likelihood | one pass |
+| normalizing flow (week 17) | $\bm{x}=g(\bm{z})$, $g$ invertible | exact (a Jacobian) | maximum likelihood | one pass |
 | variational autoencoder (week 14) | $p(\bm{x}\mid\bm{z})\,p(\bm{z})$, encoder $q(\bm{z}\mid\bm{x})$ | a lower bound | the bound (ELBO) | one pass |
 | diffusion (weeks 15-16) | fixed noising, learned reverse | a lower bound | denoising (a regression) | 10 to 1000 passes |
 | **energy-based (weeks 12-13)** | $e^{-E(\bm{x})}/Z$, any $E$ | up to $Z$ | two phases, one sampled | a Markov chain |

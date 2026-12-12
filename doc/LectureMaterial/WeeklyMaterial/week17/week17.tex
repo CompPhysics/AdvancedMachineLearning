@@ -1,0 +1,1252 @@
+%% FYS5429/9429, spring 2027.  Week 17, Friday May 21, 2027.
+%% Normalizing flows: the change of variables, coupling layers in our
+%% own code, in PyTorch and in Keras, continuous flows and flow
+%% matching, flows trained on an energy function (a lattice field
+%% theory in one dimension, with the exact partition function), an
+%% autoregressive model with an exact likelihood for the Ising model
+%% of weeks 13 to 16, and a comparison of the generative models of
+%% weeks 12 to 17.
+%% Sources: Chapter 17 of the lecture notes (chapter17.tex, Sections
+%% 17.4 and 17.5) and its programs in BookPrograms/chapter17_diffusion,
+%% and, from the FYS5429 repository, doc/src/week15/Latexfiles
+%% (normalizing.tex, compare.tex, week15.tex), the 2026 slides on
+%% normalizing flows.
+%% Equation, theorem and section numbers are those of chapter17.tex as
+%% of 2026-12-11 (Eqs. 17.15-17.20, Theorem 17.5, Table 17.1).
+%% Figures: from week17_figures.py, and week12_map.pdf (week 12).
+%% Every block of program output is copied from the .txt files of
+%% this folder, every listing from the programs.
+%% Build:  pdflatex week17.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\graphicspath{{./}{../../../BookFigures/chapter17_diffusion/}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
+  keepspaces=true}
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+  columns=fullflexible,keepspaces=true,breaklines=false}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small\sloppy
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 17: Normalizing flows, and a comparison of generative models}
+\subtitle{The change of variables, coupling layers, continuous flows,
+  flows trained on an energy function, an exact likelihood for the
+  Ising model, and what each model of weeks 12--17 gives and costs\\[3pt]
+  \small FYS5429/9429 Advanced Machine Learning and Data Analysis for the
+  Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Friday May 21, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 17}
+\small
+\textbf{Lecture (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The change of variables:} an invertible map turns a
+        normal density into the density of the data, exactly
+        (Section 17.4)
+  \item \textbf{Coupling layers:} maps which are invertible by
+        construction, with a determinant that costs nothing; our own
+        code, PyTorch and Keras, and the checks a flow must pass
+        \emph{after} training
+  \item \textbf{Continuous flows:} a flow as a differential equation;
+        the diffusion model of week 16 as one of them; flow matching
+  \item \textbf{Flows for physics:} training on an energy function
+        without data, the variational free energy, and reweighting
+        to exact results
+  \item \textbf{The Ising model, for the last time:} a model with an
+        exact likelihood, against the exact entropy and free energy
+  \item \textbf{A comparison} of the generative models of weeks
+        12--17 (Section 17.5)
+\end{itemize}
+\textbf{Lab session (08:15--10:00):} project work, and the notebook of
+week 16.\\[3pt]
+\textbf{Reading:} lecture notes Chapter 17, Sections 17.4--17.5.
+Papamakarios et al.\ (2021), \emph{Normalizing flows for probabilistic
+modeling and inference}; Prince, Chapter 16; Foster, Chapter 6.\\[3pt]
+\textbf{Next week, Friday May 28:} summary of the course, and the
+projects.
+\end{frame}
+
+\begin{frame}{Where week 16 ended}
+\small
+\begin{itemize}
+  \item The probability-flow equation
+        $\mathrm{d}\bm{x}/\mathrm{d}s=\bm{v}(\bm{x},s)$ maps noise to
+        data \textbf{invertibly}, and the density follows the map:
+        $\mathrm{d}\log p/\mathrm{d}s=-\nabla\!\cdot\bm{v}$,
+        Eq.~(17.19)
+  \item This gave the diffusion model a likelihood, at the price of a
+        differential equation with a divergence for every point
+  \item On the Ising model the diffusion model was right to $0.04$ in
+        the energy per spin, and \emph{nothing in the model said so}.
+        To correct a model one needs its density, cheaply
+\end{itemize}
+\begin{block}{The idea of a normalizing flow}
+Do not learn a density and then look for a way to sample it, or a
+sampler and then look for its density.  \textbf{Learn an invertible
+map} $\bm{z}=f(\bm{x})$ to a variable with a standard normal density.
+Then
+\begin{itemize}
+  \item \textbf{sampling} is one pass: $\bm{z}\sim\mathcal{N}(\bm{0},
+        \bm{I})$, $\bm{x}=f^{-1}(\bm{z})$
+  \item \textbf{the density} is one pass: the change of variables
+  \item \textbf{training} is maximum likelihood, without a bound
+        (week 14), a chain (week 13) or a differential equation
+        (week 16)
+\end{itemize}
+\end{block}
+\begin{itemize}
+  \item The price is paid in the architecture: \emph{every layer must
+        be invertible, with a determinant we can compute}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The change of variables}
+\small
+\begin{block}{Theorem 17.5}
+Let $f:\mathbb{R}^{d}\to\mathbb{R}^{d}$ be invertible and
+differentiable, and $\bm{z}=f(\bm{x})$ have the density $p_0$.  Then
+\[
+  p(\bm{x})=p_0\bigl(f(\bm{x})\bigr)\,
+    \Bigl|\det\frac{\partial f}{\partial\bm{x}}\Bigr|,
+  \qquad
+  \log p(\bm{x})=\log p_0(\bm{z})
+    +\log\Bigl|\det\frac{\partial\bm{z}}{\partial\bm{x}}\Bigr| .
+  \qquad\text{(17.15)}
+\]
+\end{block}
+Probability is conserved: $p(\bm{x})\,\mathrm{d}\bm{x}
+=p_0(\bm{z})\,\mathrm{d}\bm{z}$, and the determinant is the ratio of
+the volumes.  Where the map compresses, the density grows.
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the change of variables in one dimension ===
+  two Gaussians (week 15); the increasing map x = g(z) with F(g(z)) = Phi(z)
+  takes N(0, 1) to the data.  Eq. (17.15): p(x) = N(z) / g'(z)
+        z        x = g(z)    g'(z)     N(z)/g'(z)     p(x)
+     -3.00      -2.1530    0.2806     0.015795     0.015794
+     -1.50      -1.6908    0.3620     0.357787     0.357791
+      0.00       0.6585    0.4192     0.951730     0.951735
+      0.50       0.8373    0.3187     1.104704     1.104704
+      1.50       1.1270    0.2727     0.474860     0.474861
+      3.00       1.5224    0.2580     0.017175     0.017175
+  largest relative difference over 13 points: 2.3e-05
+\end{lstlisting}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\begin{itemize}
+  \item One dimension: $p(x)=\mathcal{N}(z)/g'(z)$ for the increasing
+        map $x=g(z)$ which takes the normal density to the two
+        Gaussians of week 15
+  \item The map is steep ($g'$ large) between the two Gaussians,
+        where few points must land, and flat where many do
+  \item ``Normalizing'': $f=g^{-1}$ takes the data to a normal
+        density
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The flow of week 16 is such a map}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+  the probability-flow equation of week 16, dx/ds = v(x, s), is such a map:
+  in one dimension an increasing map between two densities is unique, so
+  x(0) must equal F_0^{-1}(F_1(x(1))).  Runge-Kutta 4:
+    steps    largest |x(0) - F_0^{-1}(F_1(x(1)))|
+      100    3.1e-06
+      400    1.0e-08
+     1600    3.5e-09
+\end{lstlisting}
+\centering
+\includegraphics[width=0.78\textwidth]{week17_map}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{itemize}
+  \item In one dimension an increasing map between two densities is
+        \textbf{unique}: it sends the quantiles of one to the
+        quantiles of the other
+  \item The probability-flow equation, solved from noise to data,
+        cannot let paths cross.  Its map is therefore this one:
+        confirmed to $10^{-8}$
+  \item In $d>1$ dimensions there are \textbf{infinitely many} maps
+        between two densities.  The diffusion model picks one;
+        optimal transport picks the one which moves the least; a
+        flow picks one that its layers can represent
+  \item This freedom is the design space of normalizing flows.
+        What restricts it is the cost of the determinant: $O(d^{3})$
+        for a general map
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Building a flow: composition and triangular Jacobians}
+\small
+\textbf{Composition.}  A chain of invertible maps is invertible, and
+the log-determinants add, Eq.~(17.16):
+\[
+  \bm{x}=\bm{h}_0\ \xrightarrow{f_1}\ \bm{h}_1\ \xrightarrow{f_2}\
+  \cdots\ \xrightarrow{f_K}\ \bm{h}_K=\bm{z},
+  \qquad
+  \log p(\bm{x})=\log p_0(\bm{z})+\sum_{k=1}^{K}
+    \log\Bigl|\det\frac{\partial\bm{h}_k}{\partial\bm{h}_{k-1}}\Bigr| .
+\]
+Simple layers are enough, if there are many.\\[4pt]
+\textbf{Three requirements on a layer:} it is invertible; the inverse
+is cheap (for sampling); the determinant is cheap (for training).
+\begin{itemize}
+  \item \textbf{Affine:} $\bm{z}=\bm{A}\bm{x}+\bm{b}$.  A Gaussian
+        stays a Gaussian: not enough
+  \item \textbf{Planar and radial flows} (Rezende and Mohamed 2015):
+        $\bm{z}=\bm{x}+\bm{u}\,h(\bm{w}^{T}\bm{x}+b)$, with
+        $\det=1+h'(\bm{w}^{T}\bm{x}+b)\,\bm{u}^{T}\bm{w}$.  A cheap
+        determinant, but no inverse in closed form
+  \item \textbf{A triangular Jacobian:} if $z_i$ depends only on
+        $x_1,\dots,x_i$, the determinant is the product of the
+        diagonal, $\prod_i\partial z_i/\partial x_i$: $O(d)$.
+        \emph{Autoregressive flows} use this with one network per
+        coordinate; one direction is then $d$ times slower than the
+        other
+  \item \textbf{Coupling layers} are triangular in two blocks, and
+        both directions cost one pass: next slide
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Coupling layers (RealNVP)}
+\small
+Split the coordinates in two sets, $\bm{x}=(\bm{x}_a,\bm{x}_b)$, with
+a mask.  One set passes unchanged and decides how the other is scaled
+and shifted, Eq.~(17.17):
+\[
+  \bm{z}_a=\bm{x}_a,\qquad
+  \bm{z}_b=\bigl(\bm{x}_b-\bm{t}(\bm{x}_a)\bigr)\odot
+     \mathrm{e}^{-\bm{s}(\bm{x}_a)}
+  \qquad\Longleftrightarrow\qquad
+  \bm{x}_a=\bm{z}_a,\qquad
+  \bm{x}_b=\bm{z}_b\odot\mathrm{e}^{\bm{s}(\bm{z}_a)}
+     +\bm{t}(\bm{z}_a).
+\]
+\[
+  \frac{\partial\bm{z}}{\partial\bm{x}}=
+  \begin{pmatrix}\bm{I}&\bm{0}\\[2pt]
+    \ast&\mathrm{diag}\bigl(\mathrm{e}^{-\bm{s}}\bigr)\end{pmatrix},
+  \qquad
+  \log\Bigl|\det\frac{\partial\bm{z}}{\partial\bm{x}}\Bigr|
+    =-\sum_j s_j(\bm{x}_a).\qquad\text{(17.18)}
+\]
+\begin{itemize}
+  \item \textbf{$\bm{s}$ and $\bm{t}$ are arbitrary networks.}  They
+        are never inverted and their Jacobian (the block $\ast$) is
+        never needed.  All the freedom of deep learning goes here
+  \item The inverse costs the same as the forward map: sampling and
+        density in one pass each
+  \item One layer leaves $\bm{x}_a$ untouched.  The next layer
+        exchanges the roles: \textbf{alternating masks}
+  \item We bound the scale, $\bm{s}=s_{\max}\tanh(\cdot)$, and start
+        from the identity map (last layer of the network zero)
+  \item \textbf{The mask is a constant, not a parameter.}  We return
+        to this
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A coupling layer in our own code (\texttt{flows\_own.py})}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=codes]
+class Coupling:
+def scale_and_shift(self, a):
+    h = a * self.mask
+    for layer in self.layers:
+        h = layer.forward(h)
+    self.tanh = np.tanh(h[:, :self.d])
+    return (self.s_max * self.tanh * self.free,
+            h[:, self.d:] * self.free)
+
+def forward(self, x):
+    s, t = self.scale_and_shift(x)
+    self.z, self.s = (x - t) * np.exp(-s), s
+    return self.z, -s.sum(1)
+
+def inverse(self, z):
+    s, t = self.scale_and_shift(z)
+    return z * np.exp(s) + t
+
+def backward(self, g, weight):
+    e = np.exp(-self.s)
+    ds = (-g * self.z + weight) * self.free
+    dt = -g * e * self.free
+    d = np.concatenate([ds * self.s_max * (1 - self.tanh ** 2), dt], 1)
+    for layer in reversed(self.layers):
+        d = layer.backward(d)
+    return g * e + d * self.mask
+\end{lstlisting}
+\end{column}
+\begin{column}{0.47\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The network is the dense network of week 8.  It sees the
+        masked coordinates and returns $\bm{s}$ and $\bm{t}$ for the
+        free ones
+  \item \texttt{forward} and \texttt{inverse} are the two lines of
+        Eq.~(17.17)
+  \item \textbf{The backward pass by hand.}  The cost is
+        $-\log p=\tfrac12\|\bm{z}\|^{2}+\sum s+\mathrm{const}$.  With
+        $\bm{g}=\partial C/\partial\bm{z}$ of a layer,
+        \[
+          \frac{\partial C}{\partial\bm{t}}=-\bm{g}\,\mathrm{e}^{-\bm{s}},
+          \qquad
+          \frac{\partial C}{\partial\bm{s}}=-\bm{g}\odot\bm{z}+\frac1n,
+        \]
+        the last term from the log-determinant.  These go back
+        through the network; $\partial C/\partial\bm{x}=
+        \bm{g}\,\mathrm{e}^{-\bm{s}}$ plus what the network returns
+        for the masked coordinates
+  \item A flow is a list of such layers with alternating masks.  The
+        cost and all gradients: one pass down, one pass up
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Four checks before training}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=codes]
+class Flow:
+def log_prob(self, x):
+    z, logdet = self.forward(x)
+    return -0.5 * np.sum(z ** 2, 1) - 0.5 * self.d * LOG2PI + logdet
+
+def cost_and_gradients(self, x):
+    z, logdet = self.forward(x)
+    g = z / len(x)
+    for c in reversed(self.couplings):
+        g = c.backward(g, 1.0 / len(x))
+    return float(np.mean(0.5 * np.sum(z ** 2, 1) - logdet)
+                 + 0.5 * self.d * LOG2PI)
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 2. coupling layers: four checks ===
+  d = 6, four layers, random weights
+  inverse(forward(x)) - x, largest:         1.3e-15
+  log-determinant against the Jacobian by differences: 4.9e-09
+  gradient of the cost against differences (relative): 4.7e-09
+  d = 2, random weights: integral of p(x) over [-L, L]^2, trapezoidal rule
+    L =  4.0    0.929558
+    L =  8.0    0.998435
+    L = 16.0    1.000000
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\footnotesize
+The checks of Section 17.4.1, with random weights so that every
+layer does something:
+\begin{itemize}
+  \item \textbf{Invertibility:} the inverse undoes the forward map
+        to rounding
+  \item \textbf{The log-determinant} equals that of the Jacobian
+        computed by differences
+  \item \textbf{The gradient} of the cost agrees with differences
+  \item \textbf{Normalisation:} the density integrates to one.  The
+        integral over a square approaches one as the square grows:
+        what is missing is the part of the density outside it
+\end{itemize}
+The last check is the one that says ``this is a probability
+density''.  It can be made in two dimensions, and should be, on the
+trained model too.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Maximum likelihood on the ring}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. maximum likelihood on the ring ===
+  eight Gaussians on a circle (weeks 15 and 16); 4000 updates of 256 points
+  mean log p of the data under the data density: -0.3039 (4000 test points)
+  KL(data || model): mean of log p_data - log p_model over test points
+  KL(model || data): the same with the roles exchanged, over 4000 samples
+  layers   mean log p   KL(data||model)   KL(model||data)   integral   std of z
+       2      -1.8500            1.5462           14.6897     0.9995      1.005
+       4      -0.9141            0.6102            2.8555     0.9995      0.998
+       8      -0.7280            0.4242            1.7296     0.9999      1.011
+  the flow with 8 layers as a generator, 2000 samples, one pass each:
+    energy distance to the data           0.01254  (two sets of data: 0.0023)
+    within 3 sigma of a centre            0.782    (data: 0.989)
+    samples per centre                    189 to 365  (250 expected)
+\end{lstlisting}
+\centering
+\includegraphics[width=0.98\textwidth]{week17_ring}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The eight Gaussians of weeks 15 and 16.  Their density is
+        known, so \textbf{both divergences can be measured}: a flow
+        gives $\log p$ of data points and samples with their
+        $\log p$
+  \item More layers help: $1.55$, $0.61$, $0.42$ nats.  The diffusion
+        model of week 16 had $0.19$
+  \item The density stays normalised and the codes $\bm{z}$ have unit
+        variance
+  \item \textbf{One sample in five lies between the centres.}  The
+        map is continuous: it cannot tear the normal density into
+        eight pieces, and must leave bridges
+  \item Hence $\mathrm{KL}(\text{model}\,\|\,\text{data})$ is four
+        times the other: the bridges are where the data density is
+        tiny
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[which divergence would you report?]
+\question{Maximum likelihood minimises
+$\mathrm{KL}(\text{data}\,\|\,\text{model})$, here $0.42$ nats.  The
+other one, $\mathrm{KL}(\text{model}\,\|\,\text{data})$, is $1.73$.
+Why are they so different, which of them did the models of weeks
+13--16 let us compute, and which one matters?}
+\answer{\begin{itemize}
+  \item \textbf{They punish different errors.}
+        $\mathrm{KL}(\text{data}\,\|\,\text{model})$ is large when the
+        model gives little probability to where the data are: a
+        missing mode.  $\mathrm{KL}(\text{model}\,\|\,\text{data})$ is
+        large when the model puts probability where there are no
+        data: the bridges.  Maximum likelihood accepts bridges to
+        avoid missing modes.
+  \item \textbf{Earlier models gave neither in general.}  The
+        Boltzmann machine: both, but only by enumeration on 16 spins.
+        The variational autoencoder: a bound on the first.  The
+        diffusion model: the first, through a differential equation.
+        The second needs $\log p_{\text{data}}$ at the samples, which
+        only a synthetic problem has.
+  \item \textbf{In physics the second one is the natural one.}  There
+        $p_{\text{data}}\propto\mathrm{e}^{-E}$ is known up to $Z$, the
+        samples are the model's own, and
+        $\mathrm{KL}(\text{model}\,\|\,\text{target})$ is the
+        variational free energy.  It needs no data at all (later
+        today).
+\end{itemize}}
+\end{insight}
+
+\begin{frame}[fragile]{The flow in PyTorch (\texttt{flows\_pytorch.py})}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[style=codes]
+class Coupling(nn.Module):
+def __init__(self, mask, hidden, s_max=2.0, train_mask=False):
+    super().__init__()
+    d = len(mask)
+    if train_mask:
+        self.mask = nn.Parameter(mask.clone())
+    else:
+        self.register_buffer("mask", mask)
+    self.s_max = s_max
+    self.net = nn.Sequential(
+        nn.Linear(d, hidden), nn.Tanh(),
+        nn.Linear(hidden, hidden), nn.Tanh(),
+        nn.Linear(hidden, 2 * d))
+    # start at the identity map
+    nn.init.zeros_(self.net[-1].weight)
+    nn.init.zeros_(self.net[-1].bias)
+
+def scale_and_shift(self, a):
+    raw, t = self.net(a * self.mask).chunk(2, dim=1)
+    free = 1 - self.mask
+    return self.s_max * torch.tanh(raw) * free, t * free
+
+def forward(self, x):
+    s, t = self.scale_and_shift(x)
+    return (x - t) * torch.exp(-s), -s.sum(1)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.51\textwidth}
+\begin{lstlisting}[style=out]
+=== 1. the ring: the size of the flow ===
+  maximum likelihood on fresh samples, batches of 256; the data have
+  mean log p = -0.3039 under their own density
+  KL(d||m), KL(m||d): the two divergences between data and model;
+  e.d.: energy distance of 2000 samples; near: fraction within 3 sigma
+  of a centre
+  layers units updates    log p  KL(d||m) KL(m||d) integral     e.d.   near
+       8    64    4000  -0.7662    0.4623   1.8622   1.0000  0.00855  0.754
+      16    64    4000  -0.7437    0.4398   1.6817   0.9996  0.00488  0.782
+      16   128   16000  -0.4118    0.1079   0.2192   0.9990  0.00455  0.964
+  two sets of data: e.d. 0.0023, near 0.989; training took 22, 32, 198 s
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The same layer; the backward pass is automatic.  The mask is
+        a \emph{buffer}: saved and moved with the model, not trained
+  \item Twice the depth at the same budget changes little: $0.46$
+        and $0.44$ nats
+  \item Twice the width and four times the updates: \textbf{$0.11$
+        nats, and 96 per cent of the samples at a centre}.  The
+        bridges thin out, they do not vanish
+  \item This flow needs the norm of the gradient clipped; without it
+        the training diverged
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Two moons, and a check to make after training}
+\centering
+\includegraphics[width=0.64\textwidth]{week17_moons}
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. two moons, and a check to make after training ===
+  the data of Section 17.4 of the lecture notes; their density is an
+  integral over the arcs, done by quadrature
+  mean log p of the data under their own density: -1.3147  (no model
+  can have a larger mean on new data)
+                       log p   KL(d||m)   integral   round trip   std of z
+    masks fixed      -1.3655     0.0508     1.0000      3.2e-06      1.011
+    masks trained    35.8816   -37.1962    4.7e+16      2.6e+00      0.012
+  masks fixed: energy distance of 2000 samples to the data 0.00355
+  (two sets of data: 0.0021)
+  masks trained: the masks after training, layers 1 to 4:
+    (-0.420,  1.512)
+    ( 0.438, -0.807)
+    (-0.830,  1.411)
+    ( 0.320, -0.843)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.46\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The data of Section 17.4.  Their density is an integral over
+        two arcs; its mean over the data, $-1.31$, bounds every model
+  \item \textbf{Masks fixed:} $0.05$ nats from the bound, density
+        normalised, codes of unit variance, good samples
+  \item \textbf{Masks trained} (left among the parameters): a
+        ``likelihood'' of $+36$, \emph{above} the bound.  The layers
+        are no longer triangular and the ``density'' integrates to
+        $10^{16}$
+  \item All four checks pass \emph{before} training, when the masks
+        are still 0 and 1
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[a likelihood which is too good]
+\question{A flow trained on two moons reports a mean log-likelihood of
+several nats above zero, on training and on new data alike, and its
+samples are useless.  One explanation: ``the likelihood of a
+continuous density is unbounded; the flow has contracted the data to
+a point and collects the reward from the determinant.''  How do you
+test this explanation?}
+\answer{\begin{itemize}
+  \item \textbf{With a bound.}  The mean of $\log q$ over new data
+        cannot exceed the mean of $\log p_{\text{data}}$: $-1.31$ for
+        two moons of this width.  Only memorised training points can
+        be rewarded without limit, and then new data score badly.
+  \item \textbf{With the integral.}  A value of $\mathrm{e}^{5}$ over
+        a region of area one cannot be a density.  In two dimensions
+        the quadrature takes a second: $10^{16}$.
+  \item \textbf{With the inverse.}  A map which is not invertible
+        after training was not a flow: here the round trip is off by
+        $2.6$.
+  \item \textbf{The cause was an error in the code,} not a property of
+        maximum likelihood: the masks were trained.  A flow is exact
+        only as long as its structure is intact, and nothing in the
+        cost says when it is not.  \emph{An exact likelihood can be
+        checked: check it.}
+\end{itemize}}
+\end{insight}
+
+\begin{frame}[fragile]{The flow in Keras, and three codes}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=codes]
+class Flow(keras.Model):
+def log_prob(self, x):
+    z, logdet = self(x)
+    return (-0.5 * ops.sum(z ** 2, axis=1) - 0.5 * self.d * LOG2PI
+            + logdet)
+
+def train_step(self, x):
+    with tf.GradientTape() as tape:
+        cost = -ops.mean(self.log_prob(x))
+    grads = tape.gradient(cost, self.trainable_variables)
+    self.optimizer.apply_gradients(
+        zip(grads, self.trainable_variables))
+    self.tracker.update_state(cost)
+    return {"cost": self.tracker.result()}
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 1. the coupling flow in Keras ===
+  the ring, 8 layers of 64 units, 4000 updates of 256 points
+    cost, first and last epoch           2.6733  1.0237
+    mean log p of 4000 test points       -1.0108  (data density: -0.3039)
+    KL(data || model)                    0.7070
+    energy distance of 2000 samples      0.01444
+    within 3 sigma of a centre           0.661
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+\begin{itemize}
+  \item In Keras the training step is written by hand, as for the
+        variational autoencoder and the diffusion model: there are no
+        targets, the cost is $-\log p$ of the batch
+  \item The same flow trained three times: $0.42$ (our own code),
+        $0.46$ (PyTorch) and $0.71$ nats (Keras).  On this target a
+        coupling flow depends on its initialisation, more than the
+        diffusion models did
+  \item Below: with the weights of our own flow copied into the
+        PyTorch and the Keras model, the three codes agree on
+        $\log p$, on the samples from the same $\bm{z}$ and on the
+        gradient, to $10^{-13}$.  The backward pass written by hand
+        is the one PyTorch and TensorFlow derive
+\end{itemize}
+\end{column}
+\end{columns}
+\begin{lstlisting}[style=out]
+=== the three codes with the same weights ===
+  d = 2, 4 layers of 16 units, 64 points, double precision
+    cost   own 22.856775260225   PyTorch 22.856775260225   Keras 22.856775260225
+    largest difference of log p(x):      own - PyTorch 8.5e-14   own - Keras 1.6e-13
+    largest difference of the samples:   own - PyTorch 1.1e-14   own - Keras 1.1e-14
+    largest difference of the gradients: own - PyTorch 2.1e-14   own - Keras 2.1e-14
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Continuous flows, and what a diffusion model is}
+\small
+Let the number of layers go to infinity and each layer to the
+identity.  The flow becomes a differential equation with a velocity
+field given by a network (a \emph{neural ordinary differential
+equation}),
+\[
+  \frac{\mathrm{d}\bm{x}}{\mathrm{d}s}=\bm{v}_{\bm{\theta}}(\bm{x},s),
+  \qquad
+  \frac{\mathrm{d}}{\mathrm{d}s}\log p_s(\bm{x}(s))
+    =-\nabla\!\cdot\bm{v}_{\bm{\theta}}(\bm{x}(s),s).
+  \qquad\text{(17.19)}
+\]
+\begin{itemize}
+  \item The determinant has become a trace: the log-determinants of
+        Eq.~(17.16) add up to the integral of a divergence.  Any
+        smooth $\bm{v}_{\bm{\theta}}$ gives an invertible map:
+        \textbf{no constraint on the network}
+  \item \textbf{Trained by maximum likelihood,} every evaluation of
+        the cost solves the differential equation, and the gradient
+        passes through the solver.  Exact, and expensive
+  \item \textbf{Trained by regression:} choose a path from data to
+        noise for which the velocity is known, and fit the network to
+        it.  Then nothing is solved during training
+\end{itemize}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{block}{The diffusion model (weeks 15--16)}
+$\bm{x}_s=\sqrt{\bar\alpha}\,\bm{x}_0+\sqrt{1-\bar\alpha}\,
+\bm{\epsilon}$; the network predicts $\bm{\epsilon}$, which gives the
+velocity of Eq.~(17.20).  \textbf{A continuous flow, trained by
+regression}
+\end{block}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{block}{Flow matching}
+$\bm{x}_s=(1-s)\,\bm{x}_0+s\,\bm{\epsilon}$, a straight line; the
+network predicts its velocity $\bm{\epsilon}-\bm{x}_0$.  The minimiser
+is $\mathbb{E}[\bm{\epsilon}-\bm{x}_0\mid\bm{x}_s]$
+\end{block}
+\end{column}
+\end{columns}
+\vspace{2pt}
+\begin{itemize}
+  \item This is link 3 of the map of week 12: the deterministic limit
+        of a diffusion model is a normalizing flow
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Flow matching on the ring}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. a continuous flow by flow matching ===
+  the ring; a velocity network of 128 units, 24000 updates (35 s),
+  the budget of the diffusion model of weeks 15 and 16
+  2000 samples: energy distance to the data, and fraction within 3 sigma
+  of a centre
+    solver           steps   network calls   energy d.   near
+    Euler                5               5     0.00608   0.838
+    Euler               10              10     0.00309   0.934
+    Euler               20              20     0.00210   0.955
+    Euler               50              50     0.00177   0.963
+    Runge-Kutta 4       50             200     0.00167   0.973
+  the likelihood of 1000 data points from Eq. (17.19), 100 steps:
+    mean log p, exact    -0.2854
+    mean log p, model    -0.2942
+    KL(data || model)     0.0088  (estimate)
+\end{lstlisting}
+\centering
+\includegraphics[width=0.72\textwidth]{week17_matching}
+\end{column}
+\begin{column}{0.47\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The network and the budget of the diffusion model of week
+        16.  The cost is a regression, with no schedule to choose
+  \item \textbf{Five Euler steps:} energy distance $0.006$, where DDIM
+        with five steps gave $0.11$.  Ten steps: $0.003$ against
+        $0.010$.  The paths are nearly straight, so few steps
+        suffice
+  \item \textbf{The likelihood:} $0.009$ nats from the data, against
+        $0.19$ for the diffusion model and $0.11$ to $0.46$ for the
+        coupling flows
+  \item No bridges: a continuous flow has no layers to restrict it.
+        Its density costs a differential equation again
+  \item One data set and one network: an indication, not a ranking
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Flows for physics: training on the energy, without data}
+\small
+In statistical physics the target is known up to its normalisation,
+$p(\bm{x})=\mathrm{e}^{-S(\bm{x})}/Z$, and there are no data:
+producing them is the problem.  A flow $q_{\bm{
+\theta}}$ gives samples \emph{and} their density, so that
+\[
+  F_q\equiv\mathbb{E}_{\bm{x}\sim q_{\bm{\theta}}}\bigl[S(\bm{x})
+    +\log q_{\bm{\theta}}(\bm{x})\bigr]
+  =-\log Z+\mathrm{KL}\bigl(q_{\bm{\theta}}\,\|\,p\bigr)\ \ge\ -\log Z
+\]
+can be estimated from the model's own samples and minimised.
+\begin{itemize}
+  \item The \textbf{variational principle} of statistical mechanics
+        (Gibbs-Bogoliubov) with a flow as the trial density.  The
+        gradient passes through the samples: the reparameterisation
+        of week 14
+  \item It is $\mathrm{KL}(\text{model}\,\|\,\text{target})$, the
+        divergence of pause 1: it punishes probability where the
+        target has none, and \textbf{not} a missing mode
+\end{itemize}
+\begin{block}{From approximate to exact}
+With the weights $w(\bm{x})=\mathrm{e}^{-S(\bm{x})}/q_{\bm{\theta}}
+(\bm{x})$ of samples $\bm{x}_i\sim q_{\bm{\theta}}$,
+\[
+  Z=\mathbb{E}_q[w],\qquad
+  \langle O\rangle_p=\frac{\sum_i w_i\,O(\bm{x}_i)}{\sum_i w_i},
+  \qquad
+  \frac{\mathrm{ESS}}{n}=\frac{(\sum_i w_i)^{2}}{n\sum_i w_i^{2}}
+  \in(0,1],
+\]
+or the samples are proposals of a Metropolis-Hastings step (week 12)
+with acceptance $\min(1,w'/w)$.  \textbf{The errors of the model cost
+efficiency, not correctness}, as long as the model gives probability
+to every configuration the target does.
+\end{block}
+\end{frame}
+
+\begin{frame}[fragile]{A lattice field theory in one dimension (\texttt{flows\_boltzmann.py})}
+\begin{columns}[T]
+\begin{column}{0.57\textwidth}
+\footnotesize
+$S(\bm{\phi})=\sum_{i=1}^{8}\bigl[\tfrac12(\phi_{i+1}-\phi_i)^{2}
++\tfrac12 m^{2}\phi_i^{2}+\lambda\phi_i^{4}\bigr]$, periodic; $Z$ from
+the transfer matrix, to 12 digits.
+\begin{lstlisting}[style=out]
+=== 2. flows trained on the action ===
+  eight coupling layers of 64 units, 3000 updates of 512 samples of the
+  flow; 20000 samples for the results
+  F_q = <S + log q> >= -log Z;  w = exp(-S) / q
+  single well, m2 = 1, lam = 1 (31 s)
+    -log Z:  exact  -1.8115  F_q  -1.7566  gap 0.0549  from w  -1.8133
+    <phi^2>: exact   0.2125  model 0.2059  reweighted 0.2131  ESS/n 0.902
+    fraction of samples with positive mean field: 0.495
+  double well, m2 = -8, lam = 1 (33 s)
+    -log Z:  exact -28.9458  F_q -28.1628  gap 0.7830  from w -28.1841
+    <phi^2>: exact   1.8404  model 1.8609  reweighted 1.8593  ESS/n 0.851
+    fraction of samples with positive mean field: 0.000
+  double well, symmetric model (48 s)
+    -log Z:  exact -28.9458  F_q -28.8600  gap 0.0858  from w -28.8900
+    <phi^2>: exact   1.8404  model 1.8617  reweighted 1.8556  ESS/n 0.498
+    fraction of samples with positive mean field: 0.498
+  double well, from the transfer matrix: the chains with all phi_i > 0
+  carry Z_+ with -log(Z_+ / Z) = 0.7839; both signs, -log(2 Z_+ / Z) = 0.0908.
+  These are the gaps of models which describe one or both of the two
+  sectors perfectly, and nothing else (log 2 = 0.6931)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.42\textwidth}
+\centering
+\includegraphics[width=0.85\textwidth]{week17_boltzmann}
+\raggedright\footnotesize
+\begin{itemize}
+  \item \textbf{Single well:} no data, and $-\log Z$ to $0.05$ from
+        the bound, to $0.002$ after reweighting
+  \item \textbf{Double well:} the flow has found the chains of one
+        sign, describes them perfectly (gap $0.783$, exact $0.784$)
+        and never produces the others.  \textbf{Reweighting does not
+        repair this:} a sample that is never drawn has no weight,
+        and an effective sample size of $0.85$ gives no warning
+  \item \textbf{The symmetry built in,}
+        $q(\bm{\phi})\to\tfrac12[q(\bm{\phi})+q(-\bm{\phi})]$, still
+        an exact density: gap $0.09$.  What is left are chains with
+        a kink, 9 per cent of the probability
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Discrete variables: the autoregressive model (\texttt{flows\_ising.py})}
+\begin{columns}[T]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=codes]
+class MaskedConv(nn.Conv2d):
+def __init__(self, kind, c_in, c_out, k):
+    super().__init__(c_in, c_out, k, padding=k // 2)
+    mask = torch.ones(k, k)
+    mask[k // 2, k // 2 + (kind == "B"):] = 0
+    mask[k // 2 + 1:] = 0
+    self.register_buffer("mask", mask)
+
+class Autoregressive(nn.Module):
+def network(self, x, c):
+    h = self.first(x) + self.cond(c)[:, :, None, None]
+    for layer in self.rest:
+        h = h + layer(F.relu(h))
+    return self.out(F.relu(h))
+
+def logits(self, s, c):
+    x = torch.cat([s, s[:, :, :1].expand_as(s),
+                   s[:, :, :, :1].expand_as(s)], 1)
+    return self.network(x, c)
+
+def log_prob(self, s, c):
+    return -F.binary_cross_entropy_with_logits(
+        self.logits(s, c), (s + 1) / 2, reduction="none").sum((1, 2, 3))
+\end{lstlisting}
+\begin{lstlisting}[style=out]
+=== 1. two checks ===
+  one spin flipped: largest change of the output at that site and at
+  earlier sites 0.0e+00; at later sites at least 9.9e-02
+  the same network on a 4 x 4 lattice: sum of q over all 65536 states 1.000000
+\end{lstlisting}
+\end{column}
+\begin{column}{0.49\textwidth}
+\footnotesize
+A flow needs continuous variables; spins are $\pm1$.  Its relative
+for discrete variables writes the distribution as a product of
+conditionals in a fixed order,
+\[
+  q(\bm{s})=\prod_{i=1}^{N}q(s_i\mid s_1,\dots,s_{i-1}),
+\]
+no restriction (the chain rule), and triangular like a coupling flow.
+\begin{itemize}
+  \item \textbf{One network gives all conditionals in one pass,} if
+        the output at site $i$ sees only earlier sites: masked
+        convolutions (the causal mask of the transformer, week 11)
+  \item $\log q(\bm{s})$: one pass, exact.  Sampling: one spin after
+        the other, $N$ passes, exact, with $\log q$ for free
+  \item The order breaks the symmetries of the lattice.  The first
+        row and column are extra inputs: they are the neighbours,
+        across the boundary, of the last ones
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The Ising model: likelihood and energy against exact results}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\begin{lstlisting}[style=out]
+=== 2. maximum likelihood ===
+  masked convolutions, 81729 parameters, the temperature as condition;
+  4000 updates of 64 configurations, 130 s
+  cost (minus log q per spin): first 100 updates 0.3864, last 100 0.3471
+  minus log q per spin on the test set, against the exact entropy
+       T                     1.00    1.60    2.20    2.80    3.40    4.00
+    exact entropy         0.0059  0.0557  0.2484  0.5114  0.5847  0.6198
+    -log q, test set      0.0056  0.0537  0.2574  0.5102  0.5863  0.6182
+    difference           -0.0003 -0.0020  0.0090 -0.0012  0.0016 -0.0016
+       std. error         0.0006  0.0022  0.0057  0.0031  0.0025  0.0019
+  the difference estimates KL(data || model) per spin; mean over the 16
+  temperatures 0.0020, largest 0.0090 (at T = 2.2)
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The entropy per spin is exact (Kaufman): $S=(E-F)/T$.  The
+        cross-entropy of a model cannot be below it, and the
+        difference is $\mathrm{KL}(\text{data}\,\|\,\text{model})$
+        per spin: \textbf{$0.002$ on average}, within the noise of
+        200 test configurations at most temperatures
+  \item A number none of the earlier models gave on this lattice
+\end{itemize}
+\end{column}
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}[style=out]
+=== 3. generated configurations, by temperature ===
+  100 configurations at each temperature, one sweep of 256 conditional
+  probabilities each (28 s)
+       T                     1.00    1.60    2.20    2.80    3.40    4.00
+    E/N exact             -1.997  -1.928  -1.550  -0.910  -0.686  -0.557
+    E/N Metropolis        -1.997  -1.932  -1.536  -0.925  -0.689  -0.572
+    E/N model             -1.992  -1.922  -1.565  -0.902  -0.679  -0.554
+       std. error          0.003   0.008   0.016   0.013   0.013   0.012
+    <|m|> Metropolis       0.999   0.980   0.784   0.209   0.119   0.096
+    <|m|> model            0.997   0.965   0.804   0.213   0.139   0.124
+  largest difference of E/N to the exact value over the 16 temperatures:
+    0.033 (at T = 3.0),   mean 0.012
+    (the diffusion model of week 16: 0.088 and 0.036)
+  fraction of generated configurations with positive magnetisation,
+  T <= 2.0: 0.51 (0.5 expected)
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item The same data and the same number of updates as the diffusion
+        model.  \textbf{Energy: $0.012$ from exact on average,}
+        against $0.036$, and within the statistical error at most
+        temperatures
+  \item Both signs of the magnetisation, in equal numbers
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What an exact density buys}
+\begin{columns}[T]
+\begin{column}{0.59\textwidth}
+\begin{lstlisting}[style=out]
+=== 4. what an exact density buys ===
+  1500 configurations at each temperature, with log q for each.  Per spin:
+  F_q = <E + T log q> is an upper bound on the free energy; the weights
+  w = exp(-E/T) / q give an estimate of Z and of any average
+     T   F exact      F_q   F from w   ESS/n   E exact   E model   E reweighted
+    1.6   -2.0173  -2.0161   -2.0172   0.942   -1.9282   -1.9225    -1.9276 +- 0.0014
+    2.2   -2.0967  -2.0891   -2.0965   0.310   -1.5501   -1.5163    -1.5420 +- 0.0068
+    2.4   -2.1592  -2.1482   -2.1590   0.063   -1.2550   -1.2370    -1.2481 +- 0.0184
+    2.8   -2.3420  -2.3298   -2.3407   0.206   -0.9101   -0.8842    -0.9138 +- 0.0069
+    4.0   -3.0364  -3.0273   -3.0358   0.320   -0.5573   -0.5506    -0.5603 +- 0.0047
+  ESS/n: the effective fraction of the sample after reweighting
+\end{lstlisting}
+\centering
+\includegraphics[width=\textwidth]{week17_ising}
+\end{column}
+\begin{column}{0.40\textwidth}
+\footnotesize
+\begin{itemize}
+  \item \textbf{A free energy.}  $F_q$ lies above the exact $F$ at
+        every temperature, by $0.001$ to $0.012$ per spin: a variational bound
+        from samples, which Metropolis sampling does not give
+  \item \textbf{Reweighting} with $w=\mathrm{e}^{-E/T}/q$ brings the
+        free energy to within $0.0013$ of the exact value, and the
+        energy to within its statistical error
+  \item \textbf{The price is the effective sample size:} 94 per cent
+        of the sample at $T=1.6$, 6 per cent at $T=2.4$.
+        Near $T_c$ a few configurations carry the weight, and the
+        reweighted energy is noisier than the raw one
+  \item The model was trained on data.  It could have been trained
+        on the energy alone, by minimising $F_q$ (Wu, Wang and Zhang
+        2019): exercise 6
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[a larger lattice]
+\question{At $T=2.4$ the effective sample size is 6 per cent of the
+sample for $16\times16$ spins.  Suppose a model of the same quality
+\emph{per spin} is trained for a $64\times64$ lattice.  What happens
+to the effective sample size, and what does that mean for flows in
+lattice field theory?}
+\answer{\begin{itemize}
+  \item \textbf{The weights are products over the lattice.}
+        $\log w=-E/T-\log q$ is a sum of contributions from all
+        sites, and its variance grows in proportion to the volume.
+        The effective sample size falls roughly as
+        $\exp(-\mathrm{Var}\log w)$: exponentially in the volume.
+        Sixteen times the volume turns $0.06$ into something of
+        order $0.06^{16}\approx10^{-20}$.
+  \item \textbf{So the model must become better per site as the
+        volume grows,} and this is the open problem for flow-based
+        sampling of lattice gauge theories.
+  \item \textbf{What helps:} symmetries built into the layers,
+        training on the action, models organised by scale, and the
+        model inside a Markov chain, where a poor proposal is
+        rejected but never wrong.
+  \item The same exponential sits in the variational autoencoder (a
+        factorised decoder) and in the Boltzmann machine (the mixing
+        time).  A generative model does not remove the difficulty of
+        a many-body problem; it moves it.
+\end{itemize}}
+\end{insight}
+
+\begin{frame}{The generative models of weeks 12--17, side by side}
+\scriptsize
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{L{0.10\textwidth}L{0.145\textwidth}L{0.145\textwidth}L{0.155\textwidth}L{0.145\textwidth}L{0.145\textwidth}}
+\hline
+ & \textbf{Boltzmann machine} & \textbf{Variational autoencoder} &
+   \textbf{Diffusion model} & \textbf{Coupling flow} &
+   \textbf{Autoregressive}\\
+ & weeks 12--13 & week 14 & weeks 15--16 & week 17 & weeks 11, 17\\
+\hline
+Learned & an energy & an encoder and a decoder &
+  the score of noisy data & an invertible map & conditionals\\
+$\log p(\bm{x})$ & up to $Z$ & a lower bound &
+  a bound; exact by a differential equation & exact, one pass &
+  exact, one pass\\
+Sampling & a Markov chain & one pass & 20 to 200 passes & one pass &
+  $d$ passes\\
+Training & two phases, with a chain & the bound, reparameterised &
+  regression on noise & maximum likelihood, or an energy &
+  maximum likelihood, or an energy\\
+Constraint & bipartite graph & Gaussian posterior, factorised
+  decoder & none & invertible layers, equal dimension & an order of
+  the variables\\
+Latent & discrete $\bm{h}$ & $d_h<d$, interpretable &
+  none smaller than $\bm{x}$ & $\bm{z}$, dimension $d$ & none\\
+What went wrong & chains which do not mix; one ground state &
+  blur, mean field, collapse & slow; bias from few steps and
+  guidance & bridges between modes; unstable when deep &
+  slow sampling; the order breaks symmetries\\
+\hline
+\end{tabular}
+\vspace{2pt}
+\footnotesize
+\begin{itemize}
+  \item Table 17.1 of the lecture notes with one more column
+  \item Every row is a trade: \textbf{what a model gives up is what
+        makes its likelihood computable}, or its sampling fast.  A
+        continuous flow trained by regression (diffusion, flow
+        matching) drops the constraint and pays with a differential
+        equation
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The same two problems, five weeks}
+\small
+\textbf{The Ising model} (16$\times$16 unless stated; energy per spin
+against the exact $-0.557$ at $T=4$):\\[2pt]
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{p{0.27\textwidth}p{0.68\textwidth}}
+\hline
+Boltzmann machine (week 13) & 4$\times$4, exact divergence: $0.07$ to
+  $1$ nats at and above $T_c$; one ground state at $T=1.5$\\
+Variational autoencoder (week 14) & $-0.03$ ($d_h=1$), $-0.33$
+  ($d_h=8$): a mean-field decoder; the latent variable is the
+  magnetisation\\
+Diffusion model (week 16) & $-0.544$; mean error over 16 temperatures
+  $0.036$ (with noise), $0.086$ (DDIM)\\
+Autoregressive model (week 17) & $-0.554$; mean error $0.012$; cross-entropy $0.002$ per spin
+  above the exact entropy; free energy to $10^{-3}$ per spin after
+  reweighting\\
+\hline
+\end{tabular}\\[5pt]
+\small
+\textbf{The ring of eight Gaussians} (divergence from the data in
+nats; energy distance of samples, two sets of data give $0.002$):\\[2pt]
+\footnotesize
+\begin{tabular}{p{0.34\textwidth}p{0.18\textwidth}p{0.17\textwidth}p{0.21\textwidth}}
+\hline
+ & $\mathrm{KL}(\text{data}\,\|\,\text{model})$ & energy distance &
+ network calls\\
+\hline
+Diffusion model, 128 units (week 16) & $0.19$ & $0.002$ & 50 to 200\\
+Coupling flow, 8 layers of 64 & $0.46$ & $0.009$ & 1\\
+Coupling flow, 16 layers of 128 & $0.11$ & $0.005$ & 1\\
+Flow matching, 128 units & $0.009$ & $0.003$ / $0.002$ & 10 / 50\\
+\hline
+\end{tabular}\\[4pt]
+\small
+\begin{itemize}
+  \item The exact answer made each of these numbers possible.
+        Without it the five models would have been compared by eye
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Which model, when?}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{itemize}
+  \item \textbf{You need $\log p(\bm{x})$,} for reweighting, for a
+        free energy, for anomaly detection or for a posterior:
+        a flow, or an autoregressive model for discrete variables
+  \item \textbf{You have an energy and no data:} a flow or an
+        autoregressive model trained on the energy, with the
+        symmetries built in, and reweighting or a Metropolis step
+        at the end
+  \item \textbf{You need a low-dimensional representation:} a
+        variational autoencoder
+  \item \textbf{You need the best samples of high-dimensional data:}
+        a diffusion model or flow matching, possibly in the latent
+        space of an autoencoder
+  \item \textbf{You want to read the model:} the parameters of a
+        Boltzmann machine are the couplings of a Hamiltonian
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week12_map}
+\raggedright\footnotesize
+The map of week 12, now complete.  Link 3 was made twice this week:
+the probability-flow equation is a flow, and flow matching trains a
+flow as a diffusion model is trained.
+\end{column}
+\end{columns}
+\vspace{4pt}
+\begin{itemize}
+  \item In all cases: \textbf{test on a problem with a known answer
+        first}, and measure observables, not pictures
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Summary}
+\small
+\begin{itemize}
+  \item A normalizing flow is an invertible map to a normal density.
+        The change of variables, Eq.~(17.15), gives $\log p(\bm{x})$
+        exactly; sampling is the inverse map
+  \item Coupling layers are invertible by construction, with a
+        log-determinant which is a sum.  Our own code with a
+        hand-written backward pass, PyTorch and Keras agree to
+        $10^{-13}$
+  \item An exact likelihood can be checked, and must be, after
+        training: the bound by the entropy of the data, the
+        normalisation, the inverse.  A flow whose masks were trained
+        reported $+36$ nats and was not a density
+  \item A coupling flow leaves bridges between separated modes:
+        $0.46$ nats on the ring with 8 layers, $0.11$ with a larger
+        flow.  A continuous flow trained by flow matching reaches
+        $0.009$, with ten Euler steps for a sample
+  \item Trained on an energy, a flow gives a variational free energy
+        and, by reweighting, exact results, unless it has missed a
+        mode: then nothing in the weights says so.  Symmetries must
+        be built in
+  \item For the Ising model an autoregressive model gives the energy
+        to $0.012$ per spin, a likelihood within $0.002$ per spin of
+        the exact entropy, a free energy bound and its correction by
+        reweighting, with an effective sample size which falls
+        towards $T_c$ and with the volume
+  \item Five families of models, one trade: what is given up decides
+        what can be computed
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab work for Friday May 28}
+\small
+The notebook \texttt{week17.ipynb} runs every program of today (about
+sixteen minutes).
+\begin{enumerate}
+  \item \textbf{The checks.}  Set \texttt{train\_mask=True} in
+        \texttt{flows\_pytorch.py}.  Which of the four checks fails
+        after 10, 100 and 1000 updates?  Add an assertion to the
+        training loop which would have caught it
+  \item \textbf{The ring.}  Plot both divergences against the number
+        of layers for our own flow.  Where do the bridges go when the
+        flow is deeper?
+  \item \textbf{The unique map.}  Train a flow-matching model for the
+        two Gaussians in one dimension and compare its map from
+        $\bm{z}$ to $\bm{x}$ with the exact increasing map of today
+  \item \textbf{A double well without collapse.}  Train the flow at
+        $m^{2}=1$ and lower $m^{2}$ to $-8$ in small steps, starting
+        each training from the previous flow.  Does it keep both
+        signs?
+  \item \textbf{A Metropolis step.}  Use the samples of the
+        autoregressive Ising model as proposals with acceptance
+        $\min(1,w'/w)$.  Measure the acceptance rate and the energy
+        at $T=2.4$
+  \item \textbf{No data.}  Train the autoregressive model at $T=3$ by
+        minimising $F_q$.  The spins are discrete, so the gradient
+        needs the score-function estimator of week 14
+  \item \textbf{Lecture notes, Chapter 17:} the exercises of Section
+        17.7 on flows
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{References}
+\scriptsize
+\begin{itemize}
+  \item Lecture notes, Chapter 17, Sections 17.4--17.5; S.~J.~D.~Prince,
+        \emph{Understanding Deep Learning} (2023), Chapter 16;
+        D.~Foster, \emph{Generative Deep Learning}, 2nd ed.\ (2023),
+        Chapter 6
+  \item G.~Papamakarios, E.~Nalisnick, D.~J.~Rezende, S.~Mohamed and
+        B.~Lakshminarayanan, \emph{Normalizing flows for probabilistic
+        modeling and inference}, JMLR \textbf{22}(57), 1 (2021),
+        arXiv:1912.02762
+  \item D.~J.~Rezende and S.~Mohamed, \emph{Variational inference with
+        normalizing flows}, ICML (2015), arXiv:1505.05770
+  \item L.~Dinh, J.~Sohl-Dickstein and S.~Bengio, \emph{Density
+        estimation using Real NVP}, ICLR (2017), arXiv:1605.08803;
+        D.~P.~Kingma and P.~Dhariwal, \emph{Glow}, NeurIPS (2018),
+        arXiv:1807.03039
+  \item G.~Papamakarios, T.~Pavlakou and I.~Murray, \emph{Masked
+        autoregressive flow for density estimation}, NeurIPS (2017),
+        arXiv:1705.07057; A.~van den Oord, N.~Kalchbrenner and
+        K.~Kavukcuoglu, \emph{Pixel recurrent neural networks}, ICML
+        (2016), arXiv:1601.06759
+  \item R.~T.~Q.~Chen, Y.~Rubanova, J.~Bettencourt and D.~Duvenaud,
+        \emph{Neural ordinary differential equations}, NeurIPS (2018),
+        arXiv:1806.07366; W.~Grathwohl et al., \emph{FFJORD}, ICLR
+        (2019), arXiv:1810.01367
+  \item Y.~Lipman, R.~T.~Q.~Chen, H.~Ben-Hamu, M.~Nickel and M.~Le,
+        \emph{Flow matching for generative modeling}, ICLR (2023),
+        arXiv:2210.02747; X.~Liu, C.~Gong and Q.~Liu, \emph{Flow
+        straight and fast}, ICLR (2023), arXiv:2209.03003
+  \item F.~No\'e, S.~Olsson, J.~K\"ohler and H.~Wu, \emph{Boltzmann
+        generators}, Science \textbf{365}, eaaw1147 (2019)
+  \item M.~S.~Albergo, G.~Kanwar and P.~E.~Shanahan, \emph{Flow-based
+        generative models for Markov chain Monte Carlo in lattice
+        field theory}, Phys.\ Rev.\ D \textbf{100}, 034515 (2019)
+  \item D.~Wu, L.~Wang and P.~Zhang, \emph{Solving statistical
+        mechanics using variational autoregressive networks}, Phys.\
+        Rev.\ Lett.\ \textbf{122}, 080602 (2019)
+  \item B.~Kaufman, Phys.\ Rev.\ \textbf{76}, 1232 (1949)
+\end{itemize}
+\end{frame}
+
+\end{document}
