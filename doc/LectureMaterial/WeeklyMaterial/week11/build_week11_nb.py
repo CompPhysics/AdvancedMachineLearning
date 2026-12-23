@@ -74,7 +74,7 @@ The small experiments run in seconds. Training on the recall task takes about tw
 3. Why $1/\sqrt{d_k}$
 4. Masks and positions
 5. The layers, the block and the model; the gradients checked
-6. What one attention layer cannot do: associative recall
+6. Associative recall and depth
 7. Reading the attention
 8. The same model in PyTorch; learned positions; the cost
 9. The same model in Keras
@@ -116,7 +116,7 @@ $$
 The query is what position $i$ is looking for, the key is what position $j$ advertises, and the value is what position $j$ contributes if it is selected. The same function serves one sequence, a batch, and a batch of heads, because it acts on the last two axes.''') + "\n\n" + show(T.softmax_rows, T.attention)))
 C.append(md(B(r'''Three properties follow from the formula alone.
 
-* **Proposition 13.1, attention averages.** $\bm{A}$ is row-stochastic, so every output lies in the convex hull of the values. Attention can select, blend and interpolate; it cannot extrapolate. That is why the MLP in the block is not optional.
+* **Proposition 13.1, attention averages.** $\bm{A}$ is row-stochastic, so every output lies in the convex hull of the values. The restriction applies before dropout and output projection. Residual additions can also move the output outside that hull.
 * **Theorem 13.2, permutation equivariance.** $\mathrm{Attention}(\bm{\Pi}\bm{X})=\bm{\Pi}\,\mathrm{Attention}(\bm{X})$ for every permutation matrix $\bm{\Pi}$ (Eq. 13.6): the maps act row by row, the scores become $\bm{\Pi}\bm{S}\bm{\Pi}^{\mathsf{T}}$, the row-wise softmax commutes with both permutations, and $\bm{\Pi}\bm{A}\bm{\Pi}^{\mathsf{T}}\bm{\Pi}\bm{V}=\bm{\Pi}\bm{A}\bm{V}$.
 * **Proposition 13.3, the cost.** $\mathcal{O}(n^2d_k+n^2d_v)$ operations and $\mathcal{O}(n^2)$ memory for $\bm{A}$.
 
@@ -157,11 +157,11 @@ for name, Z, dZ in (("Q", Q, dQ), ("K", K, dK), ("V", V, dV)):
 # ------------------------------------------------------------------ 3
 C.append(md(B(r'''## 3. Why $1/\sqrt{d_k}$
 
-**Proposition 13.4.** If $\bm{q},\bm{k}\in\mathbb{R}^{d_k}$ have independent entries of mean zero and variance $\sigma^2$, then $\mathbb{E}[\bm{q}\cdot\bm{k}]=0$ and $\operatorname{Var}[\bm{q}\cdot\bm{k}]=d_k\sigma^4$ (Eq. 13.7): a sum of $d_k$ independent terms, each of variance $\sigma^4$.
+**Proposition 13.4.** If $\bm{q},\bm{k}\in\mathbb{R}^{d_k}$ have jointly independent entries of mean zero and variance $\sigma^2$, then $\mathbb{E}[\bm{q}\cdot\bm{k}]=0$ and $\operatorname{Var}[\bm{q}\cdot\bm{k}]=d_k\sigma^4$ (Eq. 13.7): a sum of $d_k$ independent terms, each of variance $\sigma^4$.
 
-The scores therefore have standard deviation $\sigma^2\sqrt{d_k}$, which grows with the width of the head. Large scores turn the softmax into a hard maximum, and by the Jacobian of section 2 a hard maximum has no derivative. The second part measures the variance, the entropy of the attention rows with and without the division, and the size of the softmax Jacobian as the scale of the scores grows.''')))
+The scores therefore have standard deviation $\sigma^2\sqrt{d_k}$, which grows with the width of the head. A large gap between the top two scores concentrates attention and suppresses the score gradient. The second part measures the variance, the entropy of the attention rows with and without the division, and the size of the softmax Jacobian as the scale of the scores grows.''')))
 C.append(code('''saved.update(T.part_2())'''))
-C.append(md(B(r'''Without the scaling the entropy of a row falls from 2.8 at $d_k=4$ to 0.15 at $d_k=1024$, against $\log 64=4.16$ for a uniform row: one weight has taken everything. Past a score scale of about four the Jacobian collapses. The division keeps the layer differentiable as it is made wider. Figure 13.1 of the lecture notes shows the same three measurements:
+C.append(md(B(r'''Without the scaling the entropy of a row falls from 2.8 at $d_k=4$ to 0.15 at $d_k=1024$, against $\log 64=4.16$ for a uniform row: the typical row is sharply peaked. Scaling reduces saturation. Figure 13.1 of the lecture notes shows the same three measurements:
 
 ![Figure 13.1 of the lecture notes](attention_scaling.png)
 
@@ -176,7 +176,7 @@ is a Gibbs distribution over interaction partners with one partition function pe
 # ------------------------------------------------------------------ 4
 C.append(md(B(r'''## 4. Masks and positions
 
-**Masks.** In autoregressive prediction position $i$ may see only $j\le i$. We add $M_{ij}=0$ for $j\le i$ and $M_{ij}=-\infty$ for $j>i$ to the scores before the softmax (Eq. 13.8), which makes $\bm{A}$ lower triangular.
+**Masks.** In autoregressive prediction position $i$ may see only $j\le i$. We add $M_{ij}=0$ for $j\le i$ and $M_{ij}=-\infty$ for $j>i$ to the scores before the softmax (Eq. 13.8), which makes $\bm{A}$ lower triangular. Keep at least one finite score per row. Shift targets one step ahead since the diagonal is visible.
 
 **Positions.** The sinusoidal encoding adds to token $m$ the vector (Eq. 13.9)
 
@@ -186,7 +186,7 @@ $$''') + "\n\n" + show(T.causal_mask, T.positional_encoding, T.shift_rotation) +
 
 **Proposition 13.5.** (i) A shift is a fixed rotation: for every offset $k$ there is an orthogonal matrix $\bm{R}_k$, independent of $m$, with $\mathrm{PE}(m+k)=\bm{R}_k\,\mathrm{PE}(m)$ (Eq. 13.10). (ii) The kernel is exactly relative: $\mathrm{PE}(m)\cdot\mathrm{PE}(m')=\sum_r\cos(\omega_r(m-m'))$ (Eq. 13.11). Both follow from the addition formulae: channel pair $r$ is a point on the unit circle, and a shift by $k$ rotates it by the angle $\omega_rk$.''')))
 C.append(code('''saved.update(T.part_3())'''))
-C.append(md(B(r'''Statement (i) is the one which matters for learning. Translation acts linearly on the code, so "attend to whatever is $k$ places back" is one linear map $\bm{W}_Q$, valid at every position at once. A learned positional embedding has no such structure; section 8 measures what that costs. Figure 13.2 of the lecture notes shows a masked attention matrix, the encoding and its kernel:
+C.append(md(B(r'''A rotation can align a positional query with its neighbour. Actual scores also include token content and learned projections. A learned table can represent such a pattern without enforcing it. Figure 13.2 shows the encoding, its kernel and the causal mask.
 
 ![Figure 13.2 of the lecture notes](attention_masks.png)''')))
 
@@ -214,7 +214,7 @@ C.append(md(B(r'''The fourth part checks every kind of parameter array of a two-
 C.append(code('''T.part_4()'''))
 
 # ------------------------------------------------------------------ 6
-C.append(md(B(r'''## 6. What one attention layer cannot do: associative recall
+C.append(md(B(r'''## 6. Associative recall and depth
 
 A sequence presents $L$ key-value pairs and then repeats one of the keys,
 
@@ -226,25 +226,25 @@ and the model must give the value which followed that key (Section 13.6).''') + 
 
 With one layer the last token can match the earlier position which holds the same key. But that retrieves the value vector of that position, the key itself, and the wanted symbol sits one place to the right.
 
-**Proposition 13.6.** A single attention layer whose keys and values depend only on the symbol at their own position cannot solve the task better than chance in the limit of a large vocabulary.
+**Proposition 13.6.** Draw distinct keys uniformly without replacement, independent uniform values and an independent uniform query index $q$. Suppose each value score depends only on its slot, its symbol and $k_q$. Normalise over the $L$ value slots to obtain $b_j$. Since $k_q$ has the same distribution at every index, the entire vector of these weights is independent of $q$. Hence $\mathbb E[b_q]=\sum_j\mathbb E[b_j]/L=1/L$. Restoring the other slots can only reduce the weight. This bounds attention mass at the requested value.
 
-Two layers escape by breaking the hypothesis. The first attends by position, one place back (a single linear map, by Eq. 13.10), and writes each key into the token of its value. Then the key at the position of the value is a function of $k_q$, and content matching in the second layer finds exactly the position which is wanted. The composition is called an induction head. The prediction is sharp: one block fails and two succeed.
+One possible circuit copies the previous key into each value slot. A second head can now find a value by matching the key. We can test this hypothesis by inspecting both layers.
 
 The next cell trains six models with our own code and takes about two and a half minutes.''')))
 C.append(code('''model, curves = T.part_5()
 saved.update(curves)'''))
 C.append(code('''fig = F.fig_recall(saved); plt.show()'''))
-C.append(md(B(r'''With eight symbols chance is 0.125. Table 13.1 of the lecture notes has 0.366 for one block and 0.993 for two at $L=4$, from an independent implementation with automatic differentiation.
+C.append(md(B(r'''With eight symbols chance is 0.125. Table 13.1 of the lecture notes has 0.366 for one block and 0.976 for two at $L=4$, from an independent implementation with automatic differentiation.
 
-What is the one-block model doing at 0.37? It cannot find the right value, but it can tell values from keys by their position and answer with one of the four values present. That is right with probability $\tfrac14+\tfrac34\cdot\tfrac18=0.34$. More width does not help: what is missing is a second retrieval which uses the result of the first. Depth here is not capacity; it is steps of computation.''')))
+A rule that always returns the first value scores $1/4+(3/4)(1/8)=0.34375$. Given only the values, predicting the most frequent one is optimal. Try enumerating the $8^4$ lists. How much information about the query does a score of 0.37 establish?''')))
 
 # ------------------------------------------------------------------ 7
 C.append(md(B(r'''## 7. Reading the attention
 
-We did not build the induction head. If the argument of section 6 is right, we should find it in the trained weights: in block 1 every value token should attend to the key before it, and in block 2 the last token should attend to the wanted value and not to the matching key.''')))
+Inspect seed zero, chosen before scoring. How much attention does a value put on the previous key? How much does the final query put on the requested value?''')))
 C.append(code('''saved.update(T.part_6(model))'''))
 C.append(code('''fig = F.fig_heads(saved); plt.show()'''))
-C.append(md(B(r'''Both patterns are there. Panel (a) is one head of block 1 averaged over 2000 sequences; panel (b) is the row of the last token in block 2 for each of the four keys which can be repeated. An attention matrix is a measurement of what the model does, and here it agrees with the mechanism.''')))
+C.append(md(B(r'''In the recorded run the second block assigns 90.4% on average to the requested value. The strongest first-block mean on the previous key is just 2.3%. This challenges the proposed copying mechanism. Disable individual heads and compare the effect on recall across seeds.''')))
 
 # ------------------------------------------------------------------ 8
 C.append(md(B(r'''## 8. The same model in PyTorch; learned positions; the cost
@@ -256,21 +256,23 @@ C.append(code('''import torch
 import transformer_pytorch as PT
 torch.set_num_threads(2)
 table, model_t = PT.part_1()'''))
-C.append(md(B(r'''* Rows 1 and 2 reproduce the numbers of our own code in another implementation.
-* Row 3: with learned positions and nothing else changed, the two-block model fails within this budget. The previous-token head is one linear map on the sinusoidal code (Eq. 13.10) and a separate discovery at every position without it. Learned positions work at scale; they are a poor choice when data and compute are short.
+C.append(md(B(r'''* Adding a block improves accuracy here. Check a wider one-block control too.
+* The learned position table adds 9 times 32 parameters. The chapter allocates 64 rows. Try varying initialisation and training time.
 * Row 4: the LSTM does well here. Global access is not by itself an advantage.
 
 **The cost (Proposition 13.3).** One block, one sequence of $n$ tokens.''')))
 C.append(code('''cost = PT.part_2()'''))
-C.append(md(B(r'''The memory for $\bm{A}$ grows exactly by 16 when $n$ grows by 4; the time approaches that once the $n^2$ terms dominate (timings vary from run to run). A field on a $256\times256$ grid, one token per grid point, is out of reach for plain attention. Hence patches, windows, low-rank and linear attention, or attention between a few learned groups of points.''')))
+C.append(md(B(r'''Storing all attention weights takes 16 times as much memory when the sequence length quadruples. Local attention reduces storage if we construct only the allowed entries.
+
+**Chapter 14.** A graph attention head sums $(e^{s_{ij}}v_j,e^{s_{ij}})$ over allowed neighbours and divides the two sums. Identical values give the same output at any degree. An unnormalised sum can count neighbours. Now send $h_j-h_i$ and add a quarter of the sum to each state on a three-node path. Starting from $(0,1,0)$ gives $(1/4,1/2,1/4)$ with free endpoints and $(0,1/2,0)$ with fixed zero endpoints. Which update conserves the total?''')))
 
 # ------------------------------------------------------------------ 9
 C.append(md(B(r'''## 9. The same model in Keras
 
-`key_dim` is $d_k$, not $d$. Masks have the opposite polarity from PyTorch: `True` means allowed. The model is assembled with the functional API and trained with `fit()` on 3000 fresh batches (a little under two minutes).''') + "\n\n" + show(KR.Block, KR.build)))
+`key_dim` is $d_k$, not $d$. Boolean masks have the opposite polarity from PyTorch MultiheadAttention: `True` means allowed. The model is assembled with the functional API and trained with `fit()` on 3000 fresh batches (a little under two minutes).''') + "\n\n" + show(KR.Block, KR.build)))
 C.append(code('''import transformer_keras as KR
 out_k = KR.part_1()'''))
-C.append(md(B(r'''The row which matters agrees: two blocks solve the task. With one block Keras reaches about 0.55 where PyTorch and our own code reach about 0.36, with the same architecture and the same number of parameters, but other starting weights. The TensorFlow run of the lecture notes shows the same (0.539, Section 13.8). Both numbers are far from solving the task, and neither is evidence about the architecture; a single run of a single framework rarely is.''')))
+C.append(md(B(r'''The two-block Keras scores span 0.580 to 0.995 in this run. Transfer the same parameters between implementations to separate numerical agreement from variation in training.''')))
 
 # ------------------------------------------------------------------ 10
 C.append(md(B(r'''## 10. One block, three codes
@@ -279,13 +281,13 @@ C.append(md(B(r'''## 10. One block, three codes
 C.append(code(r'''run = subprocess.run([sys.executable, "attention_three_codes.py"], capture_output=True, text=True)
 print(run.stdout)
 if run.returncode:
-    print(run.stderr[-2000:])'''))
+    raise RuntimeError(run.stderr[-2000:])'''))
 C.append(md(B(r'''The outputs and the attention matrices agree to rounding, with and without the mask. The gradients of a whole block, written by hand through the softmax, the layer normalisation, the residual paths and the head packing, equal those of PyTorch's automatic differentiation to rounding.''')))
 
 # ------------------------------------------------------------------ 11
 C.append(md(B(r'''## 11. The heat equation is attention at temperature $4Dt$
 
-Read $\bm{y}_i=\sum_jA_{ij}\bm{v}_j$ as a discretised integral operator with a learned kernel which is normalised by rows (Eq. 13.19). In operator learning (week 4) we want the solution operator $\mathcal{G}:u_0\mapsto u(\cdot,t)$ or $\mathcal{G}:f\mapsto u$ (Eq. 13.20), and a token carries what is known at one point, $(x_i,u(x_i),\dots)$ (Eq. 13.21). The attention matrix is then a learned Green's function. We take three equations in increasing order of what is asked of the kernel.
+Read $\bm{y}_i=\sum_jA_{ij}\bm{v}_j$ as a discretised integral operator with a learned kernel which is normalised by rows (Eq. 13.19). In operator learning (week 4) we want the solution operator $\mathcal{G}:u_0\mapsto u(\cdot,t)$ or $\mathcal{G}:f\mapsto u$ (Eq. 13.20), and a token carries what is known at one point, $(x_i,u(x_i),\dots)$ (Eq. 13.21). For Poisson, include the row amplitude and quadrature weights before comparing the effective map with the Green’s operator. We take three equations in increasing order of what is asked of the kernel.
 
 The heat equation $u_t=Du_{xx}$ on the line is solved by
 

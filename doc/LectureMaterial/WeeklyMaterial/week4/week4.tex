@@ -144,8 +144,8 @@ The price of an asset follows geometric Brownian motion,
 with drift $\mu$, volatility $\sigma$ and a Wiener process $W_t$.  For a
 derivative $C(S,t)$ written on the asset, It\^o's lemma gives
 \[
-  \mathrm{d}C=\Big(\partial_tC+\mu S\,\partial_SC
-  +\tfrac12\sigma^{2}S^{2}\partial_S^{2}C\Big)\mathrm{d}t
+  \mathrm{d}C=\Big(C_t+\mu S C_S
+  +\tfrac12\sigma^{2}S^{2}C_{SS}\Big)\mathrm{d}t
   +\sigma S\,\partial_SC\,\mathrm{d}W_t .
 \]
 The extra second derivative is there because
@@ -170,7 +170,7 @@ earn the risk-free rate $r$.
 \end{columns}
 \end{frame}
 
-\begin{frame}{Conditions, and why a trial solution will not do (Eqs.~9.46--9.51)}
+\begin{frame}{Soft constraints at maturity and the boundaries (Eqs.~9.46--9.51)}
 \small
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
@@ -190,21 +190,21 @@ A European call with strike $K$ and maturity $T$:
 \end{itemize}
 \end{column}
 \begin{column}{0.48\textwidth}
-The programme of week 3 fails at the first step:
+Three features guide our choice of loss:
 \begin{itemize}
   \item the far boundary condition is inhomogeneous and time-dependent
   \item the payoff has a kink at $S=K$
   \item the domain is a truncated half-line
 \end{itemize}
-\begin{block}{The soft formulation asks for none of it (Eq.~9.51)}
+\begin{block}{The composite loss (Eq.~9.51)}
 \[
   L_{\mathrm{total}}=L_{\mathrm{PDE}}
   +\lambda\big(L_{\mathrm{term}}+L_{\mathrm{low}}+L_{\mathrm{high}}\big)
 \]
 \end{block}
-Here the physics-informed network is not a convenience but a necessity --
-and it carries over unchanged to two assets or to a volatility that is not
-constant.
+Adding the payoff to a smooth correction would preserve its kink
+at all earlier times. We impose the payoff only at maturity and evaluate
+the PDE in the interior.
 \end{column}
 \end{columns}
 \end{frame}
@@ -223,18 +223,17 @@ standard advice: make everything of order one.
   -\partial_\tau c+\tfrac12\sigma^{2}s^{2}\partial_s^{2}c+rs\,\partial_sc-rc=0
 \]
 \end{block}
-{\footnotesize The equation is unchanged in form: the \emph{same}
-optimisation problem; only the numbers that the network sees and returns
-differ.\\[3pt]
-The input scale sets the steepness of the features the network starts
-with.  Inputs in $[0,1]$ give a smooth network, which is what cannot
-represent the corner of the payoff: the scale $s$ of the Fourier features
-again.\par}
+{\footnotesize Since $C_S=c_s$, $C_{SS}=c_{ss}/K$ and $C_t=-Kc_\tau$,
+multiply the scaled mean squared PDE residual by $K^2$ before comparing
+it with the original one.\\[3pt]
+The upper table changes both price units and time coordinates.
+The lower table keeps $\tau$ fixed and varies only the price unit.\par}
 \end{column}
 \begin{column}{0.53\textwidth}
 \footnotesize\setlength{\tabcolsep}{4pt}
 Same network, optimiser, weights and seed (Table 9.2,
 \texttt{blackscholes.py}):\\[1pt]
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
 variables & max error & RMSE & $L_{\mathrm{PDE}}$\\
@@ -242,9 +241,10 @@ variables & max error & RMSE & $L_{\mathrm{PDE}}$\\
 $(S,t)$ as written & $0.167$ & $0.018$ & $3.6\cdot10^{-3}$\\
 $(s,\tau)$, prices in units of $K$ & $0.322$ & $0.044$ & $4.8\cdot10^{-3}$\\
 \bottomrule
-\end{tabular}\\[4pt]
+\end{tabular}}\\[4pt]
 The JAX version (\texttt{blackscholes\_jax.py}), all prices divided by a
 unit, medians of three seeds:\\[1pt]
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{rrcc}
 \toprule
 unit & inputs up to & max error & RMSE\\
@@ -255,12 +255,10 @@ $1$ & $20$ & $0.24$ & $0.037$\\
 $K=5$ & $4$ & $0.34$ & $0.080$\\
 $S_{\max}=20$ & $1$ & $0.46$ & $0.113$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \\[3pt]
-Inputs of order one are \emph{worse} by a factor of two to three, in two
-independent programs, at comparable residual; the other extreme fails
-completely.  \textbf{The scale of the variables is a hyperparameter.  Scan
-it; do not adopt a convention.}
+Unit $0.25$ gives the smallest maximum error here. Unit $1$
+gives the smallest RMSE. Choose the metric before tuning the scale.
 \end{column}
 \end{columns}
 \end{frame}
@@ -275,8 +273,8 @@ it; do not adopt a convention.}
   \item At $t=0$: an option worth $0.71$ at the money is priced to $0.02$;
         one worth $7.24$ deep in the money to $0.03$
   \item The largest error, $0.322$, sits at $S=5.04$, $t=1.000$: the corner
-        where the payoff has its kink.  A smooth network rounds it off, and
-        more iterations will not change that
+        where the payoff has its kink.  A smooth network rounds it off. Check
+        whether finer sampling near the strike reduces the error
 \end{itemize}
 \end{column}
 \begin{column}{0.49\textwidth}
@@ -339,6 +337,7 @@ features
 drawn once and kept fixed.  The tangent kernel inherits their
 frequencies.\\[3pt]
 \setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lcccc}
 \toprule
 network & rel.\ error & missing, $k=1$ & missing, $k=20$ & loss\\
@@ -348,7 +347,7 @@ Fourier, $s=1$ & $2.7\cdot10^{-3}$ & $2.4\cdot10^{-3}$ & $6.8\cdot10^{-5}$ & $1.
 Fourier, $s=5$ & $6.8\cdot10^{-3}$ & $6.6\cdot10^{-3}$ & $4.6\cdot10^{-6}$ & $2.4\cdot10^{-5}$\\
 Fourier, $s=20$ & $2.0$ & $0.95$ & $1.1\cdot10^{-2}$ & $2.4\cdot10^{-4}$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
   \item Three orders of magnitude with the same budget
   \item The last row: a loss a thousand times smaller than the plain
@@ -364,8 +363,7 @@ Fourier, $s=20$ & $2.0$ & $0.95$ & $1.1\cdot10^{-2}$ & $2.4\cdot10^{-4}$\\
 \small
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
-Many equations of physics make a functional stationary.  For $-g''=f$,
-$g(0)=g(1)=0$, it is the energy
+For $-g''=f$ with zero endpoint values, minimise
 \[
   E[v]=\int_0^1\Big(\tfrac12v'(x)^{2}-f(x)v(x)\Big)\mathrm{d}x .
 \]
@@ -403,9 +401,8 @@ residual & ReLU & $5.3\cdot10^{-2}$ & $6.8\cdot10^{-3}$ & $6.8\cdot10^{-3}$\\
         natural zero
 \end{itemize}
 \begin{block}{Physics connection}
-With the Hamiltonian as functional and Monte Carlo for the integral this is
-the neural-network quantum state: a deep Ritz method for the Schr\"odinger
-equation in $3N$ dimensions.
+For a normalised wave function, minimise the expectation of the
+Hamiltonian to approximate the ground state.
 \end{block}
 \end{column}
 \end{columns}
@@ -415,46 +412,40 @@ equation in $3N$ dimensions.
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 \small
-Black-Scholes went from a stochastic process to an equation.  Feynman-Kac
-is the way back: for $\partial_tg=\nabla^{2}g$, $g(\bm{x},0)=\varphi(\bm{x})$
-in $\mathbb{R}^{d}$,
+For $\partial_tg=\nabla^2g$ on $\mathbb R^d$ with initial value $\varphi$,
 \[
   g(\bm{x},t)=\mathbb{E}\big[\varphi\big(\bm{x}+\sqrt{2t}\,\bm{Z}\big)\big],
   \qquad \bm{Z}\sim\mathcal{N}(\bm{0},\bm{I}_d).
 \]
-An expectation at one point.  To get a \emph{function}: least squares
-finds the conditional mean.  Draw $\bm{X}$ uniformly, draw $\bm{Z}$, set
-$Y=\varphi(\bm{X}+\sqrt{2T}\bm{Z})$:
+Draw $\bm X$ uniformly on the cube and $\bm Z$ independently.
+Set $Y=\varphi(\bm X+\sqrt{2T}\bm Z)$.
 \begin{block}{Solving the equation is regression (Eq.~9.63)}
 \[
-  \arg\min_N\mathbb{E}\big[(N(\bm{X})-Y)^{2}\big]
-  =\mathbb{E}[Y\,|\,\bm{X}=\bm{x}]=g(\bm{x},T)
+  N_*(\bm x)=\mathbb E[Y\mid\bm X=\bm x]=g(\bm x,T).
 \]
 \end{block}
-Labels that are individually very wrong and correct on average.  No
-derivatives of the network, no mesh, unlimited data.
+The population minimiser of squared loss over all functions is the
+conditional mean. A finite network approximates it.
 \end{column}
 \begin{column}{0.48\textwidth}
 \footnotesize\setlength{\tabcolsep}{3pt}
 $\varphi=\|\bm{x}\|^{2}$, exact $g=\|\bm{x}\|^{2}+2dt$; a $[d,128,128,1]$
 network, $3000$ steps of $1024$ fresh samples in every dimension:\\[2pt]
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{rrccr}
 \toprule
-$d$ & parameters & rel.\ error & one sample & grid points\\
+$d$ & parameters & rel.\ error & one sample & grid cells\\
 \midrule
 $1$ & $16\,897$ & $1.1\cdot10^{-2}$ & $1.4$ & $10^{1}$\\
 $5$ & $17\,409$ & $1.8\cdot10^{-2}$ & $0.64$ & $10^{5}$\\
 $20$ & $19\,329$ & $1.4\cdot10^{-2}$ & $0.32$ & $10^{20}$\\
 $100$ & $29\,569$ & $7.1\cdot10^{-3}$ & $0.14$ & $10^{100}$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
-  \item One to two per cent from one dimension to one hundred, with the
-        same budget
-  \item Not to be oversold: this solution is a sum of functions of one
-        variable; the accuracy is that of Monte Carlo; the formula exists
-        for linear equations
-  \item \textbf{Remember Eq.~9.63.}  It returns twice today
+  \item The mean $7d/3$ alone gives $1.28\%$ relative error
+        at $d=100$. The network gives $0.71\%$.
+  \item Compare with the variation about the mean as well.
 \end{itemize}
 \end{column}
 \end{columns}
@@ -473,10 +464,8 @@ A parametric problem and its \textbf{solution operator}:
   \mathcal{L}_a\,u=f\ \ \text{with conditions},
   \qquad \mathcal{G}:\ a\longmapsto u
 \]
-$a$ is whatever is varied: a coefficient field, a forcing, an initial
-state.  \textbf{Operator learning} trains a network to represent
-$\mathcal{G}$, so that the cost of training is spread over all later
-evaluations.
+Vary a coefficient, forcing or initial state $a$.
+Learn $\mathcal G$ once and evaluate it for new inputs.
 \begin{block}{Empirical risk, with functions as data points}
 \[
   \widehat R(\bm{\theta})=\frac1N\sum_{i=1}^{N}
@@ -492,13 +481,9 @@ The data $u_i$ come from a numerical solver with mesh width $h$:
   +\underbrace{\|u_h-\widehat u\|}_{\text{learning}}
 \]
 \begin{itemize}
-  \item A surrogate approximates the \emph{numerical} map it was shown, not
-        the continuum solution.  No training reduces the first term
-  \item The data points are whole functions and must be split as such:
-        snapshots of one simulation, divided at random between training and
-        test, measure interpolation within a trajectory
-  \item What is learned is a map between functions: consequences for the
-        architecture, the data, and the tests
+  \item A surrogate trained on numerical data inherits solver error.
+  \item Split by whole simulations. Splitting snapshots from one
+        trajectory tests interpolation within that trajectory.
 \end{itemize}
 \end{column}
 \end{columns}
@@ -685,6 +670,7 @@ speed.}}
 \begin{column}{0.49\textwidth}
 \textbf{The amount of data} (each function is one solve):\\[2pt]
 \setlength{\tabcolsep}{5pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{rccc}
 \toprule
 functions & POD $+$ linear & DeepONet & FNO\\
@@ -694,33 +680,25 @@ $100$ & $8.5\cdot10^{-2}$ & $6.0\cdot10^{-2}$ & $1.7\cdot10^{-2}$\\
 $300$ & $8.5\cdot10^{-2}$ & $1.3\cdot10^{-2}$ & $7.6\cdot10^{-3}$\\
 $1000$ & $9.0\cdot10^{-2}$ & $7.4\cdot10^{-3}$ & $5.0\cdot10^{-3}$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
-  \item The linear model is at its limit with $30$ functions: an
-        approximation error, which no data removes
-  \item With $30$ solutions the DeepONet is \emph{worse} than linear
-        regression; hundreds are needed for one per cent
-  \item The Fourier operator is ahead at every size: it treats every point
-        alike, a prior the DeepONet must learn (as for convolutional
-        networks and images)
+  \item Linear regression changes little. Both neural models
+        improve with more functions. FNO leads at each sample size.
 \end{itemize}
 \end{column}
 \begin{column}{0.49\textwidth}
 \textbf{The cost} of one solution, $5000$ new coefficients:\\[2pt]
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lr}
 \toprule
 exact quadrature on $4097$ points & $191$ $\mu$s\\
 DeepONet (error $0.8\%$) & $43$ $\mu$s\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
-  \item A factor of four to five -- and against it $39$ seconds of training
-        and $1000$ solves for the training set.  Break-even after some
-        $3\times10^{5}$ evaluations
-  \item \textbf{A learned operator is not automatically faster in any
-        useful sense}
-  \item It pays when one solution costs minutes or hours and very many are
-        needed: design optimisation, real-time control, sampling
+  \item At $148$ $\mu$s saved per query, recovering $39$ seconds
+        of training and $1000$ reference solves takes about
+        $265\,000$ queries.
 \end{itemize}
 \begin{block}{The accounting of week 3, one level up}
 The training cost is paid once per \emph{family} of equations, and must be
@@ -792,7 +770,7 @@ such a problem learns, expensively, that the answer is unique.
 \begin{frame}{Which method for which question? (Table 9.3)}
 \small
 \setlength{\tabcolsep}{6pt}
-\begin{tabular}{p{0.37\textwidth}p{0.57\textwidth}}
+\begin{tabular}{p{0.37\textwidth}p{0.56\textwidth}}
 \toprule
 If the question is \dots & the method is \dots\\
 \midrule
@@ -942,10 +920,8 @@ to predict the noise that was added (Eq.~9.84):
   +\sqrt{1-\bar\alpha_t}\bm{\epsilon},t\big)\big\|^{2}\Big]
 \]
 \begin{itemize}
-  \item Each label $\bm{\epsilon}$ is useless as an estimate of the score
-        and correct on average: \textbf{Eq.~9.63 once more}
-  \item A vector field in very high dimension: the kind of object for which
-        week 3 recommended a network
+  \item A single noise draw is noisy. Squared loss targets the
+        conditional mean, which determines the score.
 \end{itemize}
 \end{column}
 \end{columns}

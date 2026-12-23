@@ -21,7 +21,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 import numpy as np
 import torch
 import tensorflow as tf
-import keras
+from tensorflow import keras
 from sklearn.neural_network import BernoulliRBM
 
 import rbm_own
@@ -63,13 +63,16 @@ def part_1():
     with torch.no_grad():
         dF = np.abs(pt.free_energy(torch.tensor(X)).numpy() - F).max()
         dp = np.abs(pt.p_h(torch.tensor(X)).numpy() - ph).max()
+    assert max(dF, dp) < 1e-12
     print(f"    PyTorch          {dF:.1e}             {dp:.1e}")
     dF = np.abs(kr.free_energy(tf.constant(X)).numpy() - F).max()
     dp = np.abs(tf.sigmoid(tf.constant(X) @ kr.W + kr.b).numpy()
                 - ph).max()
+    assert max(dF, dp) < 1e-12
     print(f"    Keras            {dF:.1e}             {dp:.1e}")
     dF = np.abs(sk._free_energy(X) - F).max()
     dp = np.abs(sk.transform(X) - ph).max()
+    assert max(dF, dp) < 1e-12
     print(f"    scikit-learn     {dF:.1e}             {dp:.1e}")
     print(f"  log Z by enumeration: {own.log_Z():.12f};"
           f" mean log-likelihood:"
@@ -95,6 +98,8 @@ def part_2():
     print("  largest difference from Eq. (15.20) written by hand:")
     print("    parameter    PyTorch     Keras       size")
     for name, h, a, b in zip("Wab", hand, g_pt, g_kr):
+        np.testing.assert_allclose(a, h, atol=1e-12, rtol=1e-12)
+        np.testing.assert_allclose(b, h, atol=1e-12, rtol=1e-12)
         print(f"       {name}         {np.abs(a - h).max():.1e}"
               f"     {np.abs(b - h).max():.1e}"
               f"     {np.abs(h).max():.2f}")

@@ -182,16 +182,13 @@ the model is wrong.
 \end{block}
 \end{column}
 \begin{column}{0.48\textwidth}
-\begin{block}{Biased, not merely noisy}
-A noisy estimator has the right expectation and averages out over the
-updates.  A biased one does not.  CD-$k$ is biased for every finite
-$k$, and it is not the gradient of any function: there is no
-``contrastive divergence cost'' which it descends.
+\begin{block}{Two sources of error}
+Averaging independent runs reduces sampling noise. The expected CD-$k$
+update can still differ from the likelihood gradient. If the starting
+law is already stationary, this bias vanishes even at finite $k$.
 \end{block}
-The bias vanishes as $k\to\infty$, and in practice it points close
-enough to the truth for gradient ascent to work.  Today we measure
-both halves of that statement.
-
+At fixed parameters an ergodic chain approaches equilibrium as $k$ grows.
+We can measure the bias exactly on a small machine.
 \medskip
 \textbf{Persistent contrastive divergence (PCD):} keep the chain
 running across the updates in place of restarting it at the data.  The
@@ -317,8 +314,8 @@ def transition_matrix(self):
 \begin{itemize}
   \item Theorem 15.2 is an identity, and it is checked as one
   \item Block Gibbs sampling has the model as its stationary
-        distribution.  The distance to it falls as the square root of
-        the number of samples: $0.0103$, $0.0034$, $0.0008$ (the
+        distribution.  The histogram error scales roughly as $n^{-1/2}$ for
+         $n$ samples here: $0.0103$, $0.0034$, $0.0008$ (the
         numbers of Section 15.6 of the lecture notes)
   \item These two checks cost a second.  Without them a wrong sign in
         the negative phase shows up only as a machine which learns
@@ -328,7 +325,7 @@ def transition_matrix(self):
 \end{columns}
 \end{frame}
 
-\begin{frame}{The bias of CD-$k$ is the mixing of the chain (Proposition 15.8)}
+\begin{frame}{How mixing bounds CD bias (Proposition 15.8)}
 \footnotesize
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
@@ -356,13 +353,12 @@ applied to every component.  \hfill$\square$
 \begin{column}{0.48\textwidth}
 \textbf{Two consequences.}
 \begin{itemize}
-  \item The bias is not a property of contrastive divergence as such.
-        It is \emph{how quickly the Gibbs chain forgets where it
-        started}: the rate is $\rho=\lambda_2$ of last week
-  \item The bound is geometric, not $\mathcal{O}(1/\sqrt{k})$: a few
-        sweeps should buy most of what is available
+  \item For binary statistics in $[0,1]$, each component error
+is at most $\mathrm{TV}(p_k,p_\infty)$.
+\item The slowest mode bounds the error. A statistic can be insensitive
+to that mode, and convergence can be slow if $\lambda_2$ is near one.
 \end{itemize}
-\begin{block}{What we can do that the lecture notes do not}
+\begin{block}{Exact check from Chapter 15}
 For $M=8$ the chain is a $256\times256$ matrix $\bm{T}$.  Then
 \[
   p_k=p_{\mathrm{data}}\bm{T}^{k}
@@ -408,13 +404,13 @@ during the whole of training.
 
 \raggedright\footnotesize
 \begin{itemize}
-  \item \textbf{CD-1 is wrong by $33\,\%$} in length, and its cosine
+  \item \textbf{CD-1 has $32.6\%$ relative vector error}, and its cosine
         with the true gradient is $0.986$: an angle of $9.5^{\circ}$.
         A short vector which points almost the right way
-  \item The mean of 60 chains stops at $0.01$: that is sampling noise.
+  \item The error of 60 batch averages is near $0.01$: that is sampling noise.
         The exact expectation keeps falling, $3\times10^{-3}$ at $k=5$
         and $10^{-5}$ at $k=10$, by a factor $\lambda_2=0.318$ per
-        sweep, as Proposition 15.8 says
+        sweep in this example
   \item \textbf{(b)} The bias at $k=1$ grows with the weights, from
         $0.12$ to $0.59$.  The rate depends on the machine
 \end{itemize}
@@ -423,26 +419,17 @@ during the whole of training.
 \end{frame}
 
 \begin{insight}[why does a biased gradient work?]
-\question{CD-1 is wrong by a third, no amount of averaging removes the
-error, and it is not the gradient of any function.  Why does training
-with it work at all -- and where would you expect it to fail?}
+\question{How can an update with a relative error of one third
+still improve the likelihood?}
 \answer{\begin{itemize}
-  \item \textbf{Gradient ascent does not need the gradient.}  It needs
-        a direction with a positive inner product with it, and a step
-        size we tune anyway.  A vector at $9.5^{\circ}$ to the truth
-        and of the wrong length is a perfectly serviceable ascent
-        direction.
-  \item \textbf{It fails where the chain is slow.}  The bias is
-        $\mathrm{TV}(p_k,p_\infty)$: large weights and several modes
-        mean a large $\lambda_2$, and then $k$ sweeps from the data
-        say little about the model.
-  \item \textbf{It is local.}  A chain of $k$ sweeps from the data
-        explores a neighbourhood of the data.  A configuration far
-        away is never visited, so its energy is never raised, whatever
-        probability the model gives it.
-  \item \textbf{It cannot weigh distant modes.}  If no short chain
-        connects two groups of data, nothing in the update compares
-        their total probabilities.
+  \item For gradient $g$ and direction $d$, the first-order change
+        is $\eta g^\mathsf{T}d$. A positive inner product guarantees
+        improvement for sufficiently small positive $\eta$.
+  \item Here the angle is $9.5^\circ$. This is a local check at one
+        parameter value. The direction may change during learning.
+  \item With separated modes a short chain may rarely reach regions
+        far from the training data. An incorrect probability assigned
+        to such a region can persist.
 \end{itemize}
 We shall see all three failures today: on MNIST, and in the Ising
 model below the critical temperature.}
@@ -472,7 +459,7 @@ model below the critical temperature.}
 \footnotesize
 $M=9$: the log-likelihood is exact.  After 3000 updates (the experiment
 of Section 15.6.1, same numbers) the four training signals are within
-$0.14$ nats, and none is near the perfect model.
+$0.14$ nats, and none is near the uniform pattern reference.
 \end{column}
 \begin{column}{0.49\textwidth}
 \centering
@@ -502,18 +489,17 @@ $0.14$ nats, and none is near the perfect model.
 \begin{columns}[T]
 \begin{column}{0.52\textwidth}
 \footnotesize
-With $M=784$ there is no likelihood.  \textbf{The pseudo-likelihood}
-(Eq.~15.25) is the probability of each pixel given all the others:
+At $M=784$ direct enumeration is impractical. \textbf{Log pseudo-likelihood}
+(Eq.~15.25) sums conditional log probabilities:
 \[
-  \log\mathrm{PL}(\bm{x})=\sum_{i=1}^{M}\log p(x_i\mid\bm{x}_{-i})
-  =\sum_{i=1}^{M}\log\sigma\big(F(\tilde{\bm{x}}^{(i)})-F(\bm{x})\big),
+  \log\mathrm{PL}(x)\!=\!\sum_i\log p(x_i\mid x_{-i})
+  \!=\!\sum_i\log\sigma(F(\tilde x^{(i)})-F(x)),
 \]
-with $\tilde{\bm{x}}^{(i)}$ equal to $\bm{x}$ with pixel $i$ flipped.
+with $\tilde x^{(i)}$ equal to $x$ with pixel $i$ flipped.
 $Z$ cancels in every term.  It is \emph{not} a bound on $\log p$.
 
 \smallskip
-The lecture notes estimate the sum from one random pixel, times $M$;
-that estimate is noisy.  We sum over all pixels: a flip changes the
+Chapter 15 scales the average over 16 random pixels by $M$.  We sum over all pixels: a flip changes the
 input of the hidden units by $\pm\bm{w}_{i\ast}$, so the cost is
 $\mathcal{O}(MN)$ per image.
 \begin{lstlisting}[style=codes]
@@ -551,6 +537,30 @@ neighbours, and do not see probability placed far from the data.
 \end{block}
 \end{column}
 \end{columns}
+\end{frame}
+
+\begin{frame}{Comparing MNIST experiments}
+\small
+Chapter 15 uses the same binarised images, batch order and sampled pixel
+indices for both frameworks. Each entry estimates the mean log
+pseudo-likelihood in nats per image on 2000 test digits after five epochs.
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+ & CD-1 & CD-10 & PCD-1\\
+\hline
+PyTorch & $-88.91$ & $-88.19$ & $-94.65$\\
+TensorFlow & $-88.49$ & $-87.82$ & $-94.29$\\
+\hline
+\end{tabular}
+\end{center}
+This week's experiment sums all 784 conditionals on 1000 test digits.
+Compare methods within each protocol.
+\begin{block}{What changes with the training schedule?}
+In a repeat of the weekly PyTorch run at learning rate $0.005$ for 40 epochs,
+PCD-1 reaches $-86.73$ and CD-1 reaches $-87.44$. To isolate the
+effect of learning rate, repeat both schedules at each epoch count.
+\end{block}
 \end{frame}
 
 \begin{frame}[fragile]{MNIST with our own code}
@@ -600,10 +610,10 @@ probability).  $784\times128+784+128=101264$ parameters.
         784\log\tfrac12=-543$; the machines reach $-87$ to $-93$ in
         five epochs
   \item \textbf{CD-10 is slightly better than CD-1} ($-86.8$ against
-        $-87.4$) at four to five times the cost per epoch.  The bias is there,
-        and by this measure it is small
-  \item \textbf{PCD-1 is last} ($-92.9$).  As on bars and stripes: at
-        $\gamma=0.05$ the persistent chains lag behind the parameters
+        $-87.4$) at four to five times the cost per epoch. The score
+        does not measure gradient bias.
+  \item \textbf{PCD-1 is last} ($-92.9$). At $\gamma=0.05$ the
+        persistent chains may lag behind the changing model.
   \item Plain NumPy: about a second and a half per epoch for CD-1
 \end{itemize}
 \end{column}
@@ -638,7 +648,7 @@ probability).  $784\times128+784+128=101264$ parameters.
         sweeps
   \item \textbf{CD-1:} the chain stays at $F\approx+140$ with all
         hidden units off.  A \emph{spurious mode}: far from the data,
-        never visited by one sweep from the data, never removed
+        rarely visited by short chains from the data
   \item The best pseudo-likelihood per unit of time is the worst
         generator.  (The samples are blobs after five epochs; the
         point is the difference between the panels)
@@ -828,15 +838,14 @@ def free_energy(self, x):                # Eq. (15.18)
             - tf.reduce_sum(tf.math.softplus(z), axis=-1))
 
 def sample(self, p):
-    u = keras.random.uniform(tf.shape(p), seed=self.rng)
+    u = self.rng.uniform(tf.shape(p), dtype=p.dtype)
     return tf.cast(u < p, p.dtype)
-
 def gibbs(self, x):                      # Eq. (15.19)
     h = self.sample(tf.sigmoid(x @ self.W + self.b))
     return self.sample(
         tf.sigmoid(h @ tf.transpose(self.W) + self.a))
-
 def train_step(self, x):
+    if isinstance(x, (tuple, list)): x = x[0]
     v = self.chain if self.persistent else x
     for _ in range(self.k):              # outside the tape
         v = self.gibbs(v)
@@ -922,8 +931,7 @@ PCD-1 & $-92.9$ & $-95.0$ & $-94.2$\\
 
 \smallskip
 Half a nat between the codes for CD, two for PCD; the same ordering.
-The several nats between two frameworks in Table 15.1 of the lecture
-notes are mostly the noise of the one-pixel estimate.
+These are reference runs. Table 15.1 uses shared images and sampled pixels.
 \end{column}
 \end{columns}
 \end{frame}
@@ -954,7 +962,7 @@ notes are mostly the noise of the one-pixel estimate.
 \footnotesize
 \textbf{Part 3,} $\gamma=0.05$: the same picture as with our own code.
 PCD-1 is last in pseudo-likelihood, and CD-1 has the spurious mode
-($F=+145$ for chains from noise, no hidden unit on).
+($F=+145$ for chains from noise, few hidden units on).
 
 \medskip
 \textbf{Part 4,} $\gamma=0.005$ and eight times as many epochs
@@ -962,14 +970,14 @@ PCD-1 is last in pseudo-likelihood, and CD-1 has the spurious mode
 \begin{itemize}
   \item PCD-1 catches up with CD-1 and passes it by a hair
         ($-87.0$ against $-87.4$)
-  \item its chains from noise end at $F=-388$, the free energy of the
-        test images ($-389$): what the machine generates and what it
-        was shown are, by this measure, the same
+  \item its chains from noise end at $F=-388$, close to the test mean
+        ($-389$). Similar means alone cannot establish
+        coverage of all digit classes
   \item the CD-1 machine still has its spurious mode
 \end{itemize}
 \begin{block}{}
-For a persistent chain the knob is the learning rate, not the number
-of sweeps: the chain must mix faster than the parameters move.
+More sweeps improve mixing. Smaller updates can slow the drift of the
+target. Here both the rate and epoch count changed.
 \end{block}
 \end{column}
 \end{columns}
@@ -1432,13 +1440,12 @@ distribution of solutions of a differential equation.
         (Theorem 15.7), block Gibbs sampling, a closed free energy.  A
         logistic layer read as a probability model
   \item \textbf{Contrastive divergence:} $k$ sweeps from the data.
-        CD-1 is wrong by $33\,\%$ in length and $9.5^{\circ}$ in
-        direction; the exact bias falls as $\lambda_2^{k}$ (Proposition
-        15.8) and is $10^{-5}$ at $k=10$.  On bars and stripes it
+        The relative CD-1 bias here is $32.6\%$, with an angle of
+        $9.5^\circ$. At $k=10$ the relative bias is about $10^{-5}$.
+On bars and stripes it
         costs $0.45$ nats for CD-1 and $0.03$ for CD-10
   \item \textbf{Three codes:} equal to $10^{-16}$ with the same
-        weights, within half a nat of pseudo-likelihood when trained
-        separately.  Automatic differentiation of $-F-\log Z$
+        weights. Independent training leads to different scores.  Automatic differentiation of $-F-\log Z$
         rediscovers the two phases; the chain must be detached
   \item \textbf{Local against global:} CD-1 leaves a spurious mode far
         from the data on MNIST, and no version of contrastive

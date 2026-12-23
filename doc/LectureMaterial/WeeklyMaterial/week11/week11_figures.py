@@ -50,7 +50,7 @@ def fig_heads(d):
     ax.set_xticks(range(9)); ax.set_xticklabels(names, fontsize=8)
     ax.set_yticks(range(9)); ax.set_yticklabels(names, fontsize=8)
     ax.set_xlabel("attends to"); ax.set_ylabel("token")
-    ax.set_title("(a) block 1: one place back", fontsize=10)
+    ax.set_title("(a) block 1: mean attention", fontsize=10)
     ax = axs[1]
     im = ax.imshow(d["A2_last"], cmap="Blues", vmin=0, vmax=1)
     ax.set_xticks(range(9)); ax.set_xticklabels(names, fontsize=8)

@@ -108,9 +108,15 @@ $$
 | variational autoencoder (week 14) | $p(\bm{x}\mid\bm{z})\,p(\bm{z})$, encoder $q(\bm{z}\mid\bm{x})$ | a lower bound | the bound (ELBO) | one pass |
 | diffusion (weeks 15-16) | fixed noising, learned reverse | a lower bound | denoising (a regression) | 10 to 1000 passes |
 | **energy-based (weeks 12-13)** | $e^{-E(\bm{x})}/Z$, any $E$ | up to $Z$ | two phases, one sampled | a Markov chain |
-| GAN (Chapter 18, not lectured) | $\bm{x}=g(\bm{z})$, any $g$ | none | a game with a classifier | one pass |
+| GAN (Chapter 18, not lectured) | $\bm{x}=g(\bm{z})$, any $g$ | implicit | a game with a classifier | one pass |
 
-No family has everything. An exact likelihood restricts the architecture (an ordering, or invertibility); a free architecture (an energy, a denoiser) pays with the time it takes to sample; a one-pass sampler pays with a bound, or with no likelihood at all.
+A coupling flow achieves both one-pass sampling and a tractable density by constraining its map. A GAN can use a more general generator because it learns from a classifier.
+
+**Optional example from Chapter 18.** Suppose the data have two equally populated magnetic phases and a generator produces the positive phase with probability $0.9$. With equal class weights a discriminator observing the sign alone gives $D^*(+)=0.5/(0.5+0.9)$ and $D^*(-)=0.5/(0.5+0.1)$. Why would matching the signs still leave the energy distribution unchecked?
+
+![Samples on the 25-mode grid](../../../BookFigures/chapter18_gan/gan_collapse.png)
+
+In one run the non-saturating GAN, its stronger-discriminator variant and WGAN-GP covered 15, 16 and 11 modes. Their energy statistics were 0.08026, 0.12127 and 0.05954. Coverage requires 25 of 5000 samples within radius 0.25. Explain how improving the distance can coincide with missing more modes. Repeat with matched budgets and several seeds.
 
 **How they relate.**
 
@@ -184,7 +190,7 @@ The chain satisfies detailed balance, and it needs $\pi$ only through the ratio 
 
 For the seven-unit machine of section 3 there are 128 states, and each sampler is a $128\times128$ matrix.''') + "\n\n" + show(E.single_site_chains, E.chain_report, E.tv_decay)))
 C.append(code('''saved.update(E.part_3())'''))
-C.append(md(B(r'''Both chains satisfy detailed balance to rounding error and have $\pi$ as stationary distribution. The largest eigenvalue of $T$ is 1; the distance to $\pi$ decays as $\lambda_2^{\,t}$, and $1/(1-\lambda_2)$ is the number of steps the chain needs to forget where it started.
+C.append(md(B(r'''Both chains satisfy detailed balance to rounding error and have $\pi$ as stationary distribution. The largest eigenvalue of $T$ is 1; the largest nontrivial eigenvalue modulus $\lambda_2$ bounds the asymptotic rate in these reversible chains. The relaxation time $1/(1-\lambda_2)$ sets a scale. Mixing time also depends on the requested accuracy.
 
 Metropolis is faster here. A binary unit is flipped with probability $\min\{1,r\}$ by Metropolis and with $r/(1+r)$ by Gibbs sampling, $r=\pi(\bm{y})/\pi(\bm{x})$: never rejecting is not the same as always moving (Peskun, 1973). The lazy cycle on three states is stationary for the uniform distribution without detailed balance. The figure is shown in section 8, together with the block Gibbs sampler.''')))
 
@@ -235,7 +241,7 @@ For bars and stripes the capacity grows with $N$, and eight hidden units put 99 
 # ------------------------------------------------------------------ 8
 C.append(md(B(r'''## 8. The restricted Boltzmann machine
 
-The general machine is essentially untrainable: no conditional factorises, and both phases of Theorem 15.2 need Monte Carlo. The remedy is to forbid connections within a layer (Eq. 15.15),
+Hidden couplings generally prevent conditional factorisation. Large machines may need sampling in both phases. The remedy is to forbid connections within a layer (Eq. 15.15),
 
 $$
 E(\bm{x},\bm{h})=-\bm{a}^{\mathsf{T}}\bm{x}-\bm{b}^{\mathsf{T}}\bm{h}-\bm{x}^{\mathsf{T}}\bm{W}\bm{h} .
@@ -264,7 +270,7 @@ $$
 Eq. 15.17 is $\sigma(\bm{W}^{\mathsf{T}}\bm{x}+\bm{b})$, the forward pass of a logistic layer: a restricted machine is a layer of a neural network read as a probability model, with the same weights used in both directions. The marginal $p(\bm{x})\propto e^{\bm{a}^{\mathsf{T}}\bm{x}}\prod_j(1+e^{\,b_j+\bm{x}^{\mathsf{T}}\bm{w}_{\ast j}})$ is a product of experts, one factor per hidden unit.''') + "\n\n" + show(E.block_gibbs_matrix)))
 C.append(code('''saved.update(E.part_7())
 fig = F.fig_chains(saved); plt.show()'''))
-C.append(md(B(r'''Between visible states, block Gibbs sampling is the matrix $\bm{T}=\bm{A}\bm{B}^{\mathsf{T}}$ with $\bm{A}$ holding $p(\bm{h}\mid\bm{x})$ and $\bm{B}$ holding $p(\bm{x}\mid\bm{h})$, and it satisfies detailed balance with respect to $p(\bm{x})$. With small weights one sweep is almost an independent sample. With large weights each layer determines the other and $\lambda_2\to1$. Training makes the weights large: the better the machine fits, the harder it is to sample from. Next week contrastive divergence runs this chain for $k$ sweeps only, and its error is governed by $\lambda_2$ (Proposition 15.8).
+C.append(md(B(r'''Between visible states, block Gibbs sampling is the matrix $\bm{T}=\bm{A}\bm{B}^{\mathsf{T}}$ with $\bm{A}$ holding $p(\bm{h}\mid\bm{x})$ and $\bm{B}$ holding $p(\bm{x}\mid\bm{h})$, and it satisfies detailed balance with respect to $p(\bm{x})$. With small weights one sweep is almost an independent sample. Here larger weights slow mixing. At zero weights a sweep gives independent visible bits. For general weights, $p(x)T(x,y)=\sum_h p(h)p(x\mid h)p(y\mid h)$ is symmetric in $x,y$. This proves reversibility on visible states. The ordered sweep on joint states preserves the joint law but need not be reversible. Next week contrastive divergence runs this chain for $k$ sweeps only, and its bias is bounded using $\lambda_2$ (Proposition 15.8).
 
 **Is this an autoencoder?** The arithmetic is that of the autoencoder $M$-$N$-$M$ of week 10 with tied weights; the meaning of the numbers is not. In the autoencoder $\sigma(\cdot)$ is the value of the code. In the machine it is the probability that a binary unit is on, and the unit is then drawn. The autoencoder minimises a reconstruction error and has no opinion on an $\bm{x}$ it has not been shown; the machine assigns $e^{-F(\bm{x})}/Z$ to every configuration.''')))
 

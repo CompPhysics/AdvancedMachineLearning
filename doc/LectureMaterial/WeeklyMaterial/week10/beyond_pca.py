@@ -208,10 +208,6 @@ def part_2(models):
         print(f"   {name:24s}{ae.mse(Xte):7.3f}{m[0]:6.2f}{m[1]:7.2f}"
               f"{m[2]:7.1f}{m[3]:8.1f} deg")
         out[name.strip()] = R
-    print("  PCA: one orthogonal projector for all points.  The")
-    print("  autoencoder: a rank-p map with eigenvalue 1 at every point,")
-    print("  whose range follows the curve.  It is an oblique projector")
-    print("  (s_max > 1) until noise makes it listen along the tangent")
     return {"jr_plain": out["autoencoder, p = 1"],
             "jr_noisy": out["trained with noise 0.1"],
             "jr_angpca": ang, "jr_t": tte}

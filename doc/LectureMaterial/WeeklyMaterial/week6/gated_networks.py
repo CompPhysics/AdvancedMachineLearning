@@ -129,7 +129,7 @@ def gradient_reach():
     for bf in (0.0, 1.0, 2.0, 4.0):
         p = init_cell("lstm", 1, n_h, 1, 0, forget_bias=bf)
         (h1, c1), _ = lstm_step(p, zero_state("lstm", n_h), x[0])
-        o1 = h1 / jnp.tanh(c1)                # the output gate of step 1
+        o1 = sigmoid((p["Wx"] @ x[0] + p["b"])[3*n_h:])
 
         def last_cell(c):
             return hidden_states("lstm", p, x[1:], (o1 * jnp.tanh(c), c))[1][1]

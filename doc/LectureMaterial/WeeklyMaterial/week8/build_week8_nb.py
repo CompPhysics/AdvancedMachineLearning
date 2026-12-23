@@ -299,7 +299,7 @@ The defaults differ too: $\epsilon=10^{-8}$ in PyTorch and $10^{-7}$ in Keras. N
 
 ## 6. A digit that moved
 
-Every convolutional layer is equivariant (week 7). A classifier should be *invariant*. Four networks are trained on the centred digits and tested on the test digits moved $s$ pixels to the right: a dense network; the convolutional network of this week; the same with the flatten and dense layers replaced by the mean of each feature map and a dense layer on the means (global average pooling); and the convolutional network trained on digits moved at random by up to four pixels in each direction (augmentation). Three seeds, three epochs, PyTorch; about five minutes.
+At stride one, a spatial shift translates the convolution response away from boundaries (week 7). A classifier should be *invariant*. Four networks are trained on the centred digits and tested on the test digits moved $s$ pixels to the right: a dense network; the convolutional network of this week; the same with the flatten and dense layers replaced by the mean of each feature map and a dense layer on the means (global average pooling); and the convolutional network trained on digits moved at random by up to four pixels in each direction (augmentation). Three seeds, three epochs, PyTorch; about five minutes.
 
 ''') + show(SE.move, SE.cnn_gap, SE.train)))
 C.append(code("SE.main()"))
@@ -316,8 +316,8 @@ ax.set_ylim(0, 1.02); ax.legend(fontsize=8, loc="lower left"); ax.grid(alpha=0.3
 plt.tight_layout(); plt.show()'''))
 C.append(md(B(r'''At a shift of four pixels: the dense network $0.34$, the convolutional network with a dense layer on the flattened maps $0.68$, with global average pooling $0.87$, trained on moved digits $0.94$.
 
-* Global average pooling is almost flat: the mean over positions forgets *where*, which is invariance by construction (the slope that remains is the border, and digits leaving the frame). It is ten points lower when nothing has moved: it also forgets how the parts are arranged, and this network has $5130$ parameters and three epochs behind it.
-* Neither the dense network nor the convolutional network with a flatten layer is invariant, but the second loses accuracy half as fast. After two poolings one pixel is a quarter of a cell of the $7\times7$ map, and the features are the same wherever the digit is: the dense layer sees a slowly changing input, until the shift is a whole cell.
+* Global average pooling is almost flat: a permutation of a feature map preserves its mean. Stride and cropping can change the values themselves. Equal accuracy can hide different predictions. It is ten points lower when nothing has moved: it also forgets how the parts are arranged, and this network has $5130$ parameters and three epochs behind it.
+* Neither the dense network nor the convolutional network with a flatten layer is invariant, but the second loses accuracy half as fast. After two stride-two pools the output spacing is four pixels. Even a one-pixel shift can change which features win a pooling window.
 * The network trained on moved digits is the best at four pixels and collapses at eight. It has seen shifts up to four pixels; invariance learned from data holds where there were data, and at eight pixels part of the digit has left the image.
 
 Equivariant layers give the classifier the means to be invariant. Whether it is, is decided by the last layers and by the training set.

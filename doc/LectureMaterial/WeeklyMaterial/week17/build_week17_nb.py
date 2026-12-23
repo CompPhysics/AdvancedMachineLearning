@@ -147,7 +147,7 @@ C.append(md(B(r'''## 4. PyTorch: the size of the flow; two moons and a check to 
 
 The same layer as a module; the backward pass is automatic. The mask is registered as a buffer: saved and moved with the model, not trained. The norm of the gradient is clipped at one; without it the largest flow of the table diverged.''') + "\n\n" + show(FP.Coupling, FP.Flow, FP.train)))
 C.append(code('''saved_pt = FP.part_1()'''))
-C.append(md(B(r'''**Two moons** are the data of Section 17.4 of the lecture notes. Their density is an integral over two arcs, done by quadrature, and its mean over the data is an upper bound for the mean log-likelihood of any model on new data.
+C.append(md(B(r'''**Two moons** are the data of Section 17.4 of the lecture notes. Their density is an integral over two arcs, done by quadrature, and the expectation of its logarithm under the data law bounds the population mean log-likelihood of any normalised model. Finite sample means can exceed this bound. Chapter 17 keeps the masks outside the optimiser.
 
 The second flow of the next cell has its masks among the trained parameters (`train_mask=True`), which is an error: the layers are then no longer triangular, the sum of the $s$ is not the log-determinant, and the function which is maximised is not a density. Its "likelihood" lies far above the bound, the integral of its "density" is not one, and its inverse is not the inverse. All four checks of Section 2 pass before training, when the masks are still 0 and 1. An exact likelihood can be checked, and must be, on the trained model.''') + "\n\n" + show(FP.moons_logp)))
 C.append(code('''saved_pt.update(FP.part_2())
@@ -207,7 +207,7 @@ C.append(md(B(r'''## 9. The models of weeks 12 to 17
 |---|---|---|---|---|---|
 | weeks | 12-13 | 14 | 15-16 | 17 | 11, 17 |
 | what is learned | an energy | an encoder and a decoder | the score of noisy data | an invertible map | conditionals |
-| $\log p(\bm{x})$ | up to $Z$ | a lower bound | a bound; exact by a differential equation | exact, one pass | exact, one pass |
+| $\log p(\bm{x})$ | up to $Z$ | a lower bound | ELBO for the chain, ODE density | exact, one pass | exact, one pass |
 | sampling | a Markov chain | one pass | 20 to 200 passes | one pass | $d$ passes |
 | training | two phases, with a chain | the bound, reparameterised | regression on noise | maximum likelihood, or an energy | maximum likelihood, or an energy |
 | constraint | bipartite graph | Gaussian posterior, factorised decoder | none | invertible layers, equal dimension | an order of the variables |

@@ -78,14 +78,14 @@ $$
 \mathcal{L}(\theta,\phi)=\frac1N\sum_{n=1}^{N}\big\|\bm{x}_n-g_\phi\big(f_\theta(\bm{x}_n)\big)\big\|_2^{2}.
 $$
 
-The target of example $n$ is example $n$. The identity map solves the problem for free, so everything of interest comes from the constraint. The width $p$ of the code decides the regime: *undercomplete* ($p<d$, the code cannot hold the input and the network must decide what to discard), *complete* ($p=d$), and *overcomplete* ($p>d$, where the constraint has to come from noise, sparsity or contraction; next week).
+The target of example $n$ is example $n$. The identity map solves the problem for free, so everything of interest comes from the constraint. The width $p$ of the code decides the regime: *undercomplete* ($p<d$, fewer coordinates can still suffice on a subspace), *complete* ($p=d$), and *overcomplete* ($p>d$, where the constraint has to come from noise, sparsity or contraction; next week).
 
-For data in $[0,1]$ the output layer is a sigmoid and the cost the binary cross-entropy (Eq. 12.3); for real, unbounded data the output is linear and the cost the squared error.
+For data in $[0,1]$ one choice is a sigmoid output and binary cross-entropy (Eq. 12.3); for real, unbounded data the output is linear and the cost the squared error.
 
-One decomposition runs through everything below (Eq. 12.5),
+For centred data and an orthogonal projection (Eq. 12.5),
 
 $$
-\big\|\bm{X}-\hat{\bm{X}}\big\|_F^{2}=\text{total variance}-\text{explained variance},
+\frac{1}{N}\big\|\bm{X}-\hat{\bm{X}}\big\|_F^{2}=\text{total variance}-\text{explained variance},
 $$
 
 so that minimising the reconstruction error and maximising the captured variance are the same problem.
@@ -178,12 +178,12 @@ C.append(md(B(r'''Of twenty thousand random three-dimensional subspaces none cap
 $$
 \min_{\bm{W}_e,\bm{W}_d}\frac1N\big\|\bm{X}-\bm{X}\bm{W}_e\bm{W}_d\big\|_F^{2}=\sum_{i=p+1}^{d}\lambda_i ;
 $$
-2. at any global minimum $\bm{W}_e\bm{W}_d=\bm{U}_p\bm{U}_p^{\mathsf{T}}$, the rank-$p$ PCA reconstruction;
-3. the column space of $\bm{W}_e$ is the span of $\bm{u}_1,\dots,\bm{u}_p$ (if $\lambda_p>\lambda_{p+1}$).
+2. A PCA projector attains this minimum. When eigenvalues tie at the cutoff, several principal subspaces are optimal.
+3. With positive definite covariance and a strict gap at $p<d$, the optimal map is unique and the encoder spans the principal subspace. For training rows $(1,0)$ and $(-1,0)$, however, every rank-one map $(x,y)\mapsto(x+ay,0)$ has zero training error. Try the input $(0,1)$.
 
 *Proof.* Eq. 12.8 turns the problem into one over rank-$p$ matrices, Lemma 12.1 into one over projectors $\bm{B}\bm{B}^{\mathsf{T}}$, Lemma 12.2 gives the cost $N[\operatorname{Tr}\bm{S}-\operatorname{Tr}(\bm{B}^{\mathsf{T}}\bm{S}\bm{B})]$, and by Ky Fan the second trace is at most $\sum_{i\le p}\lambda_i$, attained at $\bm{B}=\bm{U}_p\bm{Q}$, for which $\bm{B}\bm{B}^{\mathsf{T}}=\bm{U}_p\bm{U}_p^{\mathsf{T}}$ whatever $\bm{Q}$. $\square$
 
-The theorem gives every nonlinear autoencoder an exact baseline: whatever it gains over $\sum_{i>p}\lambda_i$ is what the nonlinearity is worth.''')))
+The eigenvalue tail bounds linear training error. Compare fitted models separately on held-out examples.''')))
 
 C.append(md(B(r'''## 6. Eckart-Young and the singular value decomposition
 
@@ -221,7 +221,7 @@ $$
 
 so that $E'(0)=0$ and $E''(0)<0$: a direction of descent.
 
-The cost is not convex, but there is no place to get stuck. That, and not convexity, is what licenses the statement that a linear autoencoder does PCA.
+A saddle can trap gradient descent. At zero initial weights both gradients vanish, despite a positive reconstruction error.
 
 **From a small start.** Near $\bm{W}=\bm{0}$ the gradient flow is linear, $\dot{\bm{W}}_e=2\bm{S}\bm{W}_d^{\mathsf{T}}$ and $\dot{\bm{W}}_d=2\bm{W}_e^{\mathsf{T}}\bm{S}$, and the component along $\bm{u}_i$ grows at the rate $2\lambda_i$. From a start of size $\epsilon$ direction $i$ needs about $\ln(1/\epsilon)/\ln(1+2\gamma\lambda_i)$ steps to grow out of the noise, and until then the cost sits on the plateau $\sum_{i>k}\lambda_i$, which is one of the saddles of the proposition.''')))
 C.append(code('''saved.update(P.part_7())'''))
@@ -230,7 +230,7 @@ C.append(md(B(r'''Left: the distance to the floor for the run of part 6. Right: 
 
 C.append(md(B(r'''## 9. PCA of MNIST
 
-The sixty thousand training images, as vectors of 784 pixels in $[0,1]$, centred but not standardised. The training-set column of the table is Eq. 12.14: no linear autoencoder of that width can do better, however long it is trained. These numbers are the floor which the nonlinear autoencoders of next week have to beat (Table 12.2 of the lecture notes).''')))
+The sixty thousand training images, as vectors of 784 pixels in $[0,1]$, centred but not standardised. The training-set column of the table is Eq. 12.14: no linear autoencoder of that width can do better, however long it is trained. Use the test column for the Week 10 comparison. The PCA training minimum per pixel at $p=32$ is 0.01724 and the test error is 0.01683.''')))
 C.append(code('''saved.update(P.part_8())'''))
 C.append(code('''fig = F.fig_spectra(saved); plt.show()'''))
 C.append(code('''fig = F.fig_digits(saved); plt.show()'''))
@@ -252,7 +252,7 @@ X = X - X.mean(axis=0)
 lam, U, Pr = P.pca(X, 1)
 print("eigenvalues of the covariance:", lam)
 print("rank-one error:", P.recon_error(X, Pr), " total:", lam.sum())'''))
-C.append(md(B(r'''A nonlinear decoder can bend its one-dimensional image onto the circle. The catch is topology: a circle cannot be mapped continuously and one-to-one onto an interval, so the code must jump somewhere. Reconstruction can be excellent while the coordinate is poor. Figure 12.5 of the lecture notes shows this on a helix, and it is where week 10 starts.''')))
+C.append(md(B(r'''A nonlinear decoder can bend its one-dimensional image onto the circle. The catch is topology: a circle cannot be mapped continuously and one-to-one onto an interval, so a continuous scalar encoder must identify some distinct points. An open helix does admit a continuous scalar coordinate. In Week 10 we ask whether training discovers it.''')))
 
 C.append(md(B(r'''## 11. Exercises
 

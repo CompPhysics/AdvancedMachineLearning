@@ -20,7 +20,8 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 import numpy as np
 import torch
-import keras
+from tensorflow import keras
+import tensorflow as tf
 
 import transformer_layers as T
 import transformer_pytorch as TP
@@ -97,7 +98,10 @@ def part_2(ours, mha_t, mha_k, X):
     Ym = ours.forward(X)
     ours.mask = None
     Ymt = mha_t(Xt, Xt, Xt, attn_mask=TP.causal_mask(N))[0]
-    Ymk = mha_k(X, X, use_causal_mask=True)
+    Ymk = mha_k(X, X, attention_mask=np.tril(np.ones((1, N, N), dtype=bool)))
+    for a, b in [(Y, Yt.detach().numpy()), (Y, Yk), (Ym, Ymt.detach().numpy()),
+                 (Ym, Ymk), (At.detach().numpy(), Ak)]:
+        np.testing.assert_allclose(a, b, atol=1e-10, rtol=1e-10)
     print(f"    with the causal mask, Eq. (13.8) "
           f"{np.abs(Ym - Ymt.detach().numpy()).max():.1e}    "
           f"{np.abs(Ym - np.asarray(Ymk)).max():.1e}")
@@ -139,6 +143,8 @@ def part_3(X):
              ("W_1", ours.lin1.grads["W"], theirs.mlp[0].weight.grad.numpy().T),
              ("b_1", ours.lin1.grads["b"], theirs.mlp[0].bias.grad.numpy()),
              ("W_2", ours.lin2.grads["W"], theirs.mlp[2].weight.grad.numpy().T),
+             ("b_2", ours.lin2.grads["b"], theirs.mlp[2].bias.grad.numpy()),
+             ("LN 2 bias", ours.ln2.grads["b"], theirs.ln2.bias.grad.numpy()),
              ("LN 1 gain", ours.ln1.grads["g"], theirs.ln1.weight.grad.numpy()),
              ("LN 1 bias", ours.ln1.grads["b"], theirs.ln1.bias.grad.numpy()),
              ("LN 2 gain", ours.ln2.grads["g"], theirs.ln2.weight.grad.numpy()))
@@ -155,7 +161,7 @@ def part_3(X):
 
 def main():
     print(f"torch {torch.__version__.split('+')[0]}, keras "
-          f"{keras.__version__} ({keras.backend.backend()}), float64")
+          f"{tf.__version__} ({keras.backend.backend()}), float64")
     print()
     rng = np.random.default_rng(0)
     ours = T.MultiHeadAttention(D, H, rng)
@@ -163,14 +169,15 @@ def main():
     mha_to_torch(ours, mha_t)
     mha_k = keras.layers.MultiHeadAttention(num_heads=H, key_dim=DK,
                                             use_bias=False)
-    mha_k.build(query_shape=(None, N, D), value_shape=(None, N, D))
+    mha_k(np.zeros((1, N, D)), np.zeros((1, N, D)))
     mha_to_keras(ours, mha_k)
     X = rng.normal(size=(B, N, D))
     part_1(ours, mha_t, mha_k)
     print()
     part_2(ours, mha_t, mha_k, X)
     print()
-    part_3(X)
+    worst = part_3(X)
+    assert worst < 1e-10
 
 
 if __name__ == "__main__":

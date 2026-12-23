@@ -87,7 +87,7 @@ $$
 (\bm{C}\bm{v}_k)_i=\sum_j c_{(i-j)\bmod n}\,\omega^{kj}=\omega^{ki}\sum_m c_m\omega^{-km}=\hat{c}_k\,(\bm{v}_k)_i .
 $$
 
-Every circulant matrix has the same eigenvectors, the plane waves; the filter only sets the eigenvalues, its frequency response. All circulant matrices therefore commute, and a dense matrix does not commute with them. In the language of physics: $\bm{C}$ commutes with the translation operator, so the two share eigenvectors, which is why a translation-invariant Hamiltonian is diagonal in momentum.
+Every circulant matrix has the same eigenvectors, the plane waves; the filter only sets the eigenvalues, its frequency response. All circulant matrices therefore commute, and a general dense matrix need not commute with them. In the language of physics: $\bm{C}$ commutes with the translation operator, so the two share eigenvectors, which is why a translation-invariant Hamiltonian is diagonal in momentum.
 
 ''') + show(CM.circulant)))
 C.append(code("CM.part_2()"))
@@ -147,7 +147,7 @@ C.append(code("CM.part_6()"))
 
 C.append(md(B(r'''## 7. Equivariance
 
-With the translation $(T_sx)(i)=x(i-s)$, a map $\Phi$ is *equivariant* if $\Phi(T_sx)=T_s\Phi(x)$ and *invariant* if $\Phi(T_sx)=\Phi(x)$ (Eq. 10.20). Theorem 10.7: a linear map on sequences is equivariant to all translations **if and only if** it is a convolution. One direction is a change of summation index. For the other, let $\delta$ be the unit impulse and $w=\Phi(\delta)$ the impulse response; any signal is $x=\sum_s x(s)\,T_s\delta$, and by linearity and then equivariance
+With the translation $(T_sx)(i)=x(i-s)$, a map $\Phi$ is *equivariant* if $\Phi(T_sx)=T_s\Phi(x)$ and *invariant* if $\Phi(T_sx)=\Phi(x)$ (Eq. 10.20). Theorem 10.7: a linear map on finitely supported sequences is equivariant to all translations **if and only if** it is a convolution. One direction is a change of summation index. For the other, let $\delta$ be the unit impulse and $w=\Phi(\delta)$ the impulse response; any signal is $x=\sum_s x(s)\,T_s\delta$, and by linearity and then equivariance
 
 $$
 \Phi(x)=\sum_s x(s)\,\Phi(T_s\delta)=\sum_s x(s)\,T_sw,\qquad \Phi(x)(i)=\sum_s x(s)\,w(i-s)=(w*x)(i).
@@ -161,7 +161,9 @@ $$
 \bar{\bm{A}}=\frac1n\sum_{s=0}^{n-1}\bm{T}_s^{-1}\bm{A}\,\bm{T}_s .
 $$
 
-Then $\bar{\bm{A}}\bm{T}_r=\bm{T}_r\bar{\bm{A}}$ for every $r$, so $\bar{\bm{A}}$ is a circular convolution; it is the closest matrix to $\bm{A}$, in the Frobenius norm, that commutes with the translations. The symmetry takes the $n^2$ free numbers to $n$, and locality takes them to $F$. With another group in place of the translations the same average gives the equivariant layers for that symmetry, and for the graph networks of Chapter 14 of the lecture notes the group is the permutations of the nodes of a graph.''')))
+Then $\bar{\bm{A}}\bm{T}_r=\bm{T}_r\bar{\bm{A}}$ for every $r$, so $\bar{\bm{A}}$ is a circular convolution; it is the closest matrix to $\bm{A}$, in the Frobenius norm, that commutes with the translations. The symmetry takes the $n^2$ free numbers to $n$, and locality takes them to $F$. Averaging over a finite permutation group gives linear maps commuting with its action. On a graph the adjacency matrix must also move.
+
+**Chapter 14.** For a three-node chain let $h=(1,2,4)^T$. The neighbour sums are $Ah=(2,5,2)^T$. Exchange the first two labels using $P$. Then $(PAP^T)(Ph)=PAh=(5,2,2)^T$, whereas $A(Ph)=(1,6,1)^T$. The sum of the consistently relabelled outputs remains nine. For a distance-based energy, check that its negative gradient rotates with the cluster and that total force and torque vanish.''')))
 C.append(code("res7 = CM.part_7()"))
 C.append(code(r'''fig, axs = plt.subplots(1, 2, figsize=(6.0, 3.0))
 vmax = np.abs(res7["A"]).max()
@@ -234,7 +236,7 @@ $$
 \frac{\partial\mathcal{C}}{\partial X(c,p,q)}=\sum_k\sum_{i,j}\delta(k,i,j)\,W\left(k,c,\,p-Si+P,\,q-Sj+P\right)\qquad\text{(Eq. 10.31)}.
 $$
 
-The filter gradient is a cross-correlation of the input with the error. The input gradient is, for $S=1$, a convolution of the error with the *flipped* filter and padding $F-1-P$: the forward pass correlates, the backward pass convolves. In matrix form the gradient is $\bm{W}'^{\mathsf{T}}\bm{\delta}$, the adjoint of the forward map, and Proposition 10.13 says that this adjoint, the transposed convolution, maps side $H_2$ back to $H_1'=S(H_2-1)+F-2P$ (Eq. 10.32) after inserting $S-1$ zeros between neighbouring elements. Tied weights add their gradients, over space here as over time in weeks 5 and 6 - but the positions are side by side and not in sequence, so there is no product of Jacobians to vanish or explode.
+The filter gradient is a cross-correlation of the input with the error. The input gradient is, for $S=1$, a cross-correlation of the error with the *flipped* filter and padding $F-1-P$: the forward pass correlates, the backward pass convolves. In matrix form the gradient is $\bm{W}'^{\mathsf{T}}\bm{\delta}$, the adjoint of the forward map, and Proposition 10.13 says that this adjoint, the transposed convolution, maps side $H_2$ back to $H_1=S(H_2-1)+F-2P+r$ (Eq. 10.32), where $r=(H_1+2P-F)\bmod S$. For $F=3$, $P=1$, $S=2$, both 5 and 6 map to 3. The remainder selects the original shape. Tied weights add their gradients, over space here as over time in weeks 5 and 6 - but the positions are side by side and not in sequence, so there is no product of Jacobians to vanish or explode.
 
 Max pooling is differentiable almost everywhere and its derivative is a routing: the gradient goes to the element that won (Eq. 10.33).
 

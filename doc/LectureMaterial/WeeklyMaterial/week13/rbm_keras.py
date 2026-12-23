@@ -18,7 +18,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 import numpy as np
 import tensorflow as tf
-import keras
+from tensorflow import keras
 
 from rbm_own import binarised_mnist, pseudo_likelihood
 
@@ -36,7 +36,7 @@ class RBM(keras.Model):
         self.a = self.add_weight(shape=(M,), initializer="zeros")
         self.b = self.add_weight(shape=(N,), initializer="zeros")
         self.k, self.persistent = k, persistent
-        self.rng = keras.random.SeedGenerator(seed + 1)
+        self.rng = tf.random.Generator.from_seed(seed + 1)
         rng = np.random.default_rng(seed)
         start = (rng.random((batch, M)) < 0.5).astype("float32")
         self.chain = self.add_weight(
@@ -49,7 +49,7 @@ class RBM(keras.Model):
                 - tf.reduce_sum(tf.math.softplus(z), axis=-1))
 
     def sample(self, p):
-        u = keras.random.uniform(tf.shape(p), seed=self.rng)
+        u = self.rng.uniform(tf.shape(p), dtype=p.dtype)
         return tf.cast(u < p, p.dtype)
 
     def gibbs(self, x):                      # Eq. (15.19)
@@ -58,6 +58,8 @@ class RBM(keras.Model):
             tf.sigmoid(h @ tf.transpose(self.W) + self.a))
 
     def train_step(self, x):
+        if isinstance(x, (tuple, list)):
+            x = x[0]
         v = self.chain if self.persistent else x
         for _ in range(self.k):              # outside the tape
             v = self.gibbs(v)
@@ -98,7 +100,7 @@ def part_1(data, epochs=5):
     out = {}
     for name, k, pers in (("CD-1", 1, False), ("CD-10", 10, False),
                           ("PCD-1", 1, True)):
-        keras.utils.set_random_seed(0)
+        tf.random.set_seed(0)
         model = RBM(k=k, persistent=pers)
         model.compile(optimizer=keras.optimizers.SGD(
             learning_rate=0.05, momentum=0.5))

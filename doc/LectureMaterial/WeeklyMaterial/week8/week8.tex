@@ -34,9 +34,9 @@
   stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
   framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
   keepspaces=true}
-\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{6.1}{7.3}\selectfont,
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{6.0}{7.15}\selectfont,
   columns=fullflexible,keepspaces=true,breaklines=false}
-\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.4}{6.45}\selectfont}
 
 %% ---- the "pause and think" question frames
 \newcounter{insight}
@@ -97,6 +97,10 @@ Goodfellow et al., Chapter 9; Raschka et al., Chapter 14.
 \end{frame}
 
 \begin{frame}{Last week in four equations}
+\setlength{\parskip}{0pt}
+\setlength{\abovedisplayskip}{2pt}
+\setlength{\belowdisplayskip}{2pt}
+
 \small
 \begin{columns}[T]
 \begin{column}{0.54\textwidth}
@@ -119,10 +123,9 @@ the adjoint of the forward map.
 \begin{column}{0.44\textwidth}
 \begin{block}{What we found}
 \begin{itemize}
-  \item A convolutional layer is a dense layer with most weights zero and
-        the rest tied
+  \item A local kernel uses sparse, tied weights
   \item Linear and equivariant to translations means convolution
-  \item A layer is a pair: a forward map and its adjoint
+  \item Backpropagation applies the transposed Jacobian
   \item Parameters are not work: $14\,\%$ of the one, $97\,\%$ of the
         other
 \end{itemize}
@@ -251,6 +254,22 @@ def col2im(cols, X_shape, F, S, P):
 \end{column}
 \end{columns}
 \end{frame}
+\begin{frame}{Why do overlapping gradients add?}
+\small
+Extract all $2\times2$ patches of a $3\times3$ image at stride one.
+Let $A$ collect the four patches. Scattering them back gives
+\[
+ A^\top A X =
+ \begin{pmatrix}1&2&1\\2&4&2\\1&2&1\end{pmatrix}\odot X.
+\]
+The centre appears in four patches. Each use contributes to its derivative.
+\begin{block}{A check for the backward pass}
+If the centre is the unique maximum in all four windows and the loss is
+the sum of their maxima, its derivative is four. Every other derivative
+is zero. Which entry would be wrong if we overwrote each contribution?
+\end{block}
+\end{frame}
+
 
 \begin{frame}[fragile]{The convolutional layer: forward and backward in ten lines}
 \begin{columns}[T]
@@ -420,8 +439,7 @@ model.fit(x, y, epochs=1, batch=32,
 \end{lstlisting}
 \begin{lstlisting}[style=code]
 def softmax_cross_entropy(logits, y):
-    """Mean cross-entropy of the softmax, and its gradient with
-    respect to the logits, (p - y) / n.  y: integer class labels."""
+    """Mean loss and logit gradient (p - y) / n."""
     z = logits - logits.max(axis=1, keepdims=True)
     logp = z - np.log(np.exp(z).sum(axis=1, keepdims=True))
     n = len(y)
@@ -436,7 +454,7 @@ def softmax_cross_entropy(logits, y):
 \begin{frame}[fragile]{The model, and four mistakes it refuses (\texttt{cnn\_layers.py})}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.45}\selectfont]
 === 1. the model, layer by layer ===
   layer                               output shape  parameters
   input                               (1, 28, 28)   
@@ -455,7 +473,7 @@ Every shape follows from Eq.~10.17, and every count from Eq.~10.18:
 $8\,(1\cdot9+1)=80$, $16\,(8\cdot9+1)=1168$, $784\cdot10+10=7850$.
 \end{column}
 \begin{column}{0.49\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.45}\selectfont]
 === 2. errors that are caught when a layer is added ===
   Dense without Flatten:
     Dense needs a vector, got an input of shape (8, 26,
@@ -557,7 +575,7 @@ its mean (blue): the noise of the stochastic gradient, week 2.
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 \begin{lstlisting}[style=out]
-=== 5. where the time goes: one batch of 32, milliseconds ===
+=== 5. one batch of 32, milliseconds ===
   layer                                 forward  backward
   Conv2D(8, 3, stride=1, padding=1)        0.90      1.29
   ReLU                                     0.26      0.18
@@ -775,7 +793,7 @@ def train(model, train_set, test_set, epochs, batch=32, gamma=1e-3):
 \end{lstlisting}
 \end{column}
 \begin{column}{0.41\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.45}\selectfont]
 epoch 1: cost 0.1935   8 s   test accuracy 0.9782
 epoch 2: cost 0.0676   7 s   test accuracy 0.9827
 epoch 3: cost 0.0515   8 s   test accuracy 0.9853
@@ -825,7 +843,7 @@ def train(model, train_set, test_set, epochs, batch=32, gamma=1e-3):
 \end{lstlisting}
 \end{column}
 \begin{column}{0.41\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.45}\selectfont]
 Conv2D            (28, 28, 8)            80
 MaxPooling2D      (14, 14, 8)             0
 Conv2D            (14, 14, 16)         1168
@@ -868,13 +886,13 @@ parameters buy the large network about half a percentage point.
 \end{column}
 \begin{column}{0.49\textwidth}
 PyTorch:
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.7}{6.8}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.5}{6.6}\selectfont]
 epoch 1: cost 0.1204   60 s   test accuracy 0.9879
 epoch 2: cost 0.0468   68 s   test accuracy 0.9900
 100 errors on the 10000 test images
 \end{lstlisting}
 Keras:
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.7}{6.8}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.5}{6.6}\selectfont]
 epoch 1: cost 0.1148   42 s   test accuracy 0.9877
 epoch 2: cost 0.0451   42 s   test accuracy 0.9909
 91 errors on the 10000 test images
@@ -1092,14 +1110,12 @@ convolutional network with a flatten layer is invariant, yet the second
 loses accuracy half as fast.  (c) The network trained on moved digits is
 the best at four pixels and collapses at eight.  Why?}
 \answer{\begin{itemize}
-  \item[(a)] The mean over positions forgets \emph{where}: invariance by
-        construction (what slope remains is the border, and digits leaving
-        the frame).  It also forgets how the parts are arranged, and this
-        network has $5130$ parameters and three epochs behind it.
-  \item[(b)] Two poolings: one pixel is a quarter of a cell of the
-        $7\times7$ map, and the features are the same wherever the digit
-        is.  The dense layer sees a slowly changing input -- until the
-        shift is a whole cell.
+  \item[(a)] A spatial mean is invariant to permutations of the final map.
+        Stride and borders can change its values. A flat accuracy curve
+        can also hide changes in individual predictions.
+  \item[(b)] Two stride-two pools give an output spacing of four pixels.
+        A one-pixel shift can already move a peak across a window boundary.
+        The dense layer can assign different weights to each position.
   \item[(c)] It has seen shifts up to four pixels.  Invariance learned
         from data holds where there were data, and at eight pixels part of
         the digit has left the image.
@@ -1133,11 +1149,11 @@ Whether it is, is decided by the last layers and by the training set.}
 images & $(N,C,H,W)$ & $(N,C,H,W)$ & $(N,H,W,C)$\\
 filters & $(K,C,F,F)$ & $(K,C,F,F)$ & $(F,F,C,K)$\\
 model & \texttt{add(layer)} & class, \texttt{forward} & list of layers\\
-shapes & checked by \texttt{add} & by hand & inferred\\
+shapes & via \texttt{add} & by hand & inferred\\
 cost & on logits & on logits & \texttt{from\_logits=True}\\
 gradients & \texttt{backward} & \texttt{cost.backward()} & inside \texttt{fit}\\
 step & \texttt{optimizer.step} & \texttt{zero\_grad}, \texttt{step} & inside \texttt{fit}\\
-dropout on/off & \texttt{training=} & \texttt{train()}, \texttt{eval()} & automatic\\
+dropout & \texttt{training=} & \texttt{train()}, \texttt{eval()} & automatic\\
 \bottomrule
 \end{tabular}
 
@@ -1188,6 +1204,10 @@ convolution of last week.
 \end{frame}
 
 \begin{frame}{Work for the lab session next week (Friday March 19, 08:15)}
+\setlength{\parskip}{0pt}
+\setlength{\abovedisplayskip}{2pt}
+\setlength{\belowdisplayskip}{2pt}
+
 \footnotesize
 \begin{enumerate}
   \item \textbf{Projects:} project 1
@@ -1208,8 +1228,7 @@ convolution of last week.
     \item in the shift experiment: move the digits up instead of to the
           right, and train the network with global average pooling for ten
           epochs.  Does it reach the flatten network at zero shift?
-    \item give the FFT route of \texttt{four\_convolutions.py} $C$
-          channels and $K$ filters.  For which $F$ does it win?
+    \item When does the FFT win for $C$ channels and $K$ filters?
   \end{itemize}
   \item \textbf{Lecture notes, Chapter 10:} warm-up exercises 10 (the
         three-way check) and 13 (reading a learned filter), and the

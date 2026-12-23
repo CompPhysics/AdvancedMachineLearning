@@ -547,7 +547,7 @@ of the input history alone.
 \footnotesize
 $n_h=20$, inputs of unit variance; distance in units of the initial
 distance:\\[3pt]
-\scriptsize\setlength{\tabcolsep}{2pt}
+\scriptsize\setlength{\tabcolsep}{1.5pt}
 \begin{tabular}{@{}cccccc@{}}
 \toprule
 $\sigma_{\max}$ & $\rho(\bm{W})$ & $t=5$ & $t=20$ & $t=60$ & $\sigma_{\max}^{60}$\\
@@ -583,11 +583,11 @@ with respect to an early state?  (c) Can a network be robust to noise in
 early inputs \emph{and} remember an early input?}
 \answer{(a) $\|\partial\bm{h}^{(t)}/\partial\bm{x}^{(t-k)}\|\le
 \sigma_{\max}^{k}\,\sigma_{\max}(\bm{U})$: it decays geometrically.  (b) A
-time step.  The same matrix $\bm{W}^{\mathsf{T}}$ appears $T-t$ times, so the
-gradient from the last loss to the state at step $t$ carries
-$\sigma_{\max}^{T-t}$: a network that provably forgets is a network whose
-gradients provably vanish, at the same rate and for the same reason (next
-week, Theorem 11.1).  (c) Not with one contraction rate for everything.
+time step.  Each backward step contributes a factor at most
+$\sigma_{\max}$ for $\tanh$. The terminal gradient reaching step $t$
+is bounded by its initial norm times $\sigma_{\max}^{T-t}$.
+State differences obey the same upper bound factor (Theorem 11.1).
+(c) Not with one contraction rate for everything.
 Contraction suppresses noise and suppresses the difference between two
 early cues alike (Eq.~11.44).  The way out is to let the network choose,
 component by component, what to contract and what to carry: the gates of
@@ -760,7 +760,7 @@ $\bm{h}^{(0)}$ is what an encoder that supplies the initial state receives.
 Scalar network $h^{(t)}=\tanh(ux^{(t)}+wh^{(t-1)})$, $o^{(t)}=vh^{(t)}$,
 a loss at the last step only, $\mathcal{L}=\tfrac12(o^{(2)}-y)^{2}$:
 \[
-  u=v=1,\ \ w=0.5,\ \ h^{(0)}=0,\ \ x=(1,0),\ \ y=0.5
+  u=v=1,\ w=0.5,\ h^{(0)}=0,\ x=(1,0),\ y=0.5
 \]
 \textbf{Forward:}\\[2pt]
 \begin{tabular}{@{}ccccc@{}}
@@ -842,7 +842,7 @@ were zeroed once.  \textbf{The accumulation is the weight sharing.}
 \medskip
 $n_x=2$, $n_h=6$, $n_y=1$, $T=12$, non-zero $\bm{h}^{(0)}$; largest
 difference from \texttt{jax.grad} of the forward pass:\\[3pt]
-\scriptsize
+\scriptsize\setlength{\tabcolsep}{2pt}
 \begin{tabular}{@{}lccc@{}}
 \toprule
 supervision & parameters & inputs & $\bm{h}^{(0)}$\\
@@ -946,6 +946,24 @@ sweep.
 \end{column}
 \end{columns}
 \end{frame}
+\begin{frame}{Carrying the state across a chunk boundary}
+Consider $h_t=w h_{t-1}+x_t$ with $h_0=0$, $x_1=1$, $x_2=x_3=0$
+and loss $\mathcal L=h_3^2/2$. Split the sequence after step two.
+\[
+ h_1=1,\qquad h_2=w,\qquad h_3=w^2.
+\]
+\begin{block}{What reaches the next chunk?}
+\begin{itemize}
+\item Full BPTT gives $\mathrm d\mathcal L/\mathrm dw=2w^3$.
+\item Carrying $h_2$ and detaching it gives the same prediction.
+Only the last use of $w$ receives a gradient, giving $w^3$.
+\item Resetting $h_2$ to zero also changes the prediction to zero.
+\end{itemize}
+\end{block}
+At $w=2$, compare the gradients $16$, $8$ and $0$.
+\end{frame}
+
+
 
 %% ======================================================================
 %% Part 5: the discrete adjoint

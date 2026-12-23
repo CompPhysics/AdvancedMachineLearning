@@ -605,8 +605,7 @@ def part_7():
           f" {np.abs(A - prod).max():.1e}")
     print("  block Gibbs sampling as a 512 x 512 matrix,"
           " for the weights c W:")
-    print("      c    max |W|   detailed    lambda_2   sweeps to"
-          " forget,")
+    print("      c    max |W|   detailed    lambda_2   relaxation time,")
     print("                     balance                1/(1 - lambda_2)")
     lam = []
     for cfac in (1, 2, 4, 8):

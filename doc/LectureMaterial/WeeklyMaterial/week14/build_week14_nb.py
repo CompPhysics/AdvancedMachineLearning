@@ -18,7 +18,7 @@ shows their key parts as text:
   mnist_data.py        MNIST from a local file
   week14_figures.py    the figures of the slides
 
-It needs NumPy, SciPy, Matplotlib, PyTorch and TensorFlow with Keras 3.
+It needs NumPy, SciPy, Matplotlib, PyTorch and TensorFlow with Keras.
 Run from this folder (about six minutes on two cores):
 
     python3 build_week14_nb.py
@@ -209,11 +209,11 @@ Xtr_t, Xte_t = torch.tensor(Xtr), torch.tensor(Xte)
 models, saved_pt = PT.part_1(Xtr_t, Xte_t)'''))
 C.append(md(B(r'''From $d_h=2$ to 20 the bound gains 53 nats per image, and from 20 to 50 nothing: the divergence stops at 26 to 27 nats. The model chooses how much to send through the code.
 
-**The gap on MNIST.** We cannot integrate over 50 dimensions, but $\mathcal{L}_{1024}\le\log p$, so $\mathcal{L}_{1024}-\mathcal{L}_1$ is a lower bound on the mean divergence between the encoder and the posterior.''')))
+**The gap on MNIST.** We cannot integrate over 50 dimensions, but $\mathcal{L}_{1024}\le\log p$, so $\mathcal{L}_{1024}-\mathcal{L}_1$ is a lower bound on the mean divergence between the encoder and the posterior. These inequalities concern expectations. With two equally likely weights 0.1 and 0.9 the evidence is 0.5. Drawing 0.9 first gives a log estimate above the log evidence. The five-epoch runs here are separate from the six-epoch runs in Chapter 16.''')))
 C.append(code('''saved_pt.update(PT.part_2(models, Xte_t))'''))
 C.append(md(B(r'''Several nats, growing with $d_h$, and $\mathcal{L}_K$ is still rising at $K=1024$. The ELBO is what we train on; $\mathcal{L}_K$ with large $K$ is the better estimate of $\log p(\bm{x})$ and the number to compare between models.
 
-**Posterior collapse.** A coordinate with $\mu_j(\bm{x})=0$ and $\sigma_j(\bm{x})=1$ for all $\bm{x}$ costs nothing and says nothing. We count a coordinate as active when its mean divergence exceeds 0.01 nats, and vary the weight $\beta$ on the divergence.''')))
+**Posterior collapse.** A coordinate with $\mu_j(\bm{x})=0$ and $\sigma_j(\bm{x})=1$ for all $\bm{x}$ costs nothing and says nothing. Average prior KL equals mutual information plus aggregate mismatch. A constant shifted Gaussian can have positive KL and zero information. We count a coordinate as active when its mean divergence exceeds 0.01 nats, and vary the weight $\beta$ on the divergence.''')))
 C.append(code('''saved_pt.update(PT.part_3(models, Xtr_t, Xte_t))
 fig = F.fig_collapse(saved_pt); plt.show()
 fig = F.fig_samples(saved, saved_pt); plt.show()'''))
@@ -227,14 +227,14 @@ C.append(md(B(r'''## 7. Keras
 The cost is not a function of a prediction and a target, so we override `train_step` and keep `fit`, the callbacks and the optimiser.''') + "\n\n" + show(KR.VAE)))
 C.append(code('''KR.main()
 fig = F.fig_training(saved, saved_pt, np.load("vae_keras.npz")); plt.show()'''))
-C.append(md(B(r'''The same numbers as with our own code within the differences of initialisation.''')))
+C.append(md(B(r'''The stored outputs are reference runs. Initialisation, minibatch order and noise can change the numerical results. The next check holds these inputs fixed.''')))
 
 # ------------------------------------------------------------------ 8
 C.append(md(B(r'''## 8. Three codes, one function
 
 The weights of our own network are copied into the PyTorch and the Keras model, all in double precision, and the three codes get the same batch and the same $\bm{\epsilon}$. (The program runs in a process of its own, since it switches Keras to double precision.)''')))
 C.append(code('''run = subprocess.run([sys.executable, "vae_three_codes.py"],
-                     capture_output=True, text=True)
+                     capture_output=True, text=True, check=True)
 print(run.stdout)'''))
 C.append(md(B(r'''The two terms agree to all decimals shown, and the gradients, backpropagation through the sampling step by hand against two implementations of automatic differentiation, to $10^{-14}$.''')))
 
@@ -246,11 +246,11 @@ C.append(code('''rng = np.random.default_rng(0)
 temps = np.round(np.linspace(1.0, 4.0, 16), 3)
 S = I.part_1(temps, rng)'''))
 C.append(code('''ising_models, Xte_i, saved_i = I.part_2(temps, S, rng)'''))
-C.append(md(B(r'''One latent variable is enough for the bound, and the variable the network finds is the magnetisation: the correlation between the encoder mean and $m$ is 0.98, and $\langle|\mu|\rangle$ falls across the transition as the order parameter does. Now we generate: encode a test configuration, draw $h$, and draw the spins from the decoder.''')))
+C.append(md(B(r'''The encoder mean correlates strongly with magnetisation ($|r|\simeq0.98$). For each held-out configuration we draw a code from the approximate posterior and reconstruct the spins. A prior draw would instead mix the temperatures.''')))
 C.append(code('''saved_i.update(I.part_3(temps, S, ising_models, Xte_i, rng))
 saved_i["temps"] = temps
 fig = F.fig_ising(saved_i); plt.show()'''))
-C.append(md(B(r'''Given $h$ the spins are independent. At $d_h=1$ the generated configurations have the energy of independent spins with the right magnetisation, $-2m^2$: the model is a mean-field theory. Above $T_c$ the magnetisation vanishes but neighbouring spins are correlated, and the model misses almost all of the energy; eight latent variables recover part of it. This is the blurring of the digits as a number: every correlation has to be paid for through the code.''')))
+C.append(md(B(r'''For distinct sites, conditional independence gives $\mathrm{Cov}(s_i,s_j)=\mathrm{Cov}_h(m_i(h),m_j(h))$ where $m_i(h)=\mathbb E[s_i\mid h]$. A shared latent variable can induce correlations. With one coordinate the reconstructed energy here follows the uniform-mean reference $-2m^2$ closely. Eight coordinates recover more of the short-range order.''')))
 
 # ------------------------------------------------------------------ 10
 C.append(md(B(r'''## 10. Towards diffusion models; exercises
@@ -261,7 +261,7 @@ $$
 q(\bm{h}_{1:T}\mid\bm{x})=\prod_{t=1}^{T}q(\bm{h}_t\mid\bm{h}_{t-1}),\qquad p(\bm{x},\bm{h}_{1:T})=p(\bm{h}_T)\prod_{t=1}^{T}p_{\bm{\theta}}(\bm{h}_{t-1}\mid\bm{h}_t).
 $$
 
-Theorem 16.1 holds unchanged. Three restrictions (Section 16.8): every $\bm{h}_t$ has the dimension of the data; the encoder is not learned but a fixed Gaussian which adds a little noise at each step; and the schedule is such that $\bm{h}_T$ is pure noise. Then there is no encoder to train, no bottleneck to collapse and a prior matched by construction, and each step of the decoder undoes a small amount of noise, for which a Gaussian is a good approximation. The price is $T$ network evaluations for one sample. That is a diffusion model, and it is next week.
+Theorem 16.1 applies to the whole path. Keep the data dimension and use fixed Gaussian forward transitions. At finite time the terminal distribution generally retains some signal, so the ELBO includes a terminal KL to the prior. Next week we learn the reverse steps.
 
 **Exercises**
 

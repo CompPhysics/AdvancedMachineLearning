@@ -26,7 +26,7 @@
 \usepackage{listings}
 \usepackage{xcolor}
 \usepackage{booktabs}
-\graphicspath{{./}{../../../BookFigures/chapter15_boltzmann/}}
+\graphicspath{{./}{../../../BookFigures/chapter15_boltzmann/}{../../../BookFigures/chapter18_gan/}}
 
 %% ---- code listings
 \definecolor{codebg}{rgb}{0.97,0.97,0.97}
@@ -212,12 +212,12 @@ different way of living with that constraint.
 \footnotesize
 Six families, each with its own answer to the normalisation constraint,
 and three links for weeks 14--17.\\
-Generative adversarial networks are not lectured this year.
+GANs are optional reading. See Chapter 18 and the two supplementary slides at the end.
 \end{frame}
 
 \begin{frame}{The same families, by the three questions}
 \footnotesize
-\setlength{\tabcolsep}{2pt}
+\setlength{\tabcolsep}{1.5pt}
 \begin{tabular}{@{}lllll@{}}
 \toprule
  & the model & likelihood & training signal & sampling\\
@@ -233,7 +233,7 @@ diffusion & fixed noising, learned reverse
   & a lower bound & denoising (a regression) & 10--1000 passes\\[2pt]
 \textbf{energy-based} & $e^{-E(\bm{x})}/Z$, any $E$
   & up to $Z$ & two phases, one sampled & a Markov chain\\[2pt]
-GAN & $\bm{x}=g(\bm{z})$, any $g$ & none & a game with a classifier
+GAN & $\bm{x}=g(\bm{z})$, any $g$ & implicit & a game with a classifier
   & one pass\\
 \bottomrule
 \end{tabular}
@@ -313,8 +313,7 @@ in continuous time.
 \end{block}
 \textbf{The plan:} Boltzmann machines and energy-based models (weeks
 12--13), variational autoencoders (week 14), diffusion models (weeks
-15--16), normalizing flows and a comparison of all of them (week
-17).  For GANs see Chapter 18 of the lecture notes.
+15--16), normalizing flows (week 17). For GANs see Chapter 18.
 \end{column}
 \end{columns}
 \end{frame}
@@ -789,19 +788,17 @@ statement of the last three frames is a property of that matrix.
 \footnotesize
 \begin{itemize}
   \item The largest eigenvalue of $T$ is 1, with $\pi$ as left
-        eigenvector.  The distance to $\pi$ decays as
-        $\lambda_2^{\,t}$, and $1/(1-\lambda_2)$ is the number of steps
-        the chain needs to forget
-  \item \textbf{Metropolis is faster here.}  A binary unit is flipped
+        eigenvector. For these reversible chains use the largest
+        nontrivial eigenvalue modulus $\lambda_2$. The relaxation
+        time $1/(1-\lambda_2)$ sets a scale. Mixing time also depends
+        on the desired accuracy
+\item \textbf{Metropolis is faster here.}  A binary unit is flipped
         with probability $\min\{1,r\}$ by Metropolis and with
         $r/(1+r)$ by Gibbs, $r=\pi(\bm{y})/\pi(\bm{x})$.  Never
         rejecting is not the same as always moving (Peskun, 1973)
-  \item Stationarity without detailed balance exists (the lazy cycle),
-        but is harder to design
   \item \textbf{(b)} is the block Gibbs sampler of the end of today.
         When the weights grow the chain forgets more slowly: $1.1$,
-        $1.5$, $3.2$, $16$ sweeps.  This decides how well the machine
-        can be trained (next week)
+        $1.5$, $3.2$, $16$ sweeps.
 \end{itemize}
 \end{column}
 \end{columns}
@@ -1032,18 +1029,13 @@ the marginal $p(\bm{x})$ richer than a pairwise model.
 \footnotesize
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
-\textbf{The general machine is essentially untrainable.}  Every unit
-couples to every other, so
+\textbf{Which couplings make training expensive?}
 \begin{itemize}
-  \item no conditional factorises: Gibbs sampling goes one unit at a
-        time
-  \item \emph{both} phases of Theorem 15.2 need Monte Carlo, because
-        with hidden-hidden couplings even $p(\bm{h}\mid\bm{x})$ is
-        intractable
+\item Hidden--hidden edges generally couple the hidden units even
+when the input is fixed. The positive phase may require sampling.
+\item The negative phase averages over the full model. Small systems
+allow exact enumeration. For large systems we often sample instead.
 \end{itemize}
-Two nested approximations, each noisy, in an algorithm which in
-practice does not converge.
-
 \medskip
 \textbf{The remedy} is to forbid connections within a layer.  A
 \textbf{restricted} Boltzmann machine keeps only the visible-hidden
@@ -1283,7 +1275,7 @@ $10^{-16}$ to $10^{-20}$).
 \begin{column}{0.5\textwidth}
 \begin{lstlisting}[style=out]
   block Gibbs sampling as a 512 x 512 matrix, for the weights c W:
-      c    max |W|   detailed    lambda_2   sweeps to forget,
+      c    max |W|   detailed    lambda_2   relaxation time,
                      balance                1/(1 - lambda_2)
       1     1.08     9.5e-20     0.121657           1.1
       2     2.17     2.4e-18     0.332905           1.5
@@ -1295,18 +1287,31 @@ $10^{-16}$ to $10^{-20}$).
   \item With small weights the two layers are nearly independent and
         one sweep is almost an independent sample
         ($\lambda_2=0.12$)
-  \item With large weights each layer determines the other, the chain
-        stays where it is, and $\lambda_2\to1$
-  \item Training \emph{makes} the weights large: the better the
-        machine fits, the harder it is to sample from
+  \item In this example increasing the weights slows mixing.
+\item At zero weights a sweep draws independent visible units with
+probabilities $\sigma(a_i)$, regardless of the starting state.
 \end{itemize}
 \begin{block}{Next week}
-The negative phase needs samples from the model.  Contrastive
-divergence runs this chain for $k$ sweeps only, from the data.  Its
-error is governed by $\lambda_2$ (Proposition 15.8).
+CD runs $k$ sweeps from the data. Its bias is bounded using $\lambda_2$ (Proposition 15.8).
 \end{block}
 \end{column}
 \end{columns}
+\end{frame}
+
+\begin{frame}{Why is the visible chain reversible?}
+Write $x,y$ for visible configurations and $h$ for a hidden configuration.
+One block Gibbs sweep first draws $h$ given $x$, then $y$ given $h$.
+\begin{align*}
+p(x)T(x,y)&=\sum_h p(x)p(h\mid x)p(y\mid h)\\
+           &=\sum_h p(h)p(x\mid h)p(y\mid h)\\
+           &=p(y)T(y,x).
+\end{align*}
+\begin{block}{Which chain are we observing?}
+The symmetry in $x,y$ proves detailed balance for successive visible
+states. On the joint state each conditional update preserves $p(x,h)$.
+Their ordered product preserves it too, but reversing the order can
+change the transition probabilities.
+\end{block}
 \end{frame}
 
 \begin{frame}{Gaussian-binary machines (Section 15.4.2)}
@@ -1500,6 +1505,48 @@ diffusion models.
         (1953); P.~H.~Peskun, \emph{Optimum Monte-Carlo sampling using
         Markov chains}, Biometrika \textbf{60}, 607 (1973)
 \end{itemize}
+\end{frame}
+
+\begin{frame}{Optional reading, Chapter 18. What does a GAN learn?}
+\small
+A generator turns noise into a sample. A discriminator $D(x)$ predicts
+whether $x$ came from the data. Give both classes equal weight.
+\begin{block}{A spin system with two equally populated phases}
+Suppose the generator visits the positive phase $90\%$ of the time.
+A classifier that sees only the sign of the magnetisation has optimum
+\[
+ D^*(+)=\frac{0.5}{0.5+0.9}\simeq0.36,\qquad
+ D^*(-)=\frac{0.5}{0.5+0.1}\simeq0.83.
+\]
+\end{block}
+\begin{itemize}
+ \item A negative sample is more likely to be real. The classifier
+       detects the imbalance without evaluating a partition function.
+ \item If both signs are equally frequent, this classifier returns
+       $1/2$. Could it detect a wrong energy distribution within each phase?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Optional reading, Chapter 18. Which sampler covers the grid?}
+\centering
+\includegraphics[width=0.92\textwidth]{gan_collapse}
+
+\small
+\begin{tabular}{lrrr}
+\toprule
+Run & Energy statistic & Modes covered & Within radius $0.25$\\
+\midrule
+Non-saturating & 0.08026 & 15/25 & 52.4\%\\
+Stronger discriminator & 0.12127 & 16/25 & 53.3\%\\
+WGAN with gradient penalty & 0.05954 & 11/25 & 19.2\%\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\footnotesize
+A mode needs at least 25 of 5000 points within its disk. The lowest
+energy statistic coincides with the fewest covered modes. Training
+budgets differ. Repeat with several seeds before ranking the methods.
 \end{frame}
 
 \end{document}

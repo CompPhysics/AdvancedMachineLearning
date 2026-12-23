@@ -97,7 +97,7 @@ The second cell asks automatic differentiation for the same Jacobians, with othe
 
 ''') + show(GN.gradient_reach)))
 C.append(code(r'''GN.gradient_reach()'''))
-C.append(md(B(r'''The exact Jacobian of the cell state is larger than the product of the forget gates by three to seven orders of magnitude: the gates are not only a valve on a passive channel, they conduct. With the gates biased open ($b_f\ge2$) and inputs of size one the exact norm exceeds one: nothing in the LSTM prevents explosion, and clipping stays.
+C.append(md(B(r'''In these runs the spectral norm of the full derivative is larger than the product of the forget gates by three to seven orders of magnitude: the gates are not only a valve on a passive channel, they conduct. They can also cancel the direct contribution. For $f=i=o=1/2$ and $g_t=\tanh(w h_{t-1})$, the derivative at zero is $1/2+w/4$, which vanishes for $w=-2$. With the gates biased open ($b_f\ge2$) and inputs of size one the exact norm exceeds one: nothing in the LSTM prevents explosion, and clipping stays.
 
 ## 2. The cells
 
@@ -134,7 +134,7 @@ try:
     _ = runpy.run_path(program("oscillator.py"), run_name="__main__")
 finally:
     os.chdir(cwd)'''))
-C.append(md(B(r'''The network has not memorised a trajectory: its error is the same on a solution it never saw. But the recurrence with two coefficients is exact on the undriven solutions, as Eq. (11.64) says it must be, and some $450$ times better on the driven one. One small step ahead on a smooth signal is an easy task.
+C.append(md(B(r'''Both models use two observations before we start scoring. We count the last $39$ targets of each of $152$ overlapping windows and use their variance for normalization. The network transfers to a new initial condition for one-step prediction with observed inputs. The two-coefficient recurrence is exact to roundoff without forcing (Eq. (11.64)). With forcing the network has about $179$ times its MSE. What happens when we feed predictions back as inputs?
 
 ## 5. Three ways to predict the next position (about three minutes)
 

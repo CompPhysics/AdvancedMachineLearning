@@ -274,9 +274,27 @@ $\mathbb{E}_q[\log q-\log p]=\mathbb{E}_q\bigl[-\tfrac12\log\sigma^{2}
 =-\tfrac12\log\sigma^{2}-\tfrac12+\tfrac12(\mu^{2}+\sigma^{2})$.
 \hfill$\square$
 \begin{itemize}
-  \item Zero only at $\mu_j=0$, $\sigma_j=1$: a coordinate which
-        carries no information about $\bm{x}$ costs nothing
+  \item Zero KL requires $\mu_j=0$ and $\sigma_j=1$.
 \end{itemize}
+\end{frame}
+
+\begin{frame}{What does the KL penalty measure?}
+\small
+Let $r(x)$ describe the data, $q(x,h)=r(x)q_\phi(h\mid x)$ and
+$q(h)=\sum_x r(x)q_\phi(h\mid x)$. Split the log ratio at $q(h)$.
+\begin{align*}
+\mathbb E_r\,\mathrm{KL}(q_\phi(h\mid x)\|p(h))
+ &=\mathbb E_q\log\frac{q_\phi(h\mid x)}{q(h)}
+   +\mathbb E_q\log\frac{q(h)}{p(h)}\\
+ &= I_q(X;H)+\mathrm{KL}(q(h)\|p(h)).
+\end{align*}
+\begin{block}{An input-independent coordinate}
+Suppose $q(h_j\mid x)=\mathcal N(2,1)$ for every image and
+$p(h_j)=\mathcal N(0,1)$. Equation (16.8) charges two nats,
+all due to mismatch. The coordinate tells us nothing about the image.
+\end{block}
+Counting coordinates above $0.01$ nats is a diagnostic. Also check how
+the encoder outputs vary across images.
 \end{frame}
 
 \begin{insight}[what would the best encoder be?]
@@ -416,7 +434,7 @@ $\bm{h}=\bm{\mu}+\bm{\sigma}\odot\bm{\epsilon}$):
 with the same mean, and with summed variances
 \[
   \mathbb{E}\|\nabla f\|^{2}-\|\mathbb{E}\nabla f\|^{2}
-  \quad\text{and}\quad
+  \;\text{and}\;
   \mathbb{E}\Bigl[f^{2}\sum_j\frac{\epsilon_j^{2}}{\sigma_j^{2}}\Bigr]
   -\|\mathbb{E}\nabla f\|^{2}.
 \]
@@ -429,7 +447,7 @@ with the same mean, and with summed variances
         by hand
   \item $f$ a log-likelihood of 64 pixels: a factor $21$ at $d_h=1$
         and $10^{4}$ at $d_h=32$.  The score-function estimator needs
-        that many more draws for the same noise
+        that many more draws here, without a baseline
 \end{itemize}
 \end{column}
 \end{columns}
@@ -638,14 +656,14 @@ $\bm{h}$ is a sum over a grid, and nothing has to be sampled.
 \begin{column}{0.56\textwidth}
 \begin{lstlisting}[style=out]
   the K-sample bound L_K, Eq. (16.5), mean over the patterns
-  and over 2000 repetitions:
-       K         1        2        4        8       16       64      256    log p
-     L_K   -3.4466  -3.2583  -3.1796  -3.1288  -3.0937  -3.0578  -3.0344   -3.0087
+  2000 repeats for K < 64 and 500 otherwise:
+    K         1        2        4        8       16       64      256    log p
+  L_K   -3.4466  -3.2583  -3.1796  -3.1288  -3.0937  -3.0578  -3.0344   -3.0087
 \end{lstlisting}
 \footnotesize
 (a) The exact posterior of one pattern is not an ellipse along the
 axes; the encoder (one and two $\bm{\sigma}$) does what a diagonal
-Gaussian can.  (b) The 14 codes fill the prior.
+Gaussian can.  (b) The codes occupy part of the prior.
 \end{column}
 \begin{column}{0.43\textwidth}
 \footnotesize
@@ -658,11 +676,26 @@ $w_k=p_{\bm{\theta}}(\bm{x},\bm{h}_k)/q_{\bm{\phi}}(\bm{h}_k\mid\bm{x})$,
   \mathrm{ELBO}=\mathcal{L}_1\le\mathcal{L}_2\le\dots\le
   \log p_{\bm{\theta}}(\bm{x}).
 \end{gather*}
-Importance sampling with the encoder as proposal: a tighter bound from
-the same networks.  (c) $-3.45$ at $K=1$, $-3.03$ at $K=256$, $-3.01$
+The limit holds, for example, if $0<c\le w_k\le C<\infty$.  (c) $-3.45$ at $K=1$, $-3.03$ at $K=256$, $-3.01$
 exact.
 \end{column}
 \end{columns}
+\end{frame}
+
+\begin{frame}{Can a sampled lower bound exceed the log evidence?}
+Take two equally likely weights, $0.1$ and $0.9$.
+The evidence is their mean, $0.5$.
+\begin{align*}
+\mathcal L_1 &= \tfrac12\log 0.1+\tfrac12\log 0.9 = -1.204,\\
+\mathcal L_2 &= \tfrac14\log 0.1+\tfrac12\log 0.5+\tfrac14\log 0.9
+\simeq -0.949.
+\end{align*}
+Both expectations are below $\log 0.5\simeq-0.693$.
+\begin{block}{Follow one sequence of draws}
+Draw $0.9$ first. Its logarithm is $-0.105$, above the log evidence.
+Draw $0.1$ next. The log of their mean falls to $-0.693$.
+The inequality in Proposition 16.2 is about expectations.
+\end{block}
 \end{frame}
 
 \begin{insight}[what is the autoencoder inside?]
@@ -671,9 +704,9 @@ happens to $\bm{\sigma}$, and what will the decoder make of
 $\bm{h}\sim\mathcal{N}(\bm{0},\bm{I})$?  And what if we instead keep
 $\beta=1$ but fix $\bm{\epsilon}=0$?}
 \answer{\begin{itemize}
-  \item \textbf{$\beta=0$:} only the reconstruction is left.  Noise on
-        the code can only hurt it, so $\bm{\sigma}\to0$ and the model
-        is the deterministic autoencoder of week 10.  Nothing ties the
+  \item \textbf{$\beta=0$:} only the reconstruction is left.  A deterministic
+        autoencoder emerges if the encoder variance tends to zero.
+        Removing KL alone still leaves random sampling.  Nothing ties the
         codes to the prior: on MNIST the second moment
         $\mathbb{E}[\mu_j^{2}+\sigma_j^{2}]$ becomes $7.4$ where the
         prior has $1$, and prior samples decode to fragments (two
@@ -686,7 +719,7 @@ $\beta=1$ but fix $\bm{\epsilon}=0$?}
         never asked about the space \emph{between} them.
   \item \textbf{Both are needed.}  The noise makes the decoder answer
         for a neighbourhood of every code; the divergence makes the
-        neighbourhoods overlap and fill the prior.
+        aggregate distribution closer to the prior when optimised.
 \end{itemize}}
 \end{insight}
 
@@ -880,19 +913,19 @@ def encode(self, x):
 def terms(self, x, eps=None):
     mu, logvar = self.encode(x)
     if eps is None:
-        eps = keras.random.normal(ops.shape(mu),
-                                  seed=self.noise)
-    h = mu + ops.exp(0.5 * logvar) * eps   # (16.9)
-    rec = -ops.sum(ops.binary_crossentropy(
-        x, self.dec(h), from_logits=True), axis=1)
-    kl = 0.5 * (mu ** 2 + ops.exp(logvar) - logvar - 1.0)
+        eps = self.noise.normal(tf.shape(mu), dtype=mu.dtype)
+    h = mu + tf.exp(0.5 * logvar) * eps
+    rec = -tf.reduce_sum(tf.nn.sigmoid_cross_entropy_with_logits(
+        labels=x, logits=self.dec(h)), axis=1)
+    kl = 0.5 * (mu ** 2 + tf.exp(logvar) - logvar - 1.0)
     return rec, kl
 
 def train_step(self, x):
+    if isinstance(x, (list, tuple)): x = x[0]
     with tf.GradientTape() as tape:
         rec, kl = self.terms(x)
-        cost = ops.mean(
-            self.beta * ops.sum(kl, axis=1) - rec)
+        cost = tf.reduce_mean(
+            self.beta * tf.reduce_sum(kl, axis=1) - rec)
     grads = tape.gradient(cost,
                           self.trainable_variables)
     self.optimizer.apply_gradients(
@@ -990,10 +1023,9 @@ $\bm{\epsilon}$, in double precision.
      50           -80.79        27.09   -107.88    49/50      1.9
 \end{lstlisting}
 \begin{lstlisting}[style=out]
-=== 2. the gap of Theorem 16.1 ===
-  L_K on the first 500 test images; L_1 is the ELBO and L_K
-  increases to log p(x), so that L_1024 - L_1 is a lower bound
-  on the mean of KL(q || p(h | x))
+=== 2. estimated gains in the bound ===
+  Estimates on the first 500 test images, in nats per image.
+  In expectation the gain bounds the posterior KL from below.
     d_h     L_1        L_16       L_128      L_1024   L_1024 - L_1
       2    -157.90   -155.94   -155.48   -155.29        2.61
      10    -113.21   -110.75   -110.07   -109.77        3.45
@@ -1003,22 +1035,16 @@ $\bm{\epsilon}$, in double precision.
 \begin{column}{0.49\textwidth}
 \footnotesize
 \begin{itemize}
-  \item From $d_h=2$ to $20$ the bound gains 53 nats per image.  From
-        $20$ to $50$ nothing: the divergence stops at 26 to 27 nats.
-        The model \emph{chooses} how much to send through the code
-  \item \textbf{The gap of Theorem 16.1 on MNIST.}  We cannot
-        integrate over 50 dimensions, but
-        $\mathcal{L}_{1024}\le\log p$ and so
-        $\mathcal{L}_{1024}-\mathcal{L}_1$ is a lower bound on the
-        gap: 2.6, 3.5 and 6.1 nats
-  \item $\mathcal{L}_K$ is still rising at $K=1024$.  The truth is
-        further away than this
-  \item \textbf{What to report:} the ELBO is what we train on;
-        $\mathcal{L}_K$ with large $K$ is the better estimate of
-        $\log p(\bm{x})$ and the number to compare between models.  A
-        model with a better ELBO can have a worse likelihood
-  \item The gap grows with $d_h$: a diagonal Gaussian is a poorer fit
-        to a posterior in more dimensions
+  \item From $d_h=2$ to $20$ the bound gains 53 nats per image. The
+        $20$ and $50$ estimates differ by less than one nat.
+  \item The estimated gains from $K=1$ to $1024$ are about
+        $2.6$, $3.5$ and $6.1$ nats. In expectation the gain
+        bounds the posterior KL from below.
+  \item The residual gap is unknown. A small last increment alone
+        cannot certify convergence.
+  \item Chapter 16 uses six epochs. This five-epoch experiment
+        gives a separate comparison. Keep the test images and
+        sampling budget fixed when comparing models.
 \end{itemize}
 \end{column}
 \end{columns}
@@ -1078,7 +1104,6 @@ prior.
     1.500      -1.9510   -1.9506         0.9858    0.9862
     2.269      -1.5711   -1.5658         0.8470    0.8439
     3.500      -0.7705   -0.7762         0.4886    0.4884
-  standard errors about 0.01 for E/N and 0.005 for <|m|>
   16 x 16 lattice, 400 chains of 1000 sweeps at each of 16
   temperatures; E/N against Onsager (infinite lattice):
        T    E/N sampled   Onsager    <|m|>
@@ -1107,32 +1132,30 @@ prior.
 \footnotesize
 $16\times16$ spins, $E=-\sum_{\langle ij\rangle}s_is_j$, sampled at 16
 temperatures from $1.0$ to $4.0$ ($T_c=2.269$).  The network sees the
-configurations and nothing else (Wetzel, 2017; Section 16.7 of the
-lecture notes, with the autograd code of the chapter).
+configurations alone. Section 16.7 uses Autograd and a separate fit.
 \begin{itemize}
   \item \textbf{The sampler is checked first:} against enumeration of
         the $4\times4$ lattice, and against Onsager's energy
-  \item \textbf{One latent variable is enough for the bound:}
+  \item \textbf{Held-out ELBO:}
         $-108.6$ at $d_h=1$, $-108.8$ at $d_h=2$.  Eight give three
         nats more
-  \item \textbf{The variable it finds is the magnetisation:}
+  \item \textbf{The code tracks magnetisation:}
         correlation $0.98$ between $\mu(\bm{x})$ and $m(\bm{x})$,
         with no label and no Hamiltonian
   \item $\langle|\mu|\rangle$ falls from $1.7$ to $0.14$ across the
-        transition: the network has found the order parameter, and
-        uses $2.4$ nats per configuration to transmit it
+        transition. The mean KL is $2.4$ nats
 \end{itemize}
 \end{column}
 \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Physics: what the factorised decoder cannot learn}
+\begin{frame}[fragile]{Physics: energy of posterior reconstructions}
 \centering
 \includegraphics[width=0.72\textwidth]{week14_ising}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 \begin{lstlisting}[style=out]
-=== 3. what a factorised decoder cannot learn ===
+=== 3. energy of posterior reconstructions ===
   energy per spin of the test configurations and of configurations
   drawn from p(x | h) with h from q(h | x); -2 m^2 is the energy of
   independent spins with the magnetisation of the data
@@ -1147,14 +1170,13 @@ lecture notes, with the autograd code of the chapter).
 \begin{column}{0.49\textwidth}
 \footnotesize
 \begin{itemize}
-  \item Given $h$ the spins are independent.  At $d_h=1$ the
-        generated states have the energy of independent spins with
-        the right magnetisation, $-2m^{2}$: \textbf{a mean-field
-        theory}
-  \item Above $T_c$, $m\approx0$ but neighbours are correlated:
-        $-0.57$ per spin at $T=4$, against $-0.03$ from the model
-  \item Eight latent variables recover part of it ($-0.33$).  This
-        is the blurring of the digits, as a number
+  \item Each test image supplies a code drawn from its posterior
+approximation. The rows therefore compare reconstructions.
+\item For distinct spins independent given $h$, their covariance
+is $\mathrm{Cov}_h(m_i(h),m_j(h))$, with $m_i(h)=\mathbb E[s_i\mid h]$.
+\item At $T=4$ the energy per spin is about $-0.57$ in the data,
+$-0.03$ with one coordinate and $-0.33$ with eight.
+The uniform-mean reference is $-2m^2$.
 \end{itemize}
 \end{column}
 \end{columns}
@@ -1167,17 +1189,13 @@ Which would you trust for (i) the magnetisation distribution,
 (ii) the energy, (iii) drawing ten thousand independent
 configurations, (iv) the probability of a given configuration?}
 \answer{\begin{itemize}
-  \item \textbf{(i)} The autoencoder: $m$ \emph{is} its code.  In
-        week 13 contrastive divergence did not learn the relative
-        weight of the two ordered states at $T=1.5$.
-  \item \textbf{(ii)} The Boltzmann machine: its energy contains
-        products $x_iW_{ij}h_j$ which couple neighbouring spins, and
-        the machine with one hidden unit per bond \emph{is} the Ising
-        model.  The autoencoder with a factorised decoder is
-        mean-field unless the code is large.
-  \item \textbf{(iii)} The autoencoder: one forward pass per
-        configuration, independent by construction.  The Gibbs chain
-        of the Boltzmann machine is slowest exactly at $T_c$ and below.
+  \item \textbf{(i)} Check both peaks of the magnetisation histogram.
+A correlation on encoded data does not test their relative weights.
+  \item \textbf{(ii)} Week 13 gave an exact RBM with one hidden unit
+per bond. For a learned model, check the energy on held-out data.
+  \item \textbf{(iii)} Independent prior draws give independent VAE
+samples from the fitted mixture over temperatures. Condition on $T$
+to simulate a chosen temperature.
   \item \textbf{(iv)} Neither exactly.  One has $Z$ in the way, the
         other an integral; but the autoencoder gives a \emph{bound},
         and $\mathcal{L}_K$ tightens it at a known cost.
@@ -1247,13 +1265,13 @@ holds for $\bm{h}_{1:T}$ and becomes a sum of $T$ terms.
         adds a little noise at each step,
         $q(\bm{h}_t\mid\bm{h}_{t-1})=\mathcal{N}\bigl(
         \sqrt{\alpha_t}\,\bm{h}_{t-1},(1-\alpha_t)\bm{I}\bigr)$
-  \item the schedule $\alpha_t$ is such that $\bm{h}_T$ is pure
-        $\mathcal{N}(\bm{0},\bm{I})$, whatever $\bm{x}$ was
+  \item the schedule makes the terminal law close to
+        $\mathcal{N}(\bm{0},\bm{I})$ for typical inputs
 \end{enumerate}
 \end{block}
 \begin{itemize}
   \item No encoder to train, no bottleneck to collapse, a prior
-        matched by construction.  Each
+        approximately matched at the last step.  Each
         $p_{\bm{\theta}}(\bm{h}_{t-1}\mid\bm{h}_t)$ undoes a
         \emph{small} step, for which a Gaussian is a good
         approximation
@@ -1284,7 +1302,7 @@ holds for $\bm{h}_{1:T}$ and becomes a sum of $T$ terms.
   \item Our own code, PyTorch and Keras compute the same function, to
         $10^{-14}$ in the gradients
   \item On the Ising model the code is the magnetisation; with a
-        factorised decoder the model is a mean-field theory
+        one-dimensional code the energy is near a mean-field estimate
   \item Two failures, both measured: blur, from the factorised
         decoder; and collapse, from the price on the code
   \item A chain of such models with a fixed encoder is a diffusion

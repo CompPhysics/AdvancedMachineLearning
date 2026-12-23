@@ -143,12 +143,12 @@ Encoder $f_\theta:\mathbb{R}^{d}\to\mathbb{R}^{p}$, decoder
 $g_\phi:\mathbb{R}^{p}\to\mathbb{R}^{d}$, trained together.  The width $p$
 of the code is the most important choice.
 \begin{itemize}
-  \item \textbf{Undercomplete}, $p<d$: the code cannot hold the input, so
-        the network must decide what to discard.  Today
-  \item \textbf{Complete}, $p=d$: nothing is forced
-  \item \textbf{Overcomplete}, $p>d$: $f=g=\mathrm{id}$ gives zero error and
-        learns nothing.  The constraint must come from elsewhere: noise,
-        sparsity, contraction.  Next lecture
+  \item \textbf{Undercomplete}, $p<d$. Fewer coordinates can still
+        represent a low-dimensional subspace exactly.
+  \item \textbf{Complete}, $p=d$. Linear layers can copy the input.
+  \item \textbf{Overcomplete}, $p>d$. Append $p-d$ zeros, then
+        discard them. The reconstruction is exact. Next week we
+        add noise, sparsity or contraction.
 \end{itemize}
 The two halves are usually \textbf{mirrored}: the layer widths of the
 decoder are those of the encoder in reverse.
@@ -185,18 +185,16 @@ An optimisation over function classes:
   \min_{f\in\mathcal{F},\,g\in\mathcal{G}}\ \sum_{n=1}^{N}
   \big\|\bm{x}_n-g(f(\bm{x}_n))\big\|_2^{2}
 \]
-Linear $\mathcal{F}$, $\mathcal{G}$: a quadratic problem with a closed-form
-solution.  Networks: non-convex, expressive, and no guarantees.
+The loss is quadratic in the product of the two linear maps.
 
 \medskip
-One decomposition runs through the whole lecture:
+For centred data and an orthogonal projection (Eq.~12.5),
 \[
-  \big\|\bm{X}-\hat{\bm{X}}\big\|_F^{2}
-  =\underbrace{\text{total variance}}_{\text{fixed by the data}}
-  -\underbrace{\text{explained variance}}_{\text{what the code captures}}
+ \frac{\|\bm X-\hat{\bm X}\|_F^2}{N}
+ =\frac{\|\bm X\|_F^2}{N}-\frac{\|\hat{\bm X}\|_F^2}{N}.
 \]
-Minimising the reconstruction error and maximising the captured variance
-are the same problem.  It is Pythagoras at every data point, summed.
+Each residual is perpendicular to its reconstruction. Only then
+does minimising error reduce directly to maximising captured variance.
 \end{column}
 \begin{column}{0.42\textwidth}
 \centering
@@ -372,8 +370,8 @@ Scaling is part of the model: it decides what ``variance'' means.}
 \begin{column}{0.53\textwidth}
 Linear encoder and decoder, no biases, centred data:
 \[
-  \bm{z}=\bm{W}_e^{\mathsf{T}}\bm{x},\qquad
-  \hat{\bm{x}}=\bm{W}_d^{\mathsf{T}}\bm{z},\qquad
+  \bm{z}=\bm{W}_e^{\mathsf{T}}\bm{x},\quad
+  \hat{\bm{x}}=\bm{W}_d^{\mathsf{T}}\bm{z},\quad
   \bm{W}_e\in\mathbb{R}^{d\times p},\ \bm{W}_d\in\mathbb{R}^{p\times d}
 \]
 With the data as rows, $\hat{\bm{X}}=\bm{X}\bm{A}$,
@@ -520,12 +518,10 @@ For centred data and a linear autoencoder with code width $p\le d$:
           \big\|\bm{X}-\bm{X}\bm{W}_e\bm{W}_d\big\|_F^{2}
           =\sum_{i=p+1}^{d}\lambda_i
         \]
-  \item at any global minimum
-        $\bm{W}_e\bm{W}_d=\bm{U}_p\bm{U}_p^{\mathsf{T}}$: the
-        reconstruction \emph{is} the rank-$p$ PCA reconstruction
-  \item the column space of $\bm{W}_e$ is
-        $\operatorname{span}\{\bm{u}_1,\dots,\bm{u}_p\}$ (if
-        $\lambda_p>\lambda_{p+1}$)
+  \item a PCA projector attains this minimum
+  \item if $\bm S$ is positive definite and $\lambda_p>\lambda_{p+1}$
+        for $p<d$, the optimal product is unique and the encoder
+        spans the leading subspace
 \end{enumerate}
 \end{block}
 \end{column}
@@ -540,14 +536,48 @@ $\bm{Q}$. \hfill$\square$
 
 \begin{block}{Why it matters}
 \footnotesize
-It is one of the few places in deep learning where the global optimum of a
-network is known in closed form.  It gives every nonlinear autoencoder an exact
-baseline: whatever it gains over $\sum_{i>p}\lambda_i$ is what the
-nonlinearity is worth.
+The training optimum is known exactly. A separate test set measures
+how well the fitted subspace transfers to new observations.
 \end{block}
 \end{column}
 \end{columns}
 \end{frame}
+
+\begin{frame}{Can two optimal maps disagree on a new input?}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{block}{A direction absent from the data}
+Let $p=1$ and use row vectors.
+\[
+ \bm X=\begin{pmatrix}1&0\\-1&0\end{pmatrix},
+ \quad \bm A_a=\begin{pmatrix}1&0\\a&0\end{pmatrix}.
+\]
+Every $\bm A_a$ has rank one. All give zero loss because
+$\bm X\bm A_a=\bm X$.
+\[
+ (0,1)\bm A_a=(a,0).
+\]
+Only $a=0$ gives the orthogonal projector. The second coordinate was
+never excited in training.
+\end{block}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{block}{A tie in explained variance}
+Take $\bm S=\bm I_2$. For any unit vector $\bm u$,
+\[
+ \bm u^{\mathsf T}\bm S\bm u=1 .
+\]
+Every line through the origin is optimal. Even the projected training
+points can now differ.
+\end{block}
+\textbf{Check two conditions.} A spectral gap fixes the principal
+subspace. Full column rank of $\bm X$ determines the linear map from
+its action on the data.
+\end{column}
+\end{columns}
+\end{frame}
+
 
 \begin{frame}[fragile]{Eckart--Young, the SVD, and where physicists have met this}
 \begin{columns}[T]
@@ -730,11 +760,9 @@ The wrong projector is a critical point to rounding, and the cost along
 the rotation follows the formula to six digits.
 
 \smallskip
-\textbf{This is what licenses ``a linear autoencoder does PCA''.}  Not
-convexity, which fails, but the absence of any place to get stuck: the
-only non-global critical points are saddles, and first-order methods with
-any noise leave them.  For hardly any other architecture of this
-course can we say that.
+\textbf{Will the optimiser leave?} Both gradients vanish if both
+weight matrices start at zero. A saddle can therefore trap exact
+gradient descent. Try perturbing one weight and compare the trajectories.
 \end{column}
 \end{columns}
 \end{frame}
@@ -830,11 +858,10 @@ dynamics, can remove it.}
     128        0.00427                0.00421
 \end{lstlisting}
 \footnotesize
-The training-set column is Eq.~12.14: no linear autoencoder of that width
-can do better, however long it is trained.  The test error is not larger
-(it is slightly \emph{smaller}): with $60\,000$ samples and $784$ dimensions there is
-nothing to overfit.  These numbers are the floor that next week's
-nonlinear autoencoders have to beat (Table 12.2).
+Divide Eq.~12.14 by 784 to get the training minimum per pixel.
+The test column uses the training mean and basis on new images.
+Sampling variation can make either column larger. Compare next week's
+networks with PCA on these same test images.
 \end{column}
 \begin{column}{0.52\textwidth}
 \centering
@@ -927,14 +954,13 @@ a catch?}
   \item[(b)] A nonlinear decoder can bend its one-dimensional image onto
         the circle, and the error can be made small.  The catch is
         topology: a circle cannot be mapped continuously and one-to-one
-        onto an interval.  The code must jump somewhere, and points close
-        on the circle get distant codes.  The honest codes are the angle
-        with periodic identification, or two numbers
+        onto an interval.  A continuous scalar encoder must
+        assign some distinct points the same code. Use a periodic
+        angle or two coordinates
         $(\cos\theta,\sin\theta)$.
 \end{itemize}
-Reconstruction can be excellent while the coordinate is poor.  Figure 12.5
-of the lecture notes shows exactly this on a helix, and it is where next
-week starts.}
+An open helix admits a continuous coordinate along its length.
+Will training discover it? We test this next week.}
 \end{insight}
 
 %% ======================================================================
@@ -955,14 +981,14 @@ week starts.}
         is optimal (Lemma 12.1); error is variance not captured (Lemma
         12.2); the captured variance is largest on the leading
         eigenvectors (Ky Fan).  The minimum error is
-        $\sum_{i>p}\lambda_i$ and the learned map is the PCA projector
+        $\sum_{i>p}\lambda_i$ and a PCA projector attains it
         (Theorem 12.5).  Measured: the floor to thirteen digits
   \item \textbf{The caveat}: the subspace, not the directions.  The weights
-        are fixed up to $GL(p)$; codes are correlated and unordered
+        can mix the coordinates, so the codes can be correlated
   \item \textbf{The landscape} is not convex but has no bad minima: every
         other critical point is a saddle with an explicit direction of
-        descent.  From a small start, gradient descent visits them in
-        turn and learns one direction at a time
+        descent.  In our small-initialisation experiment the network
+        learns directions successively
   \item \textbf{Symmetry dictates the basis}: a translation-invariant
         ensemble has a circulant covariance and Fourier modes as principal
         directions

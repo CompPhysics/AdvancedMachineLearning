@@ -10,7 +10,7 @@ The program prints
 1. the sampler against exact enumeration on a 4 x 4 lattice and
    against Onsager's energy
 2. what the latent variable has learned: the magnetisation
-3. what a factorised decoder cannot learn: the energy
+3. energy of posterior reconstructions: the energy
 
 and writes the arrays for the figure to vae_ising.npz (about one
 minute).  The experiment follows S. J. Wetzel, Phys. Rev. E 96,
@@ -19,7 +19,7 @@ minute).  The experiment follows S. J. Wetzel, Phys. Rev. E 96,
 import itertools
 
 import numpy as np
-from scipy.special import ellipk
+from scipy.special import ellipkm1
 
 from cnn_layers import Tanh
 from vae_own import VAE, sigmoid
@@ -32,6 +32,8 @@ def metropolis(L, temps, n, sweeps, rng):
     an ordered state of random sign and updated by checkerboard
     Metropolis sweeps; returns the last state of every chain,
     shape (len(temps), n, L, L), spins +1 and -1."""
+    if L % 2:
+        raise ValueError("Periodic checkerboard updates require even L")
     T = np.asarray(temps, np.float32)[:, None, None, None]
     S = np.ones((len(temps), n, L, L), np.float32)
     S *= rng.choice([-1.0, 1.0], size=(len(temps), n, 1, 1))
@@ -53,10 +55,13 @@ def energy(S):
 
 def onsager(T):
     """Energy per spin of the infinite lattice."""
+    # At criticality the prefactor tends to zero while K diverges.
+    if abs(T - 2 / np.log(1 + np.sqrt(2))) < 1e-14:
+        return -np.sqrt(2.)
     b = 1.0 / T
-    k = 2 * np.sinh(2 * b) / np.cosh(2 * b) ** 2
+    c = 2 * np.tanh(2 * b) ** 2 - 1
     return -(1 / np.tanh(2 * b)) * (
-        1 + (2 / np.pi) * (2 * np.tanh(2 * b) ** 2 - 1) * ellipk(k ** 2))
+        1 + (2 / np.pi) * c * ellipkm1(c ** 2))
 
 
 def exact_4x4(T):
@@ -137,7 +142,7 @@ def part_2(temps, S, rng):
 
 
 def part_3(temps, S, models, Xte, rng):
-    print("=== 3. what a factorised decoder cannot learn ===")
+    print("=== 3. energy of posterior reconstructions ===")
     print("  energy per spin of the test configurations and of"
           " configurations")
     print("  drawn from p(x | h) with h from q(h | x); -2 m^2 is the"

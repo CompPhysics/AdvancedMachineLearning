@@ -169,8 +169,8 @@ $h_1$ alone satisfies the conditions; $h_2$ vanishes where they are imposed.
 \begin{columns}[T]
 \begin{column}{0.52\textwidth}
 \[
-  \frac{\partial g}{\partial t}=\frac{\partial^{2}g}{\partial x^{2}},
-  \qquad g(0,t)=g(1,t)=0,\qquad g(x,0)=u(x)
+  \partial_t g=\partial_x^2 g,
+  \; g(0,t)=g(1,t)=0,\; g(x,0)=u(x)
 \]
 With $u(x)=\sin\pi x$ the exact solution is
 $g=e^{-\pi^{2}t}\sin\pi x$ (Eqs.~9.26--9.28): a decay by
@@ -247,8 +247,8 @@ def solve_hard(steps=4000, batch=400, seed=1):
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 \[
-  \frac{\partial^{2}g}{\partial t^{2}}=c^{2}\frac{\partial^{2}g}{\partial x^{2}},
-  \qquad
+  \partial_t^2 g=c^2\partial_x^2 g,
+  \;
   \begin{aligned}
    &g(0,t)=g(1,t)=0,\\
    &g(x,0)=u(x),\quad \partial_tg(x,0)=v(x)
@@ -370,7 +370,7 @@ motivation for what comes next.}
 \begin{column}{0.48\textwidth}
 The trial solution is elegant and it is a straitjacket: $h_1$ and $h_2$ must
 be found by hand for every problem.  Easy on a box with Dirichlet
-conditions; tedious to impossible for
+conditions. More care is needed for
 \begin{itemize}
   \item a domain that is not a box (an L-shape, an annulus)
   \item Neumann and Robin conditions
@@ -459,6 +459,7 @@ def solve_soft(lam, steps=4000, batch=400, n_cond=64, seed=1):
 \footnotesize\setlength{\tabcolsep}{3pt}
 Output of the program, $4000$ Adam steps, errors on a $100\times100$
 grid:\\[2pt]
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
  & max & RMSE & at $t=0$\\
@@ -468,7 +469,7 @@ $\lambda=1$ & $2.1\cdot10^{-2}$ & $5.5\cdot10^{-3}$ & $1.9\cdot10^{-2}$\\
 $\lambda=10$ & $1.6\cdot10^{-2}$ & $3.0\cdot10^{-3}$ & $1.6\cdot10^{-2}$\\
 $\lambda=100$ & $2.0\cdot10^{-2}$ & $4.4\cdot10^{-3}$ & $2.0\cdot10^{-2}$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
   \item Same network, same optimiser, same number of steps
   \item The hard formulation is five to seven times better in the maximum
@@ -485,6 +486,7 @@ $\lambda=100$ & $2.0\cdot10^{-2}$ & $4.4\cdot10^{-3}$ & $2.0\cdot10^{-2}$\\
 \begin{columns}[T]
 \begin{column}{0.56\textwidth}
 \setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{llccc}
 \toprule
 Formulation & Iter. & max error & RMSE & at $t=0$\\
@@ -496,7 +498,7 @@ Soft, $\lambda=10$ & $800$ & $2.98\cdot10^{-2}$ & $5.73\cdot10^{-3}$ & $1.36\cdo
 Soft, $\lambda=100$ & $800$ & $3.00\cdot10^{-2}$ & $1.07\cdot10^{-2}$ & $3.00\cdot10^{-2}$\\
 Soft, $\lambda=10$ & $4000$ & $3.35\cdot10^{-2}$ & $6.77\cdot10^{-3}$ & $7.21\cdot10^{-3}$\\
 \bottomrule
-\end{tabular}\\[3pt]
+\end{tabular}}\\[3pt]
 {\footnotesize A $[2,30,30,1]$ network on a fixed $20\times20$ grid of
 collocation points, Adam with $\gamma=10^{-2}$.}
 \end{column}
@@ -508,10 +510,9 @@ collocation points, Adam with $\gamma=10^{-2}$.}
   \item Two implementations, two samplings of the points, the same
         conclusion
 \end{itemize}
-\begin{block}{Stated plainly}
-Where a trial solution can be constructed, constructing it is better.
-Information built into the ansatz is free and exact; information supplied
-through the cost is paid for in optimisation and is never exact.
+\begin{block}{Check the trial factor}
+Hard constraints help here. A factor that also fixes an unknown
+boundary slope could exclude the solution.
 \end{block}
 \end{column}
 \end{columns}
@@ -566,6 +567,7 @@ $\alpha u+\beta\,\partial_xu=q$ is added in the same way.
 \end{column}
 \begin{column}{0.43\textwidth}
 \footnotesize\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lcc}
 \toprule
  & max error & RMSE\\
@@ -576,11 +578,11 @@ Soft, $\lambda=50$, $4000$ it. & $1.39\cdot10^{-2}$ & $4.99\cdot10^{-3}$\\
 Hard, $800$ it. & $8.07\cdot10^{-3}$ & $2.21\cdot10^{-3}$\\
 Hard, $4000$ it. & $4.81\cdot10^{-4}$ & $1.80\cdot10^{-4}$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
   \item Convenience: yes.  Accuracy: with the same $4000$ iterations the
         hard solution is \textbf{eighteen times} better
-  \item The standing wave has amplitude one everywhere: the boundary terms
+  \item The standing wave sustains its peak amplitude: the boundary terms
         compete with the equation during the whole training.  For diffusion
         the solution decays and the competition fades
 \end{itemize}
@@ -774,7 +776,7 @@ Nothing in the method used linearity.  The standard test (Raissi et al.\
 2019):
 \[
   \partial_tg+g\,\partial_xg=\nu\,\partial_x^{2}g,
-  \quad g(x,0)=-\sin\pi x,\quad g(\pm1,t)=0,\quad \nu=0.01/\pi
+  \; g(x,0)=-\sin\pi x,\; g(\pm1,t)=0,\; \nu=0.01/\pi
 \]
 The non-linear term steepens the sine into a front at $x=0$ of width set by
 $\nu$.  Trial solution and residual:
@@ -840,6 +842,24 @@ minimised over the weights \emph{and} $D$ together.
 \end{columns}
 \end{frame}
 
+\begin{frame}{When do observations tell us most about $D$?}
+For a known initial sine mode the solution and its sensitivity are
+\[
+ u(x,t)=e^{-D\pi^2t}\sin(\pi x),\qquad
+ \partial_D u=-\pi^2t\,u.
+\]
+\begin{itemize}
+ \item At the walls and at $t=0$ the sensitivity vanishes.
+ \item At $x=1/2$ the signal is strongest. With constant noise variance,
+       maximise $t e^{-D\pi^2 t}$ to choose the time.
+ \item For $D=0.5$ this gives $t=1/(D\pi^2)\simeq0.203$.
+\end{itemize}
+\begin{block}{What if the initial amplitude is unknown?}
+At one time, $A e^{-D\pi^2t}$ confounds $A$ and $D$. Measure at
+several times so that we can distinguish amplitude from decay.
+\end{block}
+\end{frame}
+
 \begin{frame}{The coefficient is recovered -- and how far to trust it (Figure 9.5)}
 \begin{columns}[T]
 \begin{column}{0.56\textwidth}
@@ -879,25 +899,19 @@ the Bayesian formulation, which returns the uncertainty with the answer.}
 
 \begin{frame}{Soft or hard? Two points on a scale}
 \small
-The question is how much of what we know can be built into the ansatz
-instead of being requested through the cost.
+Which information do we know exactly, and which do we measure?
 \begin{itemize}
-  \item \textbf{If a trial solution can be constructed, construct it.}  The
-        conditions hold exactly, the cost has one term, there are no weights
-        to tune
-  \item \textbf{Awkward geometry, derivative or mixed conditions, coupled
-        equations:} soft constraints.  The loss of accuracy is real but
-        bounded, and the alternative may be no method at all
-  \item \textbf{Unknown parameters and data:} soft constraints are the only
-        option, and a very convenient one
-  \item \textbf{Mix them.}  Boundary conditions exactly through a factor,
-        the initial condition through a penalty: often the best of the
-        three
+  \item For exact boundary values try a trial function. Check for
+        unintended constraints. For example, $x^2(1-x)N$ fixes the value
+        \emph{and} the slope at $x=0$.
+  \item For noisy observations use a data term. Compare its gradient
+        with that of the PDE term before choosing a weight.
+  \item For an unknown diffusion coefficient with known zero boundary
+        values, use $x(1-x)N(x,t)$ and fit $D$ together with the network.
 \end{itemize}
-\begin{block}{A practical remark for both}
-The networks were trained on a few hundred points and evaluated on
-$10^{4}$.  That is not interpolation: the solution is a closed-form function
-valid everywhere -- one thing the method does better than a grid.
+\begin{block}{Check the result}
+Measure the residual on new interior points. Check each condition
+separately, including the initial velocity for the wave equation.
 \end{block}
 \end{frame}
 
@@ -985,8 +999,8 @@ $6000$ & $6.9\cdot10^{-5}$ & $7.2\cdot10^{-3}$ & $8.7\cdot10^{-3}$ & $0.057$ & $
 \bottomrule
 \end{tabular}
 \begin{itemize}
-  \item The bound holds at all $61$ checkpoints and follows the error down
-        over four orders of magnitude
+  \item At all $61$ checkpoints the observed error lies below the
+        estimate based on the fine grid
   \item It is not sharp: a factor $100$ at the end.  The residual of a
         trained network oscillates around zero and its integral against $G$
         largely cancels; the bound assumes the worst
@@ -1008,6 +1022,7 @@ $6000$ & $6.9\cdot10^{-5}$ & $7.2\cdot10^{-3}$ & $8.7\cdot10^{-3}$ & $0.057$ & $
 The bound contains the largest residual over the \emph{interval}; the loss
 contains the residual at the \emph{collocation points}.  $6000$ steps
 each:\\[2pt]
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{rcccc}
 \toprule
 $n_{\mathrm{col}}$ & rms $r$ at the points & $\max|r|$ between them & error & bound\\
@@ -1017,10 +1032,10 @@ $5$ & $8.3\cdot10^{-5}$ & $1.0$ & $9.3\cdot10^{-4}$ & $0.13$\\
 $10$ & $8.3\cdot10^{-3}$ & $0.23$ & $1.0\cdot10^{-4}$ & $0.029$\\
 $40$ & $8.7\cdot10^{-3}$ & $0.057$ & $6.9\cdot10^{-5}$ & $0.0072$\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \begin{itemize}
-  \item By the standard of the loss, three points is the \emph{best} run of
-        the four.  It is the worst solution by two orders of magnitude
+  \item Five points give the lowest training RMS residual. The
+        maximum on the fine grid is still about $1$.
   \item A thousand parameters and three equations: this is
         \textbf{overfitting}, with the collocation points as the training
         set
@@ -1031,9 +1046,9 @@ $40$ & $8.7\cdot10^{-3}$ & $0.057$ & $6.9\cdot10^{-5}$ & $0.0072$\\
 \end{column}
 \end{columns}
 \vspace{2pt}
-{\small In general (Mishra and Molinaro): error $\le$ stability constant
-$\times$ (training loss $+$ quadrature error).  No theorem controls the
-training loss itself.}
+{\small If $|r'|\le L$ and the test grid includes both ends with spacing $h$,
+$\max|r|\le\max_i |r(x_i)|+Lh/2$. Without derivative control, the
+grid maximum is an estimate.}
 \end{frame}
 
 \begin{insight}[which number do you report?]
@@ -1059,13 +1074,10 @@ independent method on a coarse problem, and the spread over seeds.}
         trial solution, the residual at collocation points, automatic
         differentiation.  Conditions built into the trial solution hold
         \textbf{exactly}
-  \item A \textbf{physics-informed network} drops the trial solution and
-        penalises the conditions.  It is less accurate where both apply
-        (three to eighteen times), its weights must be tuned, and it works
-        where no trial solution exists
-  \item In $d$ dimensions the network keeps its size while a grid grows as
-        $n^{d}$; the price is accuracy.  An annulus costs six lines, a
-        non-linear term one line
+  \item A \textbf{physics-informed network} can combine exact constraints
+        and penalties. Check the sensitivity to the weights.
+  \item With fixed hidden widths the input layer grows linearly in $d$,
+        while a tensor grid grows as $n^d$.
   \item An \textbf{inverse problem} is one more term and one more
         parameter -- and its answer needs an uncertainty
   \item A small residual bounds the error only together with the boundary

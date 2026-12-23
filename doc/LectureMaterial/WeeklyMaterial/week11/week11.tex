@@ -2,7 +2,7 @@
 %% Transformers: attention and its mathematics (averaging, permutation
 %% equivariance, cost, the 1/sqrt(d_k), masks and positional encodings),
 %% the transformer block in our own code with hand-written gradients, in
-%% PyTorch and in Keras, what one attention layer cannot do (associative
+%% PyTorch and in Keras, routing in one attention layer (associative
 %% recall), and attention for differential equations (the heat equation,
 %% a learned Green's function for the Poisson equation, characteristics
 %% of the Burgers equation), with applications for the course.
@@ -83,8 +83,8 @@
         13.2--13.3, 13.7)
   \item \textbf{The transformer block} in our own code, verified against
         differences, PyTorch and Keras (Sections 13.4--13.5, 13.8)
-  \item \textbf{What one layer cannot do:} associative recall, and the
-        mechanism two layers find (Section 13.6)
+  \item \textbf{Attention and depth:} associative recall, and a
+        possible two-layer mechanism (Section 13.6)
   \item \textbf{Attention and differential equations:} the heat equation,
         a learned Green's function, and characteristics (Section 13.7.4);
         applications for this course
@@ -225,18 +225,16 @@ function serves one sequence, a batch, and a batch of heads.
 \begin{column}{0.55\textwidth}
 \begin{lstlisting}[style=code]
 def softmax_rows(S):
-    """Row-wise softmax, shifted for stability."""
-    S = S - np.max(S, axis=-1, keepdims=True)
+    m = np.max(S, axis=-1, keepdims=True)
+    if not np.all(np.isfinite(m)):
+        raise ValueError("Check masked rows")
+    S = S - m
     E = np.exp(S)
     return E / np.sum(E, axis=-1, keepdims=True)
 
 
 def attention(Q, K, V, mask=None):
-    """Scaled dot-product attention, Eq. (13.5).
-
-    Shapes: Q (..., n, d_k), K (..., m, d_k), V (..., m, d_v);
-    the output (..., n, d_v); A (..., n, m), rows sum to 1.
-    """
+    """Scaled dot-product attention, Eq. (13.5)."""
     d_k = Q.shape[-1]
     S = Q @ np.swapaxes(K, -1, -2) / np.sqrt(d_k)  # scores
     if mask is not None:
@@ -314,8 +312,9 @@ against differences and against PyTorch below.
 $\bm{A}$ is row-stochastic, $A_{ij}>0$ and $\sum_jA_{ij}=1$: every output
 lies in the convex hull of the values.
 \end{block}
-It can select, blend and interpolate; it cannot extrapolate.  That is why
-the MLP in the block is not optional.
+This holds for one head before dropout. Output projections and residuals
+can move the block output outside that hull.
+
 \begin{block}{Theorem 13.2: permutation equivariance}
 $\mathrm{Attention}(\bm{\Pi}\bm{X})=\bm{\Pi}\,\mathrm{Attention}(\bm{X})$
 for every permutation matrix $\bm{\Pi}$ (Eq.~13.6).
@@ -426,10 +425,10 @@ maximum, and a hard maximum has no derivative.
    64.00     1.0000     0.0000      1.06e-08
 \end{lstlisting}
 \raggedright\footnotesize
-Figure 13.1.  Unscaled at $d_k=1024$ the entropy of a row is $0.15$
-against $\log64=4.16$: one weight has taken everything.  Past a score
-scale of about four the Jacobian collapses.  \emph{The division keeps the
-layer differentiable as it is made wider.}
+The table uses 64 entries per row. Figure 13.1 uses 32 for the
+Jacobian. The gap between the largest two scores affects saturation.
+Scaling reduces the risk of very small score gradients.
+
 \end{column}
 \end{columns}
 \end{frame}
@@ -481,22 +480,20 @@ time.
 \small
 \begin{columns}[T]
 \begin{column}{0.43\textwidth}
-\textbf{Masks.}  In autoregressive prediction, position $i$ may see only
-$j\le i$.  Add to the scores, before the softmax (Eq.~13.8),
+For next-token prediction allow $j\le i$ (Eq.~13.8).
+
 \[
   M_{ij}=\begin{cases}0,&j\le i\\-\infty,&j>i\end{cases}
 \]
-so that $\bm{A}$ is lower triangular.  A mask destroys Theorem 13.2,
-on purpose.
+Keep a finite score in every row. Shift targets one step ahead.
+Permute both mask axes with the tokens to retain equivariance.
 
-\medskip
 \textbf{Positional encoding} (Eq.~13.9): add to token $m$
 \begin{align*}
   \mathrm{PE}(m,2r)&=\sin(\omega_rm),\\
   \mathrm{PE}(m,2r+1)&=\cos(\omega_rm),
 \end{align*}
-with $\omega_r=10000^{-2r/d}$: a bank of sinusoids at geometrically spaced
-frequencies, slow channels and fast channels.
+with $\omega_r=10000^{-2r/d}$. Low indices vary fastest.
 \end{column}
 \begin{column}{0.56\textwidth}
 \centering
@@ -556,11 +553,9 @@ pair contributes $\cos(\omega_r(m-m'))$. \hfill$\square$
     value  16.00  15.31  13.73  11.66  10.52   7.92   9.63
 \end{lstlisting}
 \footnotesize
-\textbf{Why (i) matters.}  Translation acts \emph{linearly} on the code,
-so ``attend to whatever is $k$ places back'' is a single linear map
-$\bm{W}_Q$, valid at every position at once.  A learned embedding has no
-such structure: the same rule must be discovered separately at every
-position.  We measure what that costs below.
+A shift rotates a positional query towards its neighbour. Token content
+and learned projections also enter the score. A learned table can encode
+the same pattern but has no imposed shift rule.
 
 \smallskip
 It is the representation theory of week 7 again: the encoding carries a
@@ -688,51 +683,45 @@ better.  The comparison with PyTorch, to rounding, comes below.
 %% recall
 %% ======================================================================
 
-\begin{frame}{What one attention layer cannot do (Section 13.6, Proposition 13.6)}
+\begin{frame}{Where should a head look? (Proposition 13.6)}
 \small
-\begin{columns}[T]
-\begin{column}{0.5\textwidth}
-\textbf{Associative recall.}  A sequence presents $L$ key--value pairs
-and then repeats one key,
-\[
-  k_1\,v_1\,k_2\,v_2\,\cdots\,k_L\,v_L\,k_q ,
-\]
-and the model must emit the value that followed that key: the cleanest
-test of global access there is.
-
-\smallskip
-\textbf{One layer.}  The last token carries the repeated key, and its
-query can certainly match the earlier position with the same key.  But
-matching that position retrieves \emph{that position's} value vector --
-the key -- and what is wanted sits \emph{one place to the right}.
-\begin{block}{Proposition 13.6}
-A single layer whose keys and values depend only on the symbol at their
-own position cannot solve the task better than chance, in the limit of a
-large vocabulary.
+In $(A,3,B,7,C,3,D,5,B)$ the final $B$ matches position 3.
+We want the $7$ at position 4.
+\begin{block}{One head with local keys}
+Sample $L$ distinct keys uniformly without replacement, independent uniform
+values, and a uniform query index $q$. Suppose each value score depends
+only on $k_q$, its position $j$ and its own symbol $v_j$.
+Then $\mathbb E[A_{2L+1,2q}]\le 1/L$.
 \end{block}
-\end{column}
-\begin{column}{0.48\textwidth}
-\textbf{Why.}  The symbol at the wanted position, $v_q$, is drawn
-independently of the query.  No content-based score can single out
-``the position after the match''.
-
-\smallskip
-\textbf{Two layers} escape by breaking the hypothesis:
-\begin{enumerate}
-  \item the first attends \emph{by position}, one place back -- a single
-        linear map, by Eq.~13.10 -- and writes each key into the token of
-        its value
-  \item now the key at the value's position \emph{is} a function of
-        $k_q$, and content matching at the second layer finds exactly the
-        position wanted
-\end{enumerate}
-This composition is called an \textbf{induction head}.  The prediction is
-sharp: one block fails, two succeed.
-\end{column}
-\end{columns}
+Normalise the scores over value slots alone to get weights $b_j$.
+Every key slot has the same distribution, so $k_q$ and all values
+together reveal nothing about $q$. Thus
+\[
+ \mathbb E[b_q]=\frac1L\sum_j\mathbb E[b_j]=\frac1L.
+\]
+Restoring the other slots can only lower the weight.
+This bounds attention mass. A classifier can combine several heads.
 \end{frame}
 
-\begin{frame}[fragile]{Measured with our own code: one block fails, two succeed}
+\begin{frame}{How a second block could retrieve the neighbour}
+\begin{enumerate}
+\item A previous-token head carries information about $B$ into
+the representation at $7$.
+\item An induction head matches the final $B$ against that new key
+and reads out $7$. The score now depends on the preceding symbol.
+\end{enumerate}
+\begin{block}{A baseline before training}
+Always return the first value. With $M$ symbols we succeed whenever
+$q=1$ or another slot happens to contain the same symbol.
+\[
+ P(\mathrm{correct})=\frac1L+\left(1-\frac1L\right)\frac1M
+ =0.34375\qquad(L=4,\ M=8).
+\]
+A uniform guess gives only $0.125$.
+\end{block}
+\end{frame}
+
+\begin{frame}[fragile]{Measured with our own code: varying depth at fixed width}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 \begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
@@ -740,96 +729,79 @@ sharp: one block fails, two succeed.
   d = 32, H = 2, d_ff = 64; Adam, gamma = 0.003, 3000 updates of
   64 fresh sequences; accuracy on 400 new ones; chance is 0.125
    L   T  model             parameters  accuracy, two seeds
-   2   5  1 block               8928   1.000  (1.000, 1.000)    24 s
+   2   5  1 block               8928   1.000  (1.000, 1.000)    26 s
    4   9  1 block               8928   0.366  (0.357, 0.375)    40 s
-   4   9  2 blocks             17344   0.990  (0.980, 1.000)    75 s
+   4   9  2 blocks             17344   1.000  (1.000, 1.000)    71 s
 \end{lstlisting}
 \small
-Eight symbols, so chance is $0.125$.  With two pairs one block is
-enough; with four it is not, and a second block is.
+The independent Autograd run in Table 13.1 gives $0.366$ and
+$0.976$ at four pairs. Compare these with the first-value baseline
+$0.344$.
 
 \medskip
-Table 13.1 of the lecture notes has $0.366$ and $0.993$ for the last two
-rows, from an independent implementation with automatic differentiation.
+Depth changes both the number of computation steps and the parameter
+count. Try a wider one-block model as a control.
 
-\medskip
-\textbf{Depth here is not capacity; it is steps of computation.}  Global
-access is necessary and not sufficient.
 \end{column}
 \begin{column}{0.49\textwidth}
 \centering
 \includegraphics[width=0.95\textwidth]{week11_recall}
 
 \raggedright\footnotesize
-The one-block model sits on a plateau for all three thousand updates.
-The two-block model sits on the same plateau for about five hundred, and
-then leaves it: the moment the two layers find their division of labour.
+Training curves show when the loss drops. To investigate which
+features the model uses, inspect the attention weights next.
+
 \end{column}
 \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Reading the attention: the network built the mechanism itself}
+\begin{frame}[fragile]{Does the trained model use the proposed circuit?}
 \begin{columns}[T]
 \begin{column}{0.45\textwidth}
 \begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
 === 6. reading the attention of the trained two-block model ===
-  2000 new sequences, accuracy 1.000; positions 0, 2, 4, 6
+  2000 new sequences, accuracy 0.999; positions 0, 2, 4, 6
   hold the keys, 1, 3, 5, 7 the values, 8 the repeated key
   mean attention, the larger of the two heads:
-    block 1, a value on the key before it          0.810
-    block 1, the last token on the matching key    0.086
-    block 2, the last token on the matching key    0.030
-    block 2, the last token on the wanted value    0.939
+    block 1, a value on the key before it          0.023
+    block 1, the last token on the matching key    0.167
+    block 2, the last token on the matching key    0.080
+    block 2, the last token on the wanted value    0.904
   a uniform row would give 1/9 = 0.111
 \end{lstlisting}
 \small
-We did not build the induction head; \emph{we find it} in the trained
-weights.
-\begin{itemize}
-  \item \textbf{Block 1} attends by position: every value token puts
-        $0.81$ of its attention on the key before it
-  \item \textbf{Block 2} attends by content: the last token puts $0.94$
-        on the wanted value -- and $0.03$ on the matching key itself,
-        where a one-layer model would have to look
-\end{itemize}
+For seed zero the second block puts $90.4\%$ on the requested
+value on average. Yet even the larger first-block mean on the preceding
+key is only $2.3\%$, below the uniform $11.1\%$.
+High accuracy leaves the first step unexplained.
+
 \end{column}
 \begin{column}{0.54\textwidth}
 \centering
 \includegraphics[width=\textwidth]{week11_heads}
 
 \raggedright\footnotesize
-(a) Block 1, the head with the previous-token pattern, averaged over
-2000 sequences.  (b) Block 2, the row of the last token, for each of the
-four keys that can be repeated.  An attention matrix is a measurement of
-what the model does -- here it agrees with Proposition 13.6 and the
-argument after it.
+(a) Mean attention over 2000 sequences. (b) Final query by requested
+pair. Each panel selects the head with the largest mean for its diagnostic.
+The model can attend in both directions on this task.
+
 \end{column}
 \end{columns}
 \end{frame}
 
-\begin{insight}[what is 0.366?]
-\question{The one-block model sees every token, and Proposition 13.3
-charges it $n^{2}$ for the privilege.  It reaches $0.366$ at $L=4$:
-well above chance ($0.125$), nowhere near the task.  What is it doing?
-Would making it wider help?}
-\answer{\begin{itemize}
-  \item \textbf{What it does.}  It cannot find the right value, but it can
-        tell values from keys by their position and answer with \emph{one
-        of the four values present}.  That is right with probability
-        $\tfrac14+\tfrac34\cdot\tfrac18=0.34$.  The model has learned the
-        best strategy available to it, slightly improved.
-  \item \textbf{Width does not help.}  The missing piece is a second
-        retrieval that uses the result of the first.  More heads or a
-        wider MLP give more parallel computation, not more sequential
-        steps.  (Train a one-block model with as many parameters as the
-        two-block one: an exercise for the lab.)
-  \item \textbf{The general habit.}  When a model plateaus well above
-        chance, ask which algorithm it would need, and how many
-        sequential steps that algorithm takes.
+\begin{insight}[testing a mechanism]
+\question{Does $0.366$ accuracy tell us what the one-block model learned?}
+\answer{A model can exploit repeated values. Given only the value list,
+the best prediction is its most frequent symbol.
+\begin{itemize}
+\item For $(3,7,3,5)$ this rule succeeds half the time.
+Compare with the trained model on lists with all values distinct.
+\item Hold the pairs fixed and change the query. Does the prediction
+follow it?
+\item Disable the proposed previous-token head. Compare the change in
+accuracy and second-block attention with disabling another head.
 \end{itemize}
-The recurrent network of the lecture notes sits at $0.35$ on the same
-task, for a different reason: it has the steps, and loses the information
-on the way.}
+Repeat across seeds before attributing a result to a specific circuit.}
 \end{insight}
 
 %% ======================================================================
@@ -872,23 +844,19 @@ one level up, \texttt{nn.TransformerEncoderLayer} is the whole block.
   L = 4 pairs, 9 tokens; Adam, gamma = 0.003, 3000 updates;
   accuracy on 400 new sequences; chance is 0.125
   model                      parameters  accuracy, two seeds
-  transformer, 1 block             9128   0.355  (0.335, 0.375)   27 s
-  transformer, 2 blocks           17672   0.995  (0.995, 0.995)   42 s
-  2 blocks, learned positions     17960   0.403  (0.400, 0.405)   36 s
-  LSTM (weeks 5 and 6)            16392   0.902  (0.907, 0.897)   18 s
+  transformer, 1 block             9128   0.355  (0.335, 0.375)   29 s
+  transformer, 2 blocks           17672   0.989  (0.988, 0.990)   51 s
+  2 blocks, learned positions     17960   0.403  (0.400, 0.405)   49 s
+  LSTM (weeks 5 and 6)            16392   0.899  (0.907, 0.890)   19 s
 \end{lstlisting}
 \footnotesize
-\textbf{Rows 1--2} reproduce our own numbers in another implementation:
-Proposition 13.6 is not an artefact of our code.
+The second block helps here. Learned positions add $9\times32$
+parameters in this example. The book allocates 64 rows.
+Vary the initialisation and training budget before drawing conclusions
+about position encodings.
 
 \smallskip
-\textbf{Row 3:} replace the sinusoidal encoding by a \emph{learned}
-embedding, change nothing else, and the two-block model fails.  The
-previous-token head is one linear map on the sinusoidal code (Eq.~13.10)
-and a separate discovery at every position without it.  Learned positions
-work at scale; they are a poor choice when data and compute are short.
 
-\smallskip
 \textbf{Row 4:} the LSTM of week 6 does well here.  Global access is not
 by itself an advantage.
 \end{column}
@@ -922,26 +890,25 @@ class Block(layers.Layer):
   L = 4 pairs, 9 tokens; Adam, gamma = 0.003, 3000 updates;
   accuracy on 400 new sequences; chance is 0.125
   model                      parameters  accuracy, two seeds
-  transformer, 1 block             9128   0.545  (0.560, 0.530)   36 s
-  transformer, 2 blocks           17672   0.971  (1.000, 0.942)   64 s
+  transformer, 1 block             9128   0.362  (0.357, 0.368)   30 s
+  transformer, 2 blocks           17672   0.787  (0.995, 0.580)   47 s
 \end{lstlisting}
 \end{column}
 \begin{column}{0.47\textwidth}
 \small
 \texttt{key\_dim} is $d_k$, not $d$.  Masks have the opposite polarity
-from PyTorch: \texttt{True} means \emph{allowed}; for the causal mask
-there is \texttt{use\_causal\_mask=True}.
+from PyTorch MHA: \texttt{True} means \emph{allowed}; for the causal mask
+pass a lower triangular Boolean mask.
 
 \medskip
 The model is assembled with the functional API and trained with
 \texttt{fit()} on three thousand fresh batches.
 
 \medskip
-\textbf{The row that matters agrees:} two blocks solve the task.  With
-one block Keras reaches $0.55$ where PyTorch and our code reach $0.36$.
-Same architecture, same parameter count; other starting weights.  Both
-numbers are far from the task, and neither is evidence about the
-architecture: \emph{a single run of a single framework rarely is}.
+The two-block scores span $0.580$ to $0.995$. Report both seeds.
+To compare implementations at fixed weights we next transfer the
+same parameters into each model.
+
 \end{column}
 \end{columns}
 \end{frame}
@@ -961,9 +928,9 @@ architecture: \emph{a single run of a single framework rarely is}.
 
 === 2. multi-head attention, Eq. (13.13) ===
   largest |difference| from ours     PyTorch    Keras
-    the output                       8.9e-16    6.7e-16
-    the attention matrices           3.3e-16    3.3e-16
-    with the causal mask, Eq. (13.8) 5.6e-16    5.6e-16
+    the output                       2.2e-16    6.7e-16
+    the attention matrices           1.1e-16    3.3e-16
+    with the causal mask, Eq. (13.8) 3.3e-16    4.4e-16
 \end{lstlisting}
 \footnotesize
 Attention has more places for a convention to differ than a convolution
@@ -977,23 +944,25 @@ head axis.  Both apply the $1/\sqrt{d_k}$ internally.
   cost: ours 498.8184995606, PyTorch 498.8184995606
   gradients: ours by hand, PyTorch by autograd
     array       shape          largest relative difference
-    W_Q         (4, 16, 4)     4.8e-16
-    W_K         (4, 16, 4)     5.4e-16
+    W_Q         (4, 16, 4)     3.9e-16
+    W_K         (4, 16, 4)     6.8e-16
     W_V         (4, 16, 4)     4.3e-16
     W_O         (16, 16)       3.7e-16
-    W_1         (16, 32)       3.4e-16
-    b_1         (32,)          3.4e-16
-    W_2         (32, 16)       3.5e-16
-    LN 1 gain   (16,)          4.6e-16
-    LN 1 bias   (16,)          3.2e-16
-    LN 2 gain   (16,)          3.8e-16
-  worst: 5.4e-16
+    W_1         (16, 32)       2.7e-16
+    b_1         (32,)          2.3e-16
+    W_2         (32, 16)       2.3e-16
+    b_2         (16,)          2.1e-16
+    LN 2 bias   (16,)          3.9e-16
+    LN 1 gain   (16,)          3.8e-16
+    LN 1 bias   (16,)          3.5e-16
+    LN 2 gain   (16,)          1.6e-16
+  worst: 6.8e-16
 \end{lstlisting}
 \footnotesize
 One set of weights in all three codes, in double precision.  Our
 gradients, written by hand through the softmax, the layer normalisation,
 the residual paths and the head packing, equal those of PyTorch's
-automatic differentiation to $5\times10^{-16}$.
+automatic differentiation to $7\times10^{-16}$.
 \end{column}
 \end{columns}
 \end{frame}
@@ -1046,6 +1015,44 @@ The examples that follow are in one dimension.
 \end{frame}
 
 %% ======================================================================
+\begin{frame}{Attention on a graph (Chapter 14)}
+\small
+For each receiver $i$, allow only keys $j$ in its neighbourhood
+$\mathcal N(i)$. Include a self-edge if a node would otherwise have no key.
+For a scaled score $s_{ij}$, each neighbour sends two quantities.
+\[
+ (z_i,Z_i)=\sum_{j\in\mathcal N(i)}(e^{s_{ij}}v_j,e^{s_{ij}}),
+ \qquad y_i=z_i/Z_i .
+\]
+Subtract the largest allowed score in a row before exponentiating.
+\begin{block}{Can the receiver count neighbours?}
+If every value is $v$, the result is $v$ at any degree. An unnormalised
+sum returns $|\mathcal N(i)|v$. For a cluster, how many neighbours
+surround an atom can affect its binding energy.
+\end{block}
+With an edge list and bounded degree the number of messages is linear
+in the node count. A dense masked score matrix still has $n^2$ entries.
+\end{frame}
+
+\begin{frame}{Diffusion on a graph (Chapter 14)}
+\small
+Let each neighbour send $h_j-h_i$. For a symmetric adjacency matrix
+$A$ with degree matrix $D$, one step gives
+\[
+ h^{+}=h-\gamma(D-A)h.
+\]
+On a path the interior stencil is that of the heat equation with
+$\gamma=\kappa\Delta t/\Delta x^2$.
+\begin{block}{Three nodes, initial state $(0,1,0)$ and $\gamma=1/4$}
+Updating every node gives $(1/4,1/2,1/4)$ and preserves the sum.
+Fixing both endpoints at zero gives $(0,1/2,0)$.
+\end{block}
+Each Laplacian eigenmode is multiplied by $1-\gamma\lambda$.
+For a connected graph with free nodes and $0<\gamma<2/\lambda_{\max}$,
+the states approach their initial mean. Fixed zero endpoints instead
+allow heat to leave the domain.
+\end{frame}
+
 %% differential equations
 %% ======================================================================
 
@@ -1502,16 +1509,13 @@ an earlier week, and an attention matrix that can be \emph{read}.
         differentiable.  The sinusoidal encoding is an exactly relative
         code on which translation acts as a rotation
   \item \textbf{Our own code:} forward and backward by hand; gradients
-        equal to PyTorch's to $5\times10^{-16}$
-  \item \textbf{Depth is steps:} associative recall at $L=4$: one block
-        fails ($0.37$ with our code), two blocks solve it ($0.97$ to
-        $1.00$ in three implementations).  The trained network contains
-        the induction head, and it can be read off the attention matrices
-  \item \textbf{Differential equations:} the heat propagator \emph{is} a
-        softmax attention at temperature $4Dt$; a learned attention matrix
-        is the Green's function of the Poisson problem to $7\,\%$, on any
-        point set; for Burgers the kernel must follow the characteristics,
-        and a trained layer finds them
+        equal to PyTorch's to $7\times10^{-16}$
+  \item At four pairs, adding a block improves recall in our runs.
+        The attention maps challenge the proposed first step.
+  \item For Poisson, compare the Green's operator with the attention
+        weights multiplied by the row amplitude. For Burgers, the kernel
+        must follow the characteristics.
+
   \item \textbf{Weaknesses:} quadratic cost, no built-in locality or
         order, large data requirements.  When the structure is known, a
         convolution or a recurrence encodes it for free

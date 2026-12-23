@@ -293,10 +293,8 @@ def part_4():
         print(f"    {'exact':16s}   {n:5d}       -"
               f"                    -   {exact.mean():10.4f}")
         out["ll_" + name[:3]] = ll
-    print("  the mean of log p over the data is minus the entropy of"
-          " the data:")
-    print("  no model can do better, and a model is measured by how"
-          " far below it is")
+    print("  The expected data log-density is minus the data entropy.")
+    print("  It bounds the expected log-density of a normalised model.")
     return out
 
 

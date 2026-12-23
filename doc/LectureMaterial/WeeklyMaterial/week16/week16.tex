@@ -36,7 +36,7 @@
   stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
   framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
   keepspaces=true}
-\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.1}{6.25}\selectfont,
   columns=fullflexible,keepspaces=true,breaklines=false}
 \lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
 \lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
@@ -84,7 +84,7 @@
         (Section 17.3)
   \item \textbf{Solvers and few steps:} Euler, Heun, Runge-Kutta and
         DDIM; what the noise of the sampler is good for
-  \item \textbf{The exact likelihood} of a diffusion model, with the
+  \item \textbf{The likelihood} of the probability-flow ODE, with the
         exact score and with a network
   \item \textbf{Conditions and guidance:} asking the model for a
         class, or for a temperature
@@ -206,7 +206,7 @@ has the densities $p_s$ of the forward process.  $\lambda=1$ is the
 reverse-time equation of week 15, Eq.~(17.12); $\lambda=0$ is the
 probability-flow equation.
 \begin{center}
-\includegraphics[width=0.92\textwidth]{week16_solvers}
+\includegraphics[width=0.88\textwidth]{week16_solvers}
 \end{center}
 \vspace{-4pt}
 \begin{itemize}
@@ -408,10 +408,10 @@ the noise of the stochastic samplers good for?}
 \end{itemize}}
 \end{insight}
 
-\begin{frame}[fragile]{The exact likelihood of a diffusion model}
+\begin{frame}[fragile]{Likelihood of the probability-flow ODE}
 \small
 Along a solution $\bm{x}(s)$ of the probability-flow equation the
-density changes as, Eq.~(17.19),
+density obeys Eq.~(17.19),
 \[
   \frac{\mathrm{d}}{\mathrm{d}s}\log p_s(\bm{x}(s))
     =-\nabla\!\cdot\bm{v}(\bm{x}(s),s)
@@ -436,8 +436,8 @@ One more equation is integrated along with $\bm{x}$.
     ring, 2 dim.        2000     200              4.9e-02      -0.2990
     ring, 2 dim.        2000     800              4.7e-05      -0.2990
     exact               2000       -                    -      -0.2990
-  the mean of log p over the data is minus the entropy of the data:
-  no model can do better, and a model is measured by how far below it is
+  The expected data log-density is minus the data entropy.
+  It bounds the expected log-density of a normalised model.
 \end{lstlisting}
 \end{column}
 \begin{column}{0.43\textwidth}
@@ -446,10 +446,9 @@ One more equation is integrated along with $\bm{x}$.
   \item With the exact score the density of the data is recovered to
         $5\times10^{-5}$ on the ring.  In one dimension $3\times
         10^{-3}$ remain: $p_1$ is not exactly a standard normal
-  \item A variational autoencoder gives a bound, a Boltzmann machine
-        needs $Z$.  \textbf{Here the likelihood is a differential
-        equation away}
-  \item The mean of $\log p$ over the data is at most minus their
+  \item With a learned score this computes the ODE model's
+        log-density. The discrete DDPM chain can give a different value.
+  \item The population mean of $\log p$ is at most minus the data
         entropy.  The distance to it is
         $\mathrm{KL}(\text{data}\,\|\,\text{model})$
 \end{itemize}
@@ -737,10 +736,10 @@ def train(model, batches, sch, iters, gamma=2e-3, p_drop=0.1):
 === 2. training ===
   U-Net, 145113 parameters, the class as condition (dropped for one
   image in ten); 2000 updates of 128 images, 166 s
-  cost of Eq. (17.9) per pixel: first 100 updates 0.1430, last 100 0.0336
+  Eq. (17.9) per pixel: first 100 updates 0.1430, last 100 0.0336
 
 === 3. generated digits ===
-  30 digits of each class, 50 steps; 'accuracy' is the fraction the
+  30 digits per class, 50 steps; 'accuracy' is the fraction the
   classifier assigns to the class asked for, 'spread' as above
                   DDIM (eta = 0)        stochastic (eta = 1)
     guidance w   accuracy   spread     accuracy   spread
@@ -799,7 +798,7 @@ def ddim(model, n, sch, steps, rng):
 \end{lstlisting}
 \begin{lstlisting}[style=out]
 === 1. DDIM with Keras ===
-  the ring, network of week 15 (128 units, 24000 updates), 2000 samples
+  ring, week 15 (128 units, 24000 updates), 2000 samples
     steps   energy distance   within 3 sigma of a centre
         5           0.11363          0.150
        10           0.00976          0.679
@@ -858,7 +857,7 @@ def ddim(model, n, sch, steps, rng):
     1.500      22.1170139117     22.1170139117     0.0e+00
     2.269      15.5219154588     15.5219154588     0.0e+00
     3.500      12.6004380253     12.6004380253     1.8e-15
-  16 x 16 lattice: the energy per spin -d(log Z)/d(1/T) / N from log Z
+  16 x 16 lattice: energy per spin -d(log Z)/d(1/T) / N from log Z
       T    from log Z    Onsager (infinite lattice)
     1.000    -1.997160     -1.997160
     2.000    -1.745531     -1.745565
@@ -912,7 +911,7 @@ def batches(size=64):
 === 2. training ===
   U-Net with circular padding, 144601 parameters, the temperature as
   condition; 3000 updates of 64 configurations, 212 s
-  cost of Eq. (17.9) per pixel: first 100 updates 0.2493, last 100 0.0634
+  Eq. (17.9) per pixel: first 100 updates 0.2493, last 100 0.0634
 \end{lstlisting}
 \end{column}
 \begin{column}{0.49\textwidth}

@@ -558,8 +558,8 @@ parameters of our network and do $97\,\%$ of the multiplications.
 Equation~10.16 is linear in $\bm{X}$, so it is a matrix.  For a $3\times3$
 input and a $2\times2$ filter, with input and output flattened row by row,
 $\bm{Y}'=\bm{W}'\bm{X}'$:
+{\scriptsize\setlength{\arraycolsep}{2.2pt}
 \[
-\scriptsize\setlength{\arraycolsep}{2.2pt}
 \bm{W}'=\!
 \begin{bmatrix}
   w_{00} & w_{01} & 0 & w_{10} & w_{11} & 0 & 0 & 0 & 0 \\
@@ -567,7 +567,7 @@ $\bm{Y}'=\bm{W}'\bm{X}'$:
   0 & 0 & 0 & w_{00} & w_{01} & 0 & w_{10} & w_{11} & 0 \\
   0 & 0 & 0 & 0 & w_{00} & w_{01} & 0 & w_{10} & w_{11}
 \end{bmatrix}
-\]
+\]}
 \textbf{Doubly block Toeplitz}: a Toeplitz matrix of Toeplitz blocks.
 Four numbers in thirty-six positions.
 
@@ -609,7 +609,7 @@ Translation: $(T_sx)(i)=x(i-s)$.  A map $\Phi$ is
 \end{itemize}
 for all $x$ and $s$.
 \begin{block}{Theorem 10.7}
-A linear map $\Phi$ on sequences is equivariant to all translations
+A linear map $\Phi$ on finitely supported sequences commutes with all shifts
 \emph{if and only if} it is a convolution, $\Phi(x)=w*x$.
 \end{block}
 \textbf{Proof.} ($\Leftarrow$)
@@ -705,13 +705,50 @@ The symmetry takes the $n^{2}=36$ free numbers to $n=6$; locality takes
 them to $F=3$.
 
 \begin{block}{The recipe generalises}
-Replace the translations by another group -- rotations, reflections,
-permutations -- and the same average gives the equivariant layers for that
-symmetry: group-equivariant networks, and the graph networks of Chapter 14
-of the lecture notes, where the group is the permutations of the nodes.
+Averaging over a finite group of permutation matrices projects onto
+linear maps that commute with the group. For graphs we must also
+transform the adjacency matrix (Chapter~14).
 \end{block}
 \end{column}
 \end{columns}
+\end{frame}
+
+\begin{frame}{What moves when we renumber the atoms?}
+\small
+For a three-atom chain, let $A$ be the adjacency matrix and $h$ a scalar
+feature on each atom. The message sum at node $i$ is $(Ah)_i$.
+\[
+ A=\begin{pmatrix}0&1&0\\1&0&1\\0&1&0\end{pmatrix},
+ \qquad h=\begin{pmatrix}1\\2\\4\end{pmatrix},
+ \qquad Ah=\begin{pmatrix}2\\5\\2\end{pmatrix}.
+\]
+\begin{block}{Exchange labels 1 and 2}
+For the permutation matrix $P$, use $h'=Ph$ and $A'=PAP^T$.
+Then $A'h'=PAh=(5,2,2)^T$. Keeping $A$ fixed gives
+$Ah'=(1,6,1)^T$, a different physical assignment.
+\end{block}
+The node outputs are \textbf{equivariant}. Their sum is
+\textbf{invariant} under a consistent relabelling. Chapter~14
+uses the same rule for learned messages and a total energy.
+\end{frame}
+
+\begin{frame}{From invariant energy to equivariant forces}
+\small
+For an isolated cluster, take distances as edge features. A rigid
+translation or rotation leaves each distance unchanged. Let $Q$ be
+a rotation and $a$ a translation.
+\[
+ E(\{Q r_i+a\})=E(\{r_i\}),\qquad F_i=-\nabla_{r_i} E .
+\]
+Differentiation gives $Q^T F_i(\{Q r_j+a\})=F_i(\{r_j\})$.
+Thus a rotation of the cluster rotates every force vector.
+\begin{block}{Two tests before training}
+An infinitesimal translation gives $\sum_i F_i=0$.
+An infinitesimal rotation gives $\sum_i r_i\times F_i=0$.
+Both hold even for random network weights.
+\end{block}
+These checks test symmetry. Compare against reference forces separately
+to measure accuracy.
 \end{frame}
 
 \begin{insight}[is a convolutional classifier translation invariant?]
@@ -783,6 +820,27 @@ What pooling adds is the factor four in size, and the receptive field.
 \end{column}
 \end{columns}
 \end{frame}
+\begin{frame}{What changes when a peak crosses a pooling boundary?}
+\small
+Take a periodic signal and max pool adjacent pairs with stride two.
+The vertical bar marks the boundary between the two windows.
+\[
+\begin{array}{ccl}
+  (1,0\mid0,0)&\longmapsto&(1,0)\\
+  (0,1\mid0,0)&\longmapsto&(1,0)\\
+  (0,0\mid1,0)&\longmapsto&(0,1)
+\end{array}
+\]
+Each row shifts the peak one place to the right. Only the second step
+changes the pooled output.
+\begin{block}{Would averaging the two outputs solve the problem?}
+For this peak, yes. Try $(1,1\mid0,0)$ and $(0,1\mid1,0)$.
+Their pooled means are $1/2$ and $1$. A shift can change the values
+themselves before we take the mean.
+\end{block}
+\end{frame}
+
+
 
 \begin{frame}[fragile]{The receptive field (Proposition 10.10, Eq.~10.22)}
 \small
@@ -941,7 +999,7 @@ Collect every output that pixel $(c,p,q)$ influenced:
 
 \medskip
 For $S=1$ the filter index runs \emph{against} the position index: a
-convolution of $\delta$ with the \textbf{flipped} filter, padding
+correlation of $\delta$ with the \textbf{flipped} filter, padding
 $F-1-P$.
 
 \begin{block}{}
@@ -952,18 +1010,17 @@ gradient is $\bm{W}'^{\mathsf{T}}\bm{\delta}$, as for any linear layer.
 \end{column}
 \begin{column}{0.48\textwidth}
 \begin{block}{Proposition 10.13: transposed convolution}
-The adjoint of a convolution with $(F,S,P)$ maps side $H_2$ back to
+For a bias-free convolution with stride $S$,
 \[
-  H_1'=S(H_2-1)+F-2P .
+ H_1=S(H_2-1)+F-2P+r,\quad 0\le r<S.
 \]
-It is itself a convolution: with the flipped filter and padding $F-1-P$,
-after inserting $S-1$ zeros between neighbouring elements.
+The remainder $r=(H_1+2P-F)\bmod S$ fixes the output shape.
 \end{block}
 \footnotesize
-This is \texttt{ConvTranspose2d} and \texttt{Conv2DTranspose}: the layer
-that \emph{enlarges} an array, in the decoders and generators of weeks
-12--17.  The zero insertion is the origin of the checkerboard artefacts;
-$F=4$, $S=2$ avoids them.
+For $F=3$, $P=1$, $S=2$, both $5$ and $6$ map to $3$.
+In \texttt{ConvTranspose2d}, set \texttt{output\_padding} to $0$
+or $1$ respectively. This recovers the shape. The adjoint cannot
+undo the loss of information from subsampling.
 
 \medskip
 \textbf{The test of any backward pass:}
@@ -1121,7 +1178,7 @@ a unit where the ReLU before the pooling was inactive?}
         receptive field.  Invariance is decided after the convolutions
   \item \textbf{The backward pass is the adjoint.}  Filter gradient: the
         input correlated with the error.  Input gradient: the error
-        convolved with the flipped filter.  Tied weights add their
+        correlated with the flipped filter.  Tied weights add their
         gradients, over space as over time
 \end{itemize}
 \begin{block}{Next week}

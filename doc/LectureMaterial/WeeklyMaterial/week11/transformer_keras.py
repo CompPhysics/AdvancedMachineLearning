@@ -15,8 +15,9 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 import numpy as np
-import keras
-from keras import layers
+import tensorflow as tf
+from tensorflow import keras
+from tensorflow.keras import layers
 
 from transformer_layers import make_batch, positional_encoding, N_SYM
 
@@ -88,7 +89,7 @@ def part_1(L=4, updates=3000):
 
 
 def main():
-    print(f"Keras {keras.__version__} with {keras.backend.backend()}")
+    print(f"TensorFlow {tf.__version__} with Keras")
     part_1()
 
 

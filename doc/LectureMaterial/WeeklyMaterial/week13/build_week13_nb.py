@@ -24,7 +24,7 @@ shows their key parts as text:
   week13_figures.py    the figures of the slides
 
 It needs NumPy, Matplotlib, scikit-learn, PyTorch and TensorFlow with
-Keras 3.  Run from this folder (about twelve minutes on two cores):
+Keras.  Run from this folder (about twelve minutes on two cores):
 
     python3 build_week13_nb.py
     jupyter nbconvert --to notebook --execute --inplace \
@@ -125,12 +125,12 @@ $$
 \nabla\mathcal{L}\approx-\langle\nabla E\rangle_{\mathrm{data}}+\langle\nabla E\rangle_{k\text{ sweeps from the data}} .
 $$
 
-This estimator is biased, not merely noisy: its expectation is not the gradient for any finite $k$, and it is not the gradient of any function. Persistent contrastive divergence (PCD) keeps the chain running across the updates in place of restarting it at the data.
+For finite $k$ the expected update generally differs from the likelihood gradient. If the starting law is stationary the bias is zero. Persistent contrastive divergence (PCD) keeps the chain running across the updates in place of restarting it at the data.
 
 The class `RBM` holds the machine. `gibbs` is two matrix products and two comparisons with random numbers. `statistics` uses the probabilities $p(h_j=1\mid\bm{x})$ in place of samples of $\bm{h}$: the sum over $\bm{h}$ is done exactly, which removes noise at no cost.''') + "\n\n" + show(R.RBM.free_energy, R.RBM.p_h, R.RBM.p_x, R.RBM.gibbs, R.RBM.statistics, R.RBM.cd_gradient)))
 C.append(md(B(r'''For small $M$ the class also holds what cannot be had for large machines: $\log Z$, the log-likelihood, the exact gradient and the transition matrix of block Gibbs sampling, by enumeration of the $2^M$ visible states.''') + "\n\n" + show(R.RBM.model_distribution, R.RBM.log_likelihood, R.RBM.exact_gradient, R.RBM.transition_matrix)))
 C.append(code('''R.part_1();'''))
-C.append(md(B(r'''Theorem 15.2 is an identity and is checked as one. Block Gibbs sampling has the model as its stationary distribution, and the distance to it falls as the square root of the number of samples; the numbers are those of Section 15.6 of the lecture notes.''')))
+C.append(md(B(r'''Theorem 15.2 is an identity and is checked as one. Block Gibbs sampling has the model as its stationary distribution, and the histogram error here decreases approximately as the inverse square root of the retained sample count. Autocorrelation affects the prefactor. See Section 15.6 of the lecture notes.''')))
 
 # ------------------------------------------------------------------ 2
 C.append(md(B(r'''## 2. The bias of contrastive divergence, sampled and exact
@@ -141,14 +141,14 @@ $$
 \big\|\mathbb{E}[\nabla^{\mathrm{CD}\text{-}k}]-\nabla\mathcal{L}\big\|_\infty=\big\|\mathbb{E}_{p_\infty}[\bm{s}]-\mathbb{E}_{p_k}[\bm{s}]\big\|_\infty\le2\,\|\bm{s}\|_\infty\,\mathrm{TV}(p_k,p_\infty),
 $$
 
-and if the chain converges geometrically, so does the bias. The bias is not a property of contrastive divergence as such: it is how quickly the Gibbs chain forgets where it started, the $\lambda_2$ of last week.
+and if the chain converges geometrically, so does the bias. The bound can be loose when the statistic is insensitive to the slowest mode.
 
-The lecture notes measure the bias by averaging 60 chains. For $M=8$ we can do more: the chain is a $256\times256$ matrix $\bm{T}$, so $p_k=p_{\mathrm{data}}\bm{T}^k$ and the expectation of the CD-$k$ gradient are known exactly, with no sampling noise.''') + "\n\n" + show(R.cd_expectation)))
+Chapter 15 compares 60 independent batch estimates with the exact expectation. For $M=8$ the chain is a $256\times256$ matrix $\bm{T}$, so $p_k=p_{\mathrm{data}}\bm{T}^k$ and the expectation of the CD-$k$ gradient are known exactly, with no sampling noise.''') + "\n\n" + show(R.cd_expectation)))
 C.append(code('''saved.update(R.part_2())
 fig = F.fig_bias(saved); plt.show()'''))
-C.append(md(B(r'''CD-1 is wrong by 33 per cent in length, and its cosine with the true gradient is 0.986, an angle of 9.5 degrees: a short vector which points almost the right way. That is why it works. Gradient ascent does not need the gradient; it needs a direction with a positive inner product with it, and a step size which is tuned anyway.
+C.append(md(B(r'''The expected CD-1 update has a relative vector error of 32.6 per cent and a cosine of 0.986 with the gradient. A positive inner product ensures local improvement for a sufficiently small step.
 
-The mean of 60 chains stops at 0.01, which is sampling noise. The exact expectation keeps falling by a factor $\lambda_2$ per sweep, as the proposition says.
+The relative error of the sampled mean remains near 0.01, which is sampling noise. The exact expectation keeps falling by a factor $\lambda_2$ per sweep in this example.
 
 Where should we expect contrastive divergence to fail? Where the chain is slow (large weights, several modes); far from the data, since a chain of $k$ sweeps from the data never goes there and can therefore not raise the energy there; and in the relative weight of two groups of data which no short chain connects. We meet all three below.''')))
 
@@ -158,18 +158,18 @@ C.append(md(B(r'''## 3. Bars and stripes: what the bias costs
 Bars and stripes on a $3\times3$ grid: 14 patterns among 512 configurations, so the likelihood is exact. We train machines with eight hidden units with CD-1, CD-10, PCD-1 and the exact gradient, first for the 3000 updates of Section 15.6.1 of the lecture notes and then ten times longer.''') + "\n\n" + show(R.train_bas)))
 C.append(code('''saved.update(R.part_3())
 fig = F.fig_bas(saved); plt.show()'''))
-C.append(md(B(r'''After 3000 updates the four training signals are within 0.14 nats of each other and none is near the perfect model (the numbers of the lecture notes). Trained to the end, the exact gradient and CD-10 are within 0.03 nats of each other and close to the perfect model, while CD-1 stops about 0.45 nats short: the cost of the bias grows during training, as the weights grow. PCD-1 at this learning rate fails, with a large spread between the seeds: the parameters move faster than the persistent chains can follow. Eight hidden units were enough; the gap after 3000 updates was optimisation, not capacity.''')))
+C.append(md(B(r'''After 3000 updates the four training signals are within 0.14 nats of each other and none is near the uniform pattern reference (the numbers of the lecture notes). Trained to the end, the exact gradient and CD-10 are within 0.03 nats of each other and close to the uniform pattern reference, while CD-1 stops about 0.45 nats short: the cost of the bias grows during training, as the weights grow. PCD-1 at this learning rate fails, with a large spread between the seeds: the parameters move faster than the persistent chains can follow. Eight hidden units were enough; the gap after 3000 updates was optimisation, not capacity.''')))
 
 # ------------------------------------------------------------------ 4
 C.append(md(B(r'''## 4. How to judge a machine when $Z$ is out of reach
 
-With $M=784$ there is no likelihood. The pseudo-likelihood (Eq. 15.25) is the probability of each pixel given all the others,
+With $M=784$ direct enumeration is impractical. Log pseudo-likelihood (Eq. 15.25) sums the conditional log probabilities,
 
 $$
 \log\mathrm{PL}(\bm{x})=\sum_{i=1}^{M}\log p(x_i\mid\bm{x}_{-i})=\sum_{i=1}^{M}\log\sigma\big(F(\tilde{\bm{x}}^{(i)})-F(\bm{x})\big),
 $$
 
-with $\tilde{\bm{x}}^{(i)}$ equal to $\bm{x}$ with pixel $i$ flipped. $Z$ cancels in every term. It is not a bound on $\log p$. The lecture notes estimate the sum from one random pixel, times $M$; that estimate is noisy. Here we sum over all pixels: a flip changes the input of the hidden units by $\pm\bm{w}_{i\ast}$, so the cost is $\mathcal{O}(MN)$ per image.''') + "\n\n" + show(R.pseudo_likelihood) + "\n\n" + B(r'''Other measures: the reconstruction error (easy, always decreases, and measures something else: a machine whose chain does not move at all reconstructs perfectly); the free energy of Gibbs chains run in the trained machine against that of held-out data ($Z$ cancels); and an estimate of $Z$ by annealed importance sampling (Salakhutdinov and Murray, 2008), which is thermodynamic integration from a machine with $\bm{W}=\bm{0}$. The pseudo-likelihood and the reconstruction error are local: they compare a configuration with its neighbours and do not see probability placed far from the data.''')))
+with $\tilde{\bm{x}}^{(i)}$ equal to $\bm{x}$ with pixel $i$ flipped. $Z$ cancels in every term. It is not a bound on $\log p$. Chapter 15 scales the mean over 16 uniform pixel draws by $M$ on each of 2000 digits. Here we sum over all pixels: a flip changes the input of the hidden units by $\pm\bm{w}_{i\ast}$, so the cost is $\mathcal{O}(MN)$ per image.''') + "\n\n" + show(R.pseudo_likelihood) + "\n\n" + B(r'''Other measures: the reconstruction error (easy, always decreases, and measures something else: a machine whose chain does not move at all reconstructs perfectly); the free energy of Gibbs chains run in the trained machine against that of held-out data ($Z$ cancels); and an estimate of $Z$ by annealed importance sampling (Salakhutdinov and Murray, 2008), which is thermodynamic integration from a machine with $\bm{W}=\bm{0}$. The pseudo-likelihood and the reconstruction error are local: they compare a configuration with its neighbours and do not see probability placed far from the data.''')))
 
 # ------------------------------------------------------------------ 5
 C.append(md(B(r'''## 5. MNIST with our own code: pseudo-likelihood, chains from noise, features
@@ -179,7 +179,7 @@ C.append(code('''saved.update(R.part_4())
 fig = F.fig_mnist(saved); plt.show()'''))
 C.append(md(B(r'''A uniform guess for every pixel has $\log\mathrm{PL}=784\log\frac12=-543$. CD-10 is slightly better than CD-1 at five times the cost per epoch, and PCD-1 is last, as on bars and stripes.
 
-The Gibbs chains tell another story. In the PCD-1 and CD-10 machines a chain from noise walks down to the free energy of the data within 100 sweeps. In the CD-1 machine it stays at a large positive free energy with all hidden units off. This is a spurious mode: far from the data, never visited by a chain of one sweep from the data, and therefore never removed. The machine with the best pseudo-likelihood per unit of time is the worst generator. (After five epochs with 128 hidden units the samples are digit-like blobs, not good digits; the point is the difference between the two panels.)
+The Gibbs chains tell another story. In the PCD-1 and CD-10 machines a chain from noise walks down to the free energy of the data within 100 sweeps. In the CD-1 machine it stays at a large positive free energy with almost all hidden units off. This suggests a region far from the data that a short chain rarely visits. The machine with the best pseudo-likelihood per unit of time is the worst generator. (After five epochs with 128 hidden units the samples are digit-like blobs, not good digits; the point is the difference between the two panels.)
 
 The last table uses the hidden probabilities $p(\bm{h}\mid\bm{x})$ as 128 features for a logistic regression with $n$ labelled images. They beat the 784 pixels at every $n$, and they cost no labels. Stacks of machines trained in this way were how deep networks were first trained (Hinton, Osindero and Teh, 2006; Hinton and Salakhutdinov, 2006).''')))
 
@@ -203,9 +203,9 @@ The second check is worth more than the others. For a machine small enough to en
 Now MNIST, with the same data and the same pseudo-likelihood as in section 5.''')))
 C.append(code('''data = PT.load_data()
 saved_pt = PT.part_3(data)'''))
-C.append(md(B(r'''The same picture as with our own code, including the spurious mode of the CD-1 machine. For a persistent chain the knob is the learning rate and not the number of sweeps: the chain must mix faster than the parameters move. Exercise 10 of Chapter 15 asks for a learning rate ten times smaller and eight times as many epochs (about four minutes):''')))
+C.append(md(B(r'''The same picture as with our own code, including the spurious mode of the CD-1 machine. More sweeps can improve mixing. A smaller learning rate can reduce drift of the target. Exercise 10 of Chapter 15 asks for a learning rate ten times smaller and eight times as many epochs (about four minutes):''')))
 C.append(code('''saved_pt.update(PT.part_4(data))'''))
-C.append(md(B(r'''PCD-1 catches up with CD-1, and its chains from noise end at the free energy of the test images: what the machine generates and what it was shown are, by this measure, the same. The CD-1 machine still has its spurious mode.''')))
+C.append(md(B(r'''PCD-1 catches up with CD-1, and its chains from noise end at the free energy of the test images: the two means are close, although this tells us little about coverage of the digit classes. Both the learning rate and the number of epochs changed. The CD-1 machine still has its spurious mode.''')))
 
 # ------------------------------------------------------------------ 7
 C.append(md(B(r'''## 7. The machine in Keras
@@ -213,7 +213,7 @@ C.append(md(B(r'''## 7. The machine in Keras
 We subclass `keras.Model`, hold $\bm{W}$, $\bm{a}$ and $\bm{b}$ as weights and replace `train_step`; `fit()` then does the shuffling, the minibatches and the epochs. The chain runs outside the gradient tape, and `tf.stop_gradient` does the work of `detach`. The persistent chain is a weight which is not trained.''') + "\n\n" + show(KR.RBM)))
 C.append(code('''saved_kr = KR.part_1(KR.load_data())
 fig = F.fig_pl(saved, saved_pt, saved_kr); plt.show()'''))
-C.append(md(B(r'''Trained separately, with their own random numbers, the three codes are within about half a nat of each other for CD-1 and CD-10 and within two for PCD-1, and the ordering is the same in all three. Table 15.1 of the lecture notes shows differences of several nats between two frameworks; most of that is the noise of the one-pixel estimate of the pseudo-likelihood.''')))
+C.append(md(B(r'''Trained separately, with their own random numbers, the three codes are within about half a nat of each other for CD-1 and CD-10 and within two for PCD-1, and the ordering is the same in all three. Table 15.1 uses a separate experiment with shared binarisation, batch order and evaluation pixels. The framework differences there are below one nat per image. The saved weekly outputs are reference runs and can vary across versions.''')))
 
 # ------------------------------------------------------------------ 8
 C.append(md(B(r'''## 8. One machine, four codes

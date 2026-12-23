@@ -124,17 +124,17 @@ The product $\bm{J}_r=\bm{J}_g\bm{J}_f$ is the local reconstruction operator. It
 We get $\bm{J}_r$ from the backward pass, one row per output:''')))
 C.append(md(show(A.Autoencoder.jacobian, BP.local_operator)))
 C.append(code('''saved.update(BP.part_2(models))'''))
-C.append(md(B(r'''The eigenvalue is 1 and the range lies along the helix. But the largest singular value is 1.7 and the direction the map listens to is $50^\circ$ from the tangent: an **oblique** projector, $\bm{J}_r^2=\bm{J}_r$ without $\bm{J}_r^{\mathsf{T}}=\bm{J}_r$.
+C.append(md(B(r'''The median eigenvalue magnitude is near one. An oblique projector can have singular value 1.7. To check approximate projection, measure the norms of $J_r^2-J_r$ and $J_r-J_r^T$ separately.
 
-Lemma 12.1 of week 9 said that an orthogonal projector is at least as good as any other map of the same rank. It is strictly better only for data with components off the subspace. Here the data leave the curve by 0.03 only, so the cost barely says what $r$ should do off the curve. Noise added to the input during training puts points off the curve and asks for the clean point back, and the best answer is the nearest point of the curve: with noise 0.1 the row space moves from $50^\circ$ to $25^\circ$ and the largest singular value from 1.70 to 1.11, at the price of a slightly larger test error. What a network does away from its training data is decided by the regulariser, not by the data.''')))
+The noisy input asks us to recover a clean signal. Under squared loss the optimal prediction is the conditional mean. It can lie off the curve. Here training with noise moved the row space closer to the tangent.''')))
 
 C.append(md(B(r'''## 3. Regularised autoencoders; denoising is contraction
 
-A bottleneck is one way to keep an autoencoder from learning the identity. An overcomplete one, $p\ge d$, needs another. Three penalties (Section 12.6):
+A bottleneck is one way to keep an autoencoder from learning the identity. An overcomplete one, $p>d$, needs another. Three penalties (Section 12.6):
 
 * **denoising** (Eq. 12.17): $\min\frac1N\sum_n\|\bm{x}_n-g_\phi(f_\theta(\bm{x}_n+\sigma\bm{\xi}_n))\|_2^2$,
-* **sparse** (Eq. 12.19): the reconstruction cost plus $\lambda\sum_n\|\bm{z}_n\|_1$,
-* **contractive** (Eq. 12.20): the reconstruction cost plus $\lambda\sum_n\|\bm{J}_f(\bm{x}_n)\|_F^2$.
+* **sparse** (Eq. 12.19): the reconstruction cost plus $\frac{\lambda}{N}\sum_n\|\bm{z}_n\|_1$,
+* **contractive** (Eq. 12.20): the reconstruction cost plus $\frac{\lambda}{N}\sum_n\|\bm{J}_f(\bm{x}_n)\|_F^2$.
 
 **Proposition 12.8 (denoising is contraction).** Let $r=g\circ f$ be smooth, $\bm{\xi}\sim\mathcal{N}(\bm{0},\bm{I})$ and $\bm{e}=\bm{x}-r(\bm{x})$. Expanding $r(\bm{x}+\sigma\bm{\xi})=r(\bm{x})+\sigma\bm{J}_r\bm{\xi}+\tfrac{\sigma^2}{2}\bm{\xi}^{\mathsf{T}}\bm{H}\bm{\xi}+\mathcal{O}(\sigma^3)$, squaring and averaging over the noise gives
 
@@ -163,7 +163,7 @@ $$
 r^*(\tilde{\bm{x}})-\tilde{\bm{x}}=\sigma^2\,\nabla\log p_\sigma(\tilde{\bm{x}}).
 $$
 
-For small $\sigma$ this is Eq. 12.18. The network is never shown a density; it is shown noisy points and clean points, and what it learns is the direction in which the data become more probable.
+Equation 12.18 holds for all $\sigma>0$ with the noisy density. The network is never shown a density; it is shown noisy points and clean points, and what it learns is the direction in which the data become more probable.
 
 For Gaussian data and a linear network the optimum is $r^*(\tilde{\bm{x}})=\bm{\Sigma}(\bm{\Sigma}+\sigma^2\bm{I})^{-1}\tilde{\bm{x}}$: direction $i$ of the PCA is multiplied by $\lambda_i/(\lambda_i+\sigma^2)$, the **Wiener filter**. PCA keeps or discards; the denoiser shrinks.
 
@@ -208,10 +208,10 @@ C.append(code('''A.part_1()'''))
 
 C.append(md(B(r'''## 7. MNIST with our own code
 
-Three autoencoders with a code of 32 numbers against the PCA floor of week 9. The nonlinear networks use the cross-entropy of Eq. 12.3 on the logits; all errors are squared errors on the test set, per image and per pixel. About two minutes.''')))
+Three autoencoders with a code of 32 numbers against the PCA test error of week 9. The nonlinear networks use the cross-entropy of Eq. 12.3 on the logits; all errors are squared errors on the test set, per image and per pixel. About two minutes.''')))
 C.append(code('''data = A.load_data()
 out, dense, conv, spectrum = A.part_2(data)'''))
-C.append(md(B(r'''The linear autoencoder sits just above the floor, as Theorem 12.5 demands. The dense network cuts the error by 2.5: that is what the nonlinearity is worth at $p=32$. The convolutional network gets close with an eighth of the parameters and three epochs.
+C.append(md(B(r'''The linear network and PCA have similar test errors. The dense network reduces that error by a factor of 2.5 in this run. Architecture and parameter count change as well. The convolutional network gets close with an eighth of the parameters and three epochs.
 
 **Denoising.** Noise of standard deviation 0.5 on the test images. The linear theory again gives a floor in closed form: the best linear denoiser shrinks direction $i$ by $\lambda_i/(\lambda_i+\sigma^2)$, and its error is $\sum_i\lambda_i\sigma^2/(\lambda_i+\sigma^2)$.''')))
 C.append(md(show(A.wiener_floor)))

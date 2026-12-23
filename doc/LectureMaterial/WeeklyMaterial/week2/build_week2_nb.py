@@ -261,7 +261,7 @@ C.append(code(r'''for name, act in (("tanh", jnp.tanh), ("gelu", jax.nn.gelu), (
 for n in (10, 100, 1000):
     print(f"finite differences, n = {n:4d}:  max error {finite_differences(n):.2e}")'''))
 
-C.append(md(r'''With smooth activations the network reproduces the exact solution to four or five digits. With ReLU units it fails, and the last column says why: the second derivative of a piecewise linear network vanishes identically, so all that is left in the residual are the terms that come from the prefactor $x(1-x)$. The finite-difference solution with a hundred points is as accurate as the best network and is obtained in microseconds: in one dimension the classical method wins, and the value of the example is that the network reproduces a known answer. The case for networks rests on high dimension, complicated geometry and inverse problems, the topics of the next two weeks.'''))
+C.append(md(r'''With smooth activations the network reproduces the exact solution to four or five digits. For ReLU the second derivative of $N$ vanishes between kinks. The product rule still contributes $-2N+2(1-2x)N'$ to the second derivative of the trial solution. Pointwise differentiation misses jumps in slope, and the error is larger in this run. The finite-difference solution with a hundred points is as accurate as the best network and is obtained in microseconds: in one dimension the classical method wins, and the value of the example is that the network reproduces a known answer. The case for networks rests on high dimension, complicated geometry and inverse problems, the topics of the next two weeks.'''))
 
 # ------------------------------------------------------------------ part 5
 C.append(md(r'''## 5. A solution with two scales

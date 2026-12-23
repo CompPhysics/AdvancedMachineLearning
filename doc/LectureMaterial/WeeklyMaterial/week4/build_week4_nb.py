@@ -92,7 +92,7 @@ for unit in (0.01, 1.0, BS.K, BS.S_MAX):
     mx, rmse, Sk, tk = BS.errors(*runs[unit])
     print(f"   {unit:5.2f}   {BS.S_MAX / unit:12.0f}   {mx:9.3f}   {rmse:6.3f}"
           f"   S = {Sk:.2f}, t = {tk:.2f}")'''))
-C.append(md(r'''The equation is homogeneous in the price, so all four runs pose the same optimisation problem; they differ only in the numbers that the network is fed and has to return. The standard advice is to make these of order one. Here that is not the best choice: with inputs in $[0,1]$ or $[0,4]$ the error is two to five times larger than in the original variables, and in every run the largest error sits at the kink of the payoff, $S=K$, $t=T$. The scale of the input sets the steepness of the features with which the network starts, and a smooth network is what cannot represent a corner. At the other extreme, with prices in cents, the first layer is saturated and nothing is learned.
+C.append(md(r'''The physical problem is the same in all runs. Changing the price unit changes the inputs and target magnitudes, and hence the optimisation. Here we keep $\tau=T-t$ fixed and compare prices in the original units. Check the errors near the payoff kink separately.
 
 The program `blackscholes_jax.py` repeats the scan with three seeds and reports the medians:
 
@@ -105,7 +105,7 @@ The program `blackscholes_jax.py` repeats the scan with three seeds and reports 
    20.00              1       0.458    0.113
 ```
 
-Table 9.2 of the lecture notes shows the same for the NumPy program of the book: maximum error $0.167$ and RMSE $0.018$ as written, $0.322$ and $0.044$ in units of the strike. The scale of the variables is a hyperparameter, and it has to be scanned.'''))
+Table 9.2 of the lecture notes also changes the time coordinate in the Autograd comparison: maximum error $0.167$ and RMSE $0.018$ as written, $0.322$ and $0.044$ in units of the strike. The scale of the variables is a hyperparameter, and it has to be scanned.'''))
 C.append(code(r'''price, p = runs[1.0]
 S = jnp.linspace(0.01, BS.S_MAX, 300)
 fig, axs = plt.subplots(1, 3, figsize=(13, 3.5))

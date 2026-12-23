@@ -7,7 +7,7 @@ pass.  The program prints
 
 1. the latent dimension: the two terms of the bound and the active
    coordinates on MNIST
-2. the gap of Theorem 16.1, bounded from below with the K-sample
+2. estimated gains in the bound, bounded from below with the K-sample
    bound of Eq. (16.5)
 3. the weight beta on the divergence, and posterior collapse
 
@@ -123,12 +123,9 @@ def part_1(Xtr, Xte):
 
 
 def part_2(models, Xte):
-    print("=== 2. the gap of Theorem 16.1 ===")
-    print("  L_K on the first 500 test images; L_1 is the ELBO and"
-          " L_K")
-    print("  increases to log p(x), so that L_1024 - L_1 is a lower"
-          " bound")
-    print("  on the mean of KL(q || p(h | x))")
+    print("=== 2. estimated gains in the bound ===")
+    print("  Estimates on the first 500 test images, in nats per image.")
+    print("  In expectation the gain bounds the posterior KL from below.")
     Ks = (1, 16, 128, 1024)
     print("    d_h  " + " ".join(f"   L_{K:<5d}" for K in Ks)
           + "  L_1024 - L_1")

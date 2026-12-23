@@ -167,7 +167,7 @@ print("   noise   D recovered   rel. error")
 for noise in (0.0, 0.01, 0.05):
     D, D_true = inverse_problem(noise)
     print("   %5.2f   %11.4f   %9.1f%%" % (noise, D, 100 * abs(D - D_true) / D_true))'''))
-C.append(md(r'''The coefficient is recovered to a few per cent from every starting value. Compare the table with that of Section 9.10 of the lecture notes, where the NumPy program with another draw of the points and of the noise gave errors of $4.6\%$, $3.1\%$ and $38\%$ for the same three noise levels. At five per cent noise one realisation gives $38\%$ and another $4\%$: the recovered coefficient is a random variable, and one number without an uncertainty is not a result.
+C.append(md(r'''The coefficient is recovered to a few per cent from every starting value. Compare the table with that of Section 9.10 of the lecture notes, where the NumPy program with another draw of the points and of the noise gave errors of $4.6\%$, $3.1\%$ and $38\%$ for the same three noise levels. With noise standard deviation 0.05 one realisation gives $38\%$ and another $4\%$: the recovered coefficient is a random variable, and one number without an uncertainty is not a result.
 
 **Exercise.** Repeat the calculation with ten values of `seed` for each noise level and report the mean and the standard deviation of the recovered $D$.'''))
 
@@ -255,7 +255,7 @@ $$
 \max_x|\tilde g(x)-g(x)|\le\frac18\max_x|r(x)|+\max(|e_0|,|e_1|).
 $$
 
-The function `error_bound` of `pinn_extensions.py` trains a $[1,32,32,1]$ network with soft constraints on `n_col` collocation points and records, at every checkpoint, the true error and the bound, the residual in the bound being measured on a fine grid of $2001$ points.'''))
+The function `error_bound` of `pinn_extensions.py` trains a $[1,32,32,1]$ network with soft constraints on `n_col` collocation points and records, at every checkpoint, the true error and the bound, the continuous maximum estimated on a grid of $2001$ points.'''))
 C.append(code(segment(PEX, "f_poisson =", "# -----") + "\n\n\n"
               + src(X.error_bound)))
 C.append(code(r'''hist = error_bound()
@@ -283,7 +283,7 @@ axs[1].plot(xc3, 0 * xc3, "o", color=RED)
 axs[1].set_xlabel("$x$"); axs[1].set_ylabel("residual"); axs[1].legend()
 axs[1].set_title("the residual between the collocation points", fontsize=10)
 plt.tight_layout(); plt.show()'''))
-C.append(md(r'''With three collocation points the residual seen by the optimiser is smaller than with forty, and by the standard of the loss this is the better run. Between the points the residual is of order one and the solution is worse by two orders of magnitude. This is overfitting, with the collocation points as the training set; the remedy is to measure the residual on an independent and finer set of points, or to draw new points at every step as in parts 1-6.
+C.append(md(r'''With three collocation points the residual seen by the optimiser is smaller than with forty, and by the standard of the loss this is the better run. Between the points the residual is of order one and the solution is worse by two orders of magnitude. Draw fresh points in training and check the residual on an independent grid. A grid maximum can miss narrow peaks. With a known derivative bound L and grid spacing h, adding Lh/2 to the sampled maximum bounds the continuous maximum when the grid includes both endpoints.
 
 ## Work for the lab session
 

@@ -37,7 +37,7 @@
   stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
   framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
   keepspaces=true}
-\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.1}{6.2}\selectfont,
   columns=fullflexible,keepspaces=true,breaklines=false}
 \lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
 \lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
@@ -511,11 +511,11 @@ def forward(self, x):
   mean log p = -0.3039 under their own density
   KL(d||m), KL(m||d): the two divergences between data and model;
   e.d.: energy distance of 2000 samples; near: fraction within 3 sigma
-  of a centre
-  layers units updates    log p  KL(d||m) KL(m||d) integral     e.d.   near
-       8    64    4000  -0.7662    0.4623   1.8622   1.0000  0.00855  0.754
-      16    64    4000  -0.7437    0.4398   1.6817   0.9996  0.00488  0.782
-      16   128   16000  -0.4118    0.1079   0.2192   0.9990  0.00455  0.964
+of a centre
+layers units updates    log p  KL(d||m) KL(m||d) integral     e.d.   near
+     8    64    4000  -0.7662    0.4623   1.8622   1.0000  0.00855  0.754
+    16    64    4000  -0.7437    0.4398   1.6817   0.9996  0.00488  0.782
+    16   128   16000  -0.4118    0.1079   0.2192   0.9990  0.00455  0.964
   two sets of data: e.d. 0.0023, near 0.989; training took 22, 32, 198 s
 \end{lstlisting}
 \footnotesize
@@ -543,29 +543,29 @@ def forward(self, x):
 === 2. two moons, and a check to make after training ===
   the data of Section 17.4 of the lecture notes; their density is an
   integral over the arcs, done by quadrature
-  mean log p of the data under their own density: -1.3147  (no model
-  can have a larger mean on new data)
+  mean log p of the data under their own density: -1.3147  (estimated
+  population bound for normalised models)
                        log p   KL(d||m)   integral   round trip   std of z
-    masks fixed      -1.3655     0.0508     1.0000      3.2e-06      1.011
-    masks trained    35.8816   -37.1962    4.7e+16      2.6e+00      0.012
-  masks fixed: energy distance of 2000 samples to the data 0.00355
+    masks fixed      -1.3704     0.0557     1.0000      2.7e-06      1.012
+    masks trained    35.3139   -36.6285    2.7e+16      2.5e+00      0.007
+  masks fixed: energy distance of 2000 samples to the data 0.00344
   (two sets of data: 0.0021)
   masks trained: the masks after training, layers 1 to 4:
-    (-0.420,  1.512)
-    ( 0.438, -0.807)
-    (-0.830,  1.411)
-    ( 0.320, -0.843)
+    (-0.417,  1.464)
+    ( 0.394, -0.721)
+    (-0.774,  1.398)
+    ( 0.359, -0.598)
 \end{lstlisting}
 \end{column}
 \begin{column}{0.46\textwidth}
 \footnotesize
 \begin{itemize}
-  \item The data of Section 17.4.  Their density is an integral over
-        two arcs; its mean over the data, $-1.31$, bounds every model
-  \item \textbf{Masks fixed:} $0.05$ nats from the bound, density
+  \item The data of Section 17.4.  The expected log-density under
+        the data law bounds the population mean log-likelihood
+  \item \textbf{Masks fixed:} $0.056$ nats from the estimate, density
         normalised, codes of unit variance, good samples
   \item \textbf{Masks trained} (left among the parameters): a
-        ``likelihood'' of $+36$, \emph{above} the bound.  The layers
+        ``likelihood'' of $+35$, \emph{above} the bound.  The layers
         are no longer triangular and the ``density'' integrates to
         $10^{16}$
   \item All four checks pass \emph{before} training, when the masks
@@ -583,16 +583,15 @@ continuous density is unbounded; the flow has contracted the data to
 a point and collects the reward from the determinant.''  How do you
 test this explanation?}
 \answer{\begin{itemize}
-  \item \textbf{With a bound.}  The mean of $\log q$ over new data
+  \item \textbf{With a bound.}  The expectation of $\log q$ under the data law
         cannot exceed the mean of $\log p_{\text{data}}$: $-1.31$ for
-        two moons of this width.  Only memorised training points can
-        be rewarded without limit, and then new data score badly.
+        two moons of this width.  Finite sample averages can exceed this expectation by chance.
   \item \textbf{With the integral.}  A value of $\mathrm{e}^{5}$ over
         a region of area one cannot be a density.  In two dimensions
         the quadrature takes a second: $10^{16}$.
   \item \textbf{With the inverse.}  A map which is not invertible
         after training was not a flow: here the round trip is off by
-        $2.6$.
+        $2.5$.
   \item \textbf{The cause was an error in the code,} not a property of
         maximum likelihood: the masks were trained.  A flow is exact
         only as long as its structure is intact, and nothing in the
@@ -624,7 +623,7 @@ def train_step(self, x):
 === 1. the coupling flow in Keras ===
   the ring, 8 layers of 64 units, 4000 updates of 256 points
     cost, first and last epoch           2.6733  1.0237
-    mean log p of 4000 test points       -1.0108  (data density: -0.3039)
+    mean log p of 4000 test points    -1.0108  (data density: -0.3039)
     KL(data || model)                    0.7070
     energy distance of 2000 samples      0.01444
     within 3 sigma of a centre           0.661
@@ -640,11 +639,9 @@ def train_step(self, x):
         $0.46$ (PyTorch) and $0.71$ nats (Keras).  On this target a
         coupling flow depends on its initialisation, more than the
         diffusion models did
-  \item Below: with the weights of our own flow copied into the
-        PyTorch and the Keras model, the three codes agree on
+  \item With identical weights the three codes agree on
         $\log p$, on the samples from the same $\bm{z}$ and on the
-        gradient, to $10^{-13}$.  The backward pass written by hand
-        is the one PyTorch and TensorFlow derive
+        gradient to within $2\times10^{-13}$
 \end{itemize}
 \end{column}
 \end{columns}
@@ -700,11 +697,8 @@ is $\mathbb{E}[\bm{\epsilon}-\bm{x}_0\mid\bm{x}_s]$
 \end{block}
 \end{column}
 \end{columns}
-\vspace{2pt}
-\begin{itemize}
-  \item This is link 3 of the map of week 12: the deterministic limit
-        of a diffusion model is a normalizing flow
-\end{itemize}
+The probability-flow ODE and flow matching both transport a density.
+They learn their velocity fields from different regression targets.
 \end{frame}
 
 \begin{frame}[fragile]{Flow matching on the ring}
@@ -871,7 +865,7 @@ def log_prob(self, s, c):
 === 1. two checks ===
   one spin flipped: largest change of the output at that site and at
   earlier sites 0.0e+00; at later sites at least 9.9e-02
-  the same network on a 4 x 4 lattice: sum of q over all 65536 states 1.000000
+  4 x 4 lattice: sum of q over all 65536 states 1.000000
 \end{lstlisting}
 \end{column}
 \begin{column}{0.49\textwidth}
@@ -904,14 +898,14 @@ no restriction (the chain rule), and triangular like a coupling flow.
 === 2. maximum likelihood ===
   masked convolutions, 81729 parameters, the temperature as condition;
   4000 updates of 64 configurations, 130 s
-  cost (minus log q per spin): first 100 updates 0.3864, last 100 0.3471
-  minus log q per spin on the test set, against the exact entropy
-       T                     1.00    1.60    2.20    2.80    3.40    4.00
-    exact entropy         0.0059  0.0557  0.2484  0.5114  0.5847  0.6198
-    -log q, test set      0.0056  0.0537  0.2574  0.5102  0.5863  0.6182
-    difference           -0.0003 -0.0020  0.0090 -0.0012  0.0016 -0.0016
-       std. error         0.0006  0.0022  0.0057  0.0031  0.0025  0.0019
-  the difference estimates KL(data || model) per spin; mean over the 16
+  cost (-log q per spin): first 100 updates 0.3864, last 100 0.3471
+minus log q per spin on the test set, against the exact entropy
+    T                     1.00    1.60    2.20    2.80    3.40    4.00
+ exact entropy         0.0059  0.0557  0.2484  0.5114  0.5847  0.6198
+ -log q, test set      0.0056  0.0537  0.2574  0.5102  0.5863  0.6182
+ difference           -0.0003 -0.0020  0.0090 -0.0012  0.0016 -0.0016
+    std. error         0.0006  0.0022  0.0057  0.0031  0.0025  0.0019
+  difference estimates KL(data || model) per spin; mean over the 16
   temperatures 0.0020, largest 0.0090 (at T = 2.2)
 \end{lstlisting}
 \footnotesize
@@ -929,14 +923,14 @@ no restriction (the chain rule), and triangular like a coupling flow.
 === 3. generated configurations, by temperature ===
   100 configurations at each temperature, one sweep of 256 conditional
   probabilities each (28 s)
-       T                     1.00    1.60    2.20    2.80    3.40    4.00
-    E/N exact             -1.997  -1.928  -1.550  -0.910  -0.686  -0.557
-    E/N Metropolis        -1.997  -1.932  -1.536  -0.925  -0.689  -0.572
-    E/N model             -1.992  -1.922  -1.565  -0.902  -0.679  -0.554
-       std. error          0.003   0.008   0.016   0.013   0.013   0.012
-    <|m|> Metropolis       0.999   0.980   0.784   0.209   0.119   0.096
-    <|m|> model            0.997   0.965   0.804   0.213   0.139   0.124
-  largest difference of E/N to the exact value over the 16 temperatures:
+     T                     1.00    1.60    2.20    2.80    3.40    4.00
+  E/N exact             -1.997  -1.928  -1.550  -0.910  -0.686  -0.557
+  E/N Metropolis        -1.997  -1.932  -1.536  -0.925  -0.689  -0.572
+  E/N model             -1.992  -1.922  -1.565  -0.902  -0.679  -0.554
+     std. error          0.003   0.008   0.016   0.013   0.013   0.012
+  <|m|> Metropolis       0.999   0.980   0.784   0.209   0.119   0.096
+  <|m|> model            0.997   0.965   0.804   0.213   0.139   0.124
+  largest error in E/N over the 16 temperatures:
     0.033 (at T = 3.0),   mean 0.012
     (the diffusion model of week 16: 0.088 and 0.036)
   fraction of generated configurations with positive magnetisation,
@@ -1024,7 +1018,8 @@ lattice field theory?}
 
 \begin{frame}{The generative models of weeks 12--17, side by side}
 \scriptsize
-\renewcommand{\arraystretch}{1.08}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.04}
 \begin{tabular}{L{0.10\textwidth}L{0.145\textwidth}L{0.145\textwidth}L{0.155\textwidth}L{0.145\textwidth}L{0.145\textwidth}}
 \hline
  & \textbf{Boltzmann machine} & \textbf{Variational autoencoder} &
@@ -1035,7 +1030,7 @@ lattice field theory?}
 Learned & an energy & an encoder and a decoder &
   the score of noisy data & an invertible map & conditionals\\
 $\log p(\bm{x})$ & up to $Z$ & a lower bound &
-  a bound; exact by a differential equation & exact, one pass &
+  ELBO for the chain, ODE density & exact, one pass &
   exact, one pass\\
 Sampling & a Markov chain & one pass & 20 to 200 passes & one pass &
   $d$ passes\\
@@ -1070,6 +1065,7 @@ What went wrong & chains which do not mix; one ground state &
 \textbf{The Ising model} (16$\times$16 unless stated; energy per spin
 against the exact $-0.557$ at $T=4$):\\[2pt]
 \footnotesize
+\setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.15}
 \begin{tabular}{p{0.27\textwidth}p{0.68\textwidth}}
 \hline
@@ -1092,7 +1088,7 @@ nats; energy distance of samples, two sets of data give $0.002$):\\[2pt]
 \begin{tabular}{p{0.34\textwidth}p{0.18\textwidth}p{0.17\textwidth}p{0.21\textwidth}}
 \hline
  & $\mathrm{KL}(\text{data}\,\|\,\text{model})$ & energy distance &
- network calls\\
+ model passes\\
 \hline
 Diffusion model, 128 units (week 16) & $0.19$ & $0.002$ & 50 to 200\\
 Coupling flow, 8 layers of 64 & $0.46$ & $0.009$ & 1\\

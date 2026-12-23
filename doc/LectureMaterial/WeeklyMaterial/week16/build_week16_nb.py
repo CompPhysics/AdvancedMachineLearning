@@ -85,7 +85,7 @@ The whole notebook takes about thirteen minutes on two cores; the two U-Nets (Se
 1. From the Fokker-Planck equation to the probability-flow equation
 2. Four solvers, and DDIM
 3. Few steps
-4. The exact likelihood
+4. The probability-flow likelihood
 5. A network: few steps, the likelihood, classifier-free guidance (PyTorch)
 6. A U-Net and handwritten digits
 7. Keras, and three codes with the same samples
@@ -159,7 +159,7 @@ The samplers as generators: ancestral sampling on a subsequence of the levels, a
 C.append(code('''saved.update(SO.part_3())'''))
 C.append(md(B(r'''Twenty to fifty steps do nearly as well as the 200 of week 15, with the same network; five do not. The deterministic sampler is ahead at few steps, the chain with noise catches up at many, and in one dimension passes. Network and exact score give nearly the same numbers: at few steps the solver is the error, not the network.''')))
 
-C.append(md(B(r'''## 4. The exact likelihood
+C.append(md(B(r'''## 4. The probability-flow likelihood
 
 Along a solution of the probability-flow equation the density changes as (Eq. 17.19)
 
@@ -171,7 +171,7 @@ $$
 
 which follows from differentiating $p_s(\bm{x}(s))$ and using the continuity equation. One more equation is integrated along with $\bm{x}$. For a mixture of Gaussians the divergence of the score is a closed form.''') + "\n\n" + show(SO.div_score, SO.log_likelihood)))
 C.append(code('''saved.update(SO.part_4())'''))
-C.append(md(B(r'''With the exact score the density of the data is recovered. The mean of $\log p$ over the data is at most minus their entropy, and the distance of a model from it is an estimate of $\mathrm{KL}(\text{data}\,\|\,\text{model})$.''')))
+C.append(md(B(r'''Recovering the data density requires the exact score, the correct terminal density and accurate integration. A learned velocity defines an ODE model whose likelihood may differ from that of the discrete DDPM chain. The mean of $\log p$ over the data is at most minus their entropy, and the distance of a model from it is an estimate of $\mathrm{KL}(\text{data}\,\|\,\text{model})$.''')))
 
 C.append(md(B(r'''## 5. A network: few steps, the likelihood, classifier-free guidance (PyTorch)
 

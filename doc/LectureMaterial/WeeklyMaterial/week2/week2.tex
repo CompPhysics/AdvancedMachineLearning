@@ -92,7 +92,7 @@ and 7; Raschka et al.\ Chapter 11, and Chapter 12 for PyTorch; Berner et
 al.\ Sections 1.2 and 1.5.
 \end{frame}
 
-\begin{frame}{Where we were}
+\begin{frame}[shrink=1]{Where we were}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 \begin{block}{The network (Section 8.5)}
@@ -371,7 +371,7 @@ This is the subject of the next frames.}
         on both sides
   \item \textbf{tanh:} centred, $f'\le1$, still saturates
   \item \textbf{ReLU} $\max(0,z)$: $f'=1$ for $z>0$, no saturation, cheap;
-        but $f'=0$ for $z<0$ (dead units) and $f''\equiv0$
+        but $f'=0$ for $z<0$ and $f''=0$ away from zero
   \item \textbf{Leaky ReLU, ELU:} a non-zero slope for $z<0$
   \item \textbf{GELU} $z\,\Phi(z)$ and its relatives (Swish, Mish): smooth,
         non-monotone gates; the default in transformers
@@ -379,25 +379,23 @@ This is the subject of the next frames.}
 \end{column}
 \end{columns}
 \begin{block}{For differential equations}
-We need the second derivative of the network with respect to its input.  A
-ReLU network is piecewise linear: its second derivative is \emph{identically
-zero}.  Use $\tanh$ or GELU.  The output layer is chosen by the task: linear
-for regression, sigmoid or softmax for classification.
+For a pointwise second-order residual, a ReLU network has zero curvature
+between kinks and generally lacks a classical second derivative at the
+kinks. Try $\tanh$ or GELU when the network must supply curvature.
 \end{block}
 \end{frame}
 
 \begin{frame}{Vanishing and exploding gradients (Section 8.9, Eq.~8.71, Figure 8.14)}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
-Unrolling (BP2), the error reaching layer $l$ is a product of $L-l$ factors,
+Let $D^l=\mathrm{diag}(f'(\bm z^l))$. From (BP2),
 \[
-  \bm{\delta}^{l}\sim\prod_{m=l}^{L-1}\bm{W}^{m+1}\,
-  \mathrm{diag}\big(f'(\bm{z}^{m})\big)\;\bm{\delta}^{L},
+ \bm\delta^l=(D^l\bm W^{l+1})\cdots(D^{L-1}\bm W^L)\bm\delta^L .
 \]
-which shrinks or grows geometrically with the depth.
+Read the factors from right to left.
 \begin{itemize}
-  \item Sigmoid: $\sigma'\le\tfrac14$, so ten layers attenuate the gradient
-        by $4^{-10}\approx10^{-6}$
+  \item Each step has norm at most $\|D^l\|_2\|\bm W^{l+1}\|_2$.
+        Ten sigmoid derivatives alone contribute at most $4^{-10}$.
   \item Glorot and Bengio (2010): with sigmoids and the initialisation then
         in use, the top layer saturates early and the lower layers hardly
         learn
@@ -414,8 +412,7 @@ which shrinks or grows geometrically with the depth.
 \begin{frame}{Initialisation, normalisation, dropout, clipping (Sections 8.10, 8.12)}
 \small
 \begin{block}{Initialisation (Eqs.~8.73--8.74)}
-Choose the variance of the weights so that the variance of the activations is
-the same in every layer:
+Glorot balances forward and backward scaling. He aims to preserve the second moment after rectification.
 \[
   \mathrm{Var}(w^{l})=\frac{2}{M_{l-1}+M_l}\ \ \text{(Glorot/Xavier, for tanh and sigmoid)},
   \qquad
@@ -504,7 +501,7 @@ Jacot, Gabriel and Hongler (2018).
 \begin{frame}{The neural tangent kernel (Eqs.~8.83--8.84)}
 A scalar network $f(\bm{x};\bm{\Theta})$, the cost
 $C=\tfrac12\sum_i\big(f(\bm{x}_i;\bm{\Theta})-y_i\big)^{2}$, and gradient
-descent with a small learning rate, i.e.\ gradient flow
+descent in the continuous-time limit, giving gradient flow
 $\mathrm{d}\bm{\Theta}/\mathrm{d}t=-\nabla_{\bm{\Theta}}C$.  By the chain rule
 the output at any point $\bm{x}$ changes as
 \[
@@ -555,6 +552,24 @@ parameters, and the kernel $\bm{\Phi}\bm{\Phi}^{T}$ was constant exactly.
 The question is whether a network in which \emph{all} weights are trained
 behaves the same way.
 \end{block}
+\end{frame}
+
+\begin{frame}{From kernel flow to a finite learning rate}
+\small
+Freeze the training Jacobian $J$ and write $K=JJ^T$.
+For the linearised model with summed half-squared loss, one gradient step gives
+\[
+  r_{k+1}=(I-\gamma K)r_k,\qquad
+  v_i^T r_k=(1-\gamma\lambda_i)^k v_i^T r_0 .
+\]
+\begin{itemize}
+\item Positive modes decay when $0<\gamma<2/\lambda_{\max}$ for
+      $\lambda_{\max}>0$. A zero mode retains its initial residual.
+\item With mean loss, replace $\gamma$ by $\gamma/n$ in the recurrence.
+\item For eigenvalues $0,1,10$ and $\gamma=0.15$ the factors are
+      $1,0.85,-0.5$. Which component oscillates? What changes at $0.21$?
+\end{itemize}
+Compare the prediction with the changing Jacobian in Section 8.15.3.
 \end{frame}
 
 \begin{frame}{Lazy training: for wide networks the kernel freezes (Eq.~8.86)}
@@ -790,7 +805,7 @@ The cost contains derivatives of the network with respect to its
   \item With automatic differentiation: \texttt{jax.grad} with respect to
         $x$, inside a cost that is then differentiated with respect to $P$
   \item The second derivative of the network needs $f''$: for ReLU it
-        vanishes identically (Figure 9.1)
+        vanishes away from kinks (Figure 9.1)
 \end{itemize}
 \end{column}
 \end{columns}
@@ -868,8 +883,8 @@ finite differences, $h=10^{-3}$ & $2.2\times10^{-7}$\\
 \bottomrule
 \end{tabular}
 \begin{itemize}
-  \item ReLU: $\max|N''|=0$ exactly; the network cannot solve a second-order
-        equation
+  \item For ReLU, $N''=0$ between kinks. The factor $x(1-x)$ still
+        contributes $-2N+2(1-2x)N'$ to $g_t''$.
   \item In one dimension the tridiagonal solve wins, by orders of magnitude
         in time.  The value of the example is \emph{verification}
 \end{itemize}

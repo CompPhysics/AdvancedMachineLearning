@@ -33,9 +33,9 @@
   stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
   framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
   keepspaces=true}
-\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.8}{7.0}\selectfont,
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.7}{7.0}\selectfont,
   columns=fullflexible,keepspaces=true,breaklines=false}
-\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.5}{6.8}\selectfont}
 
 %% ---- the "pause and think" question frames
 \newcounter{insight}
@@ -109,17 +109,15 @@ $\hat{\bm{x}}=\bm{W}_d^{\mathsf{T}}\bm{z}$:
           \min\frac1N\big\|\bm{X}-\bm{X}\bm{W}_e\bm{W}_d\big\|_F^{2}
           =\sum_{i>p}\lambda_i
         \]
-  \item the trained map is the PCA projector
-        $\bm{U}_p\bm{U}_p^{\mathsf{T}}$: the subspace is found, the
-        directions are not
-  \item no bad minima, only saddles; from a small start the directions
-        are learned one at a time
+  \item a PCA projector attains the training minimum. The encoder
+        coordinates can be mixed by an invertible matrix
+  \item saddle points exist. Check convergence against the known optimum
 \end{itemize}
 \end{column}
 \begin{column}{0.43\textwidth}
-\begin{block}{The floor for MNIST}
+\begin{block}{PCA on held-out MNIST images}
 \footnotesize
-Error per pixel of the best linear code of width $p$, test set (week 9):
+Test error per pixel using the training mean and basis (week 9):
 \smallskip
 
 \begin{tabular}{@{}lrrrrr@{}}
@@ -137,8 +135,7 @@ Per image ($\times784$): $13.19$ at $p=32$.
 needs both directions: the data lie on a curve, not in a subspace.
 
 \medskip
-\textbf{Today:} give up linearity, and measure everything against the
-floor.
+\textbf{Today:} give up linearity, and compare test errors at fixed code width.
 \end{column}
 \end{columns}
 \end{frame}
@@ -189,7 +186,7 @@ interest in deep networks.
 \begin{frame}[fragile]{A curve in three dimensions: PCA against an autoencoder}
 \begin{columns}[T]
 \begin{column}{0.48\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 1. a helix in R^3: PCA against a 3-16-p-16-3 autoencoder ===
   800 training and 400 test points; total variance per point 1.2873
    p  method                  train    test   test, range
@@ -259,17 +256,12 @@ We get $\bm{J}_r$ from the backward pass, one row per output.
    autoencoder, p = 1        0.091  0.99   1.70   10.5    50.1 deg
      trained with noise 0.1  0.097  1.00   1.11    9.2    24.8 deg
    autoencoder, p = 2        0.002  1.00   1.04    1.1     7.6 deg
-  PCA: one orthogonal projector for all points.  The
-  autoencoder: a rank-p map with eigenvalue 1 at every point,
-  whose range follows the curve.  It is an oblique projector
-  (s_max > 1) until noise makes it listen along the tangent
 \end{lstlisting}
 \footnotesize
-The eigenvalue is $1$ and the range lies along the helix, as the argument
-says.  But the largest singular value is $1.7$, not $1$, and the direction
-the map \emph{listens} to is $50^\circ$ away from the tangent: an
-\textbf{oblique} projector, $\bm{J}_r^{2}=\bm{J}_r$ without
-$\bm{J}_r^{\mathsf{T}}=\bm{J}_r$.
+The median eigenvalue magnitude is close to one. For a rank-one
+projector the singular value can exceed one if the projection is oblique.
+Test this interpretation directly by measuring
+$\|\bm J_r^2-\bm J_r\|_F$ and $\|\bm J_r^{\mathsf T}-\bm J_r\|_F$.
 \end{column}
 \end{columns}
 \end{frame}
@@ -286,9 +278,8 @@ orthogonal, and what did the line ``trained with noise $0.1$'' change?}
         cost barely says what $r$ should do off the curve, and an oblique
         projector reproduces the points \emph{on} it just as well.
   \item Noise added to the input during training puts points off the
-        curve and asks for the clean point back.  The best answer sends
-        a displaced point to the \emph{nearest} point of the curve, which
-        is the orthogonal projection.  With noise $0.1$: the row space
+        curve and asks for the clean point back.  Under squared loss the optimal prediction
+        is the conditional mean, which can lie off the curve. With noise $0.1$: the row space
         moves from $50^\circ$ to $25^\circ$ from the tangent, and the
         largest singular value from $1.70$ to $1.11$.
   \item The price: the test error rises from $0.091$ to $0.097$.
@@ -307,7 +298,7 @@ regulariser, not by the data.  This is the subject of the next slides.}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
 A bottleneck is one way to keep an autoencoder from learning the
-identity.  An \emph{overcomplete} one, $p\ge d$, needs another.
+identity.  An \emph{overcomplete} one, $p>d$, needs another.
 \begin{block}{Denoising (Eq.~12.17)}
 \vspace{-8pt}
 \[
@@ -319,14 +310,14 @@ identity.  An \emph{overcomplete} one, $p\ge d$, needs another.
 \vspace{-8pt}
 \[
   \mathcal{L}=\frac1N\sum_n\big\|\bm{x}_n-\hat{\bm{x}}_n\big\|_2^{2}
-  +\lambda\sum_n\big\|\bm{z}_n\big\|_1
+  +\frac{\lambda}{N}\sum_n\big\|\bm{z}_n\big\|_1
 \]
 \end{block}
 \begin{block}{Contractive (Eq.~12.20)}
 \vspace{-8pt}
 \[
   \mathcal{L}=\frac1N\sum_n\big\|\bm{x}_n-\hat{\bm{x}}_n\big\|_2^{2}
-  +\lambda\sum_n\big\|\bm{J}_f(\bm{x}_n)\big\|_F^{2}
+  +\frac{\lambda}{N}\sum_n\big\|\bm{J}_f(\bm{x}_n)\big\|_F^{2}
 \]
 \end{block}
 \end{column}
@@ -393,7 +384,7 @@ $\sigma$, small when the residual $\bm{e}$ is small, that is for a
 network that reconstructs well, and absent when $r$ is linear.
 
 \medskip
-\textbf{Consequences.}  Doubling $\sigma$ quadruples the penalty.  A
+\textbf{Consequences.}  Doubling $\sigma$ quadruples the second-order terms at fixed weights.  A
 decoder that amplifies can hide from a penalty on $\bm{J}_f$, not from
 one on $\bm{J}_r$.
 
@@ -469,9 +460,9 @@ squared error is minimised by the mean).  Let
   p_\sigma(\tilde{\bm{x}})=\int p(\bm{x})\,
   \mathcal{N}(\tilde{\bm{x}};\bm{x},\sigma^{2}\bm{I})\,d\bm{x}
 \]
-be the density of the noisy data.  Differentiate under the integral:
+be the noisy density. Write $\mathcal N_\sigma$ for the Gaussian above.
 \[
-  \nabla p_\sigma(\tilde{\bm{x}})=\int p(\bm{x})\,\mathcal{N}(\cdots)\,
+  \nabla p_\sigma(\tilde{\bm{x}})=\int p(\bm{x})\,\mathcal{N}_\sigma\,
   \frac{\bm{x}-\tilde{\bm{x}}}{\sigma^{2}}\,d\bm{x}
   =p_\sigma(\tilde{\bm{x}})\,
   \frac{\mathbb{E}[\bm{x}|\tilde{\bm{x}}]-\tilde{\bm{x}}}{\sigma^{2}}
@@ -483,7 +474,7 @@ be the density of the noisy data.  Differentiate under the integral:
   =\sigma^{2}\,\nabla\log p_\sigma(\tilde{\bm{x}})
 \]
 \end{block}
-\vspace{-4pt}For small $\sigma$, $p_\sigma\to p$: Eq.~12.18.
+\vspace{-4pt}Eq.~12.18 uses the noisy density at each $\sigma$.
 \end{column}
 \begin{column}{0.44\textwidth}
 \footnotesize
@@ -512,7 +503,7 @@ noise back to data.
 \begin{frame}[fragile]{The score, measured}
 \begin{columns}[T]
 \begin{column}{0.46\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 4. a denoising autoencoder learns the score, Eq. (12.18) ===
   (a) Gaussian data, covariance [[4, 2], [2, 2]], linear 2-2-2
       network; the optimum is R = Sigma (Sigma + s^2 I)^-1,
@@ -583,14 +574,13 @@ if l1 > 0:                                   # Eq. (12.19)
 \begin{column}{0.45\textwidth}
 \small
 \textbf{Denoising} costs little at $\sigma=0.3$ and half as much again at
-$\sigma=0.6$: the smooth $\sigma^{2}$ degradation.
+$\sigma=0.6$: these scores use clean inputs.
 
 \medskip
 \textbf{Sparse, $\lambda=0.01$ and $0.1$.}  $\|\bm{z}\|_1$ falls from
 $319$ to $47$, but the number of active units hardly moves and the error
-is unchanged.  The network has \emph{evaded} the penalty: scale the code
-down, scale the first decoder layer up.  The penalty shrank the size of
-the code, not its support.
+is unchanged.  One possible explanation is rescaling. Smaller codes can be
+compensated by larger decoder weights. Track both norms during training.
 
 \medskip
 \textbf{$\lambda=1$:} now units switch off, $8$ of $64$ remain, and the
@@ -598,11 +588,36 @@ error triples.
 
 \medskip
 \textbf{$\lambda=10$: collapse.}  No unit is active, and the error is
-that of the mean image, $52.9$.  With a ReLU code this state is
-absorbing: the code is zero, so are both gradients through it, and the
-decoder bias has learned the mean.
+that of the mean image, $52.9$.  Strictly negative ReLU preactivations
+block the gradient to the encoder. Decoder biases can still learn,
+and Adam may carry momentum from earlier steps.
 \end{column}
 \end{columns}
+\end{frame}
+
+\begin{frame}{Does training with noise help at test time?}
+\small
+\textbf{Chapter 12 experiment.} A dense PyTorch network with $p=32$,
+eight epochs and squared loss. Each model receives the same perturbed
+versions of the same $10\,000$ MNIST images. The targets stay clean.
+\medskip
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+& \multicolumn{3}{c}{Test MSE per pixel}\\
+Training noise & Clean & $\sigma=0.3$ & $\sigma=0.6$\\
+\midrule
+None & \textbf{0.01041} & 0.01980 & 0.03830\\
+$\sigma=0.3$ & 0.01049 & \textbf{0.01336} & 0.02124\\
+$\sigma=0.6$ & 0.01298 & 0.01450 & \textbf{0.01921}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{block}{Read down each column}
+At the highest noise level, training with noise nearly halves the error.
+Which model would you choose for a detector that delivers a mix of
+clean and noisy images? How would you build the validation set?
+\end{block}
 \end{frame}
 
 \begin{insight}[making sparsity work]
@@ -646,7 +661,7 @@ Integrating out $\bm{z}$ is exact:
   \bm{W}\bm{W}^{\mathsf{T}}+\sigma^{2}\bm{I}_d\big)
 \]
 Maximum likelihood (Tipping and Bishop, 1999): the columns of $\bm{W}$
-span the principal subspace, and
+span the principal subspace for a strict gap and $p<d$, with
 \[
   \hat\sigma^{2}=\frac{1}{d-p}\sum_{i=p+1}^{d}\lambda_i .
 \]
@@ -654,7 +669,7 @@ The tail that was the reconstruction error of last week is now the
 estimated noise.
 \end{column}
 \begin{column}{0.53\textwidth}
-\begin{lstlisting}[style=out]
+\begin{lstlisting}[xleftmargin=2pt,xrightmargin=2pt,style=out]
 === 5. probabilistic PCA on the data of week 9 (d = 8) ===
   the noise has variance 0.15^2 = 0.0225 in every direction
    p   sigma^2, Eq. (12.24)   test error   log-likelihood (test)
@@ -767,7 +782,7 @@ $\texttt{col2im}(\bm{W}^{\mathsf{T}}\bm{\delta})$.  The two methods have
 changed places, and nothing else is new.
 \end{column}
 \begin{column}{0.47\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 1. the transposed convolution is the adjoint ===
   Conv2D (C,H,W) -> (K,H2,W2), ConvTranspose2D back, one W
     input         F  S  P   conv out      back          adjoint
@@ -798,7 +813,7 @@ and with the sparse penalty.
 \begin{frame}[fragile]{The model: an encoder, a decoder, and two options}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
-\begin{lstlisting}[style=code,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=code,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 ae = Autoencoder(input_shape=(1, 28, 28), seed=0)
 ae.encoder(Conv2D(8, 4, stride=2, padding=1), ReLU(),
            Conv2D(16, 4, stride=2, padding=1), ReLU(),
@@ -818,7 +833,7 @@ shape of the input.  $55\,377$ parameters, most of them in the two dense
 layers around the code.
 \end{column}
 \begin{column}{0.49\textwidth}
-\begin{lstlisting}[style=code,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=code,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 def cost_and_gradients(self, X_in, X_target, l1=0.0):
     """One forward and one backward pass.  The cost is the
     reconstruction cost of X_target from X_in plus l1 times
@@ -845,14 +860,14 @@ the batch.
 \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{MNIST with our own code: three autoencoders against the floor}
+\begin{frame}[fragile]{MNIST with our own code: three autoencoders against PCA}
 \begin{columns}[T]
 \begin{column}{0.46\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 2. autoencoders on MNIST with our own code, p = 32 ===
   test error per image, and per pixel (divide by 784)
     model                     param.  ep.   error   /pixel   time
-    PCA, Eq. (12.14)                       13.193  0.01683
+    PCA, test images                       13.193  0.01683
     linear 784-32-784           50992   8  13.296  0.01696    9 s
     dense 784-256-32-256-784   419120   8   5.246  0.00669   53 s
     convolutional, 8 and 16     55377   3   6.248  0.00797   56 s
@@ -863,10 +878,10 @@ Adam, $\gamma=10^{-3}$; the nonlinear networks use the cross-entropy of
 Eq.~12.3 on the logits, and all errors are squared errors on the test
 set.
 \begin{itemize}
-  \item The \textbf{linear} autoencoder sits just above the floor, as
-        Theorem 12.5 demands
-  \item The \textbf{dense} network cuts the error by $2.5$: what the
-        nonlinearity is worth at $p=32$
+  \item The linear network and PCA give similar test errors.
+        Eq.~12.14 bounds the training error
+  \item The dense model reduces test error by a factor of $2.5$ in
+        this run. Depth and parameter count also change
   \item The \textbf{convolutional} network gets close with an eighth of
         the parameters and three epochs
 \end{itemize}
@@ -882,10 +897,43 @@ and rings; the autoencoders draw strokes.
 \end{columns}
 \end{frame}
 
+\begin{frame}{Which error should we compare?}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{block}{Fit once on the training set}
+For $p=32$ the discarded eigenvalues give the minimum training MSE
+per pixel for an affine rank-32 model,
+\[
+ \frac{1}{784}\sum_{j>32}\lambda_j=0.01724 .
+\]
+Keep the training mean and directions fixed. For a new image use
+\[
+ \hat{\bm x}=\bm\mu+\bm U_p\bm U_p^{\mathsf T}
+                  (\bm x-\bm\mu).
+\]
+\end{block}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{block}{Score the same test images}
+The PCA error on 10,000 new images is
+\[
+ 0.01683\ \text{per pixel}\quad
+ \text{or}\quad 13.19\ \text{per image}.
+\]
+Why is it smaller? The theorem concerns the sample on which we
+minimise the error. The test images form a different sample.
+\end{block}
+\textbf{For discussion.} If we use the test mean to centre the test
+set, what extra information are we giving the model?
+\end{column}
+\end{columns}
+\end{frame}
+
 \begin{frame}[fragile]{Denoising images: the best linear filter, and the autoencoder}
 \begin{columns}[T]
 \begin{column}{0.46\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 3. denoising on MNIST, sigma = 0.5 ===
   error per image against the clean test images
     the noisy images themselves                    195.91
@@ -944,7 +992,7 @@ class ConvAE(nn.Module):
             nn.ReLU(),
             nn.ConvTranspose2d(K1, 1, 4, stride=2, padding=1))
 \end{lstlisting}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 1. PyTorch: the two networks of ae_layers.py, p = 32 ===
     model                     param.  ep.   error   /pixel   time
     dense 784-256-32-256-784   419120   8   5.153  0.00657   19 s
@@ -952,7 +1000,7 @@ class ConvAE(nn.Module):
 \end{lstlisting}
 \end{column}
 \begin{column}{0.44\textwidth}
-\begin{lstlisting}[style=code,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=code,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 for s in range(0, len(x), batch):
     xb = x[order[s:s + batch]]
     x_in = xb
@@ -1014,7 +1062,7 @@ def autoencoder(encoder, decoder, noise=0.0):
 \end{lstlisting}
 \end{column}
 \begin{column}{0.45\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[xleftmargin=2pt,xrightmargin=2pt,style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 1. Keras: the two networks of ae_layers.py, p = 32 ===
     model                     param.  ep.   error   /pixel   time
     dense 784-256-32-256-784   419120   8   5.037  0.00642   28 s
@@ -1046,7 +1094,7 @@ code and $15.5$ for the Wiener filter.
 \begin{frame}[fragile]{One network, three codes: the same numbers (\texttt{ae\_three\_codes.py})}
 \begin{columns}[T]
 \begin{column}{0.49\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 1. the same numbers in three layouts ===
   array      ours            PyTorch         Keras
   conv1 W    (8, 1, 4, 4)    (8, 1, 4, 4)    (4, 4, 1, 8)
@@ -1071,7 +1119,7 @@ dense weights; Keras puts the channels last, which also permutes the rows
 $7\times7$ maps.
 \end{column}
 \begin{column}{0.5\textwidth}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 3. reconstruction, cost and gradients, 16 images ===
   cost: ours 542.1075925034
         PyTorch 542.1075925034  Keras 542.1075925034
@@ -1106,7 +1154,7 @@ $\bm{z}$: a transpose, not an inverse.
 \begin{column}{0.6\textwidth}
 \centering
 \includegraphics[width=\textwidth]{week10_latent}
-\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+\begin{lstlisting}[style=out,basicstyle=\ttfamily\fontsize{5.3}{6.6}\selectfont]
 === 3. PyTorch: a code of two numbers, 784-256-2-256-784 ===
   test error per image: PCA 43.64, autoencoder 34.09
   how well do the two numbers separate the ten digits?  the
@@ -1195,14 +1243,12 @@ unknown, and the cost of an autoencoder never mentions it.
 \begin{frame}{Summary of weeks 9 and 10}
 \footnotesize
 \begin{itemize}
-  \item \textbf{Linear autoencoders are PCA} (week 9): the error is the
-        discarded tail, the map is the projector, and this floor is what
-        every other autoencoder is measured against
-  \item \textbf{A nonlinear autoencoder bends.}  On a helix one nonlinear
-        number beats two linear ones; on MNIST at $p=32$ the error is
-        $2.5$ times below the floor.  Locally it is a projector onto the
-        tangent of the data, $\bm{J}_r=\bm{J}_g\bm{J}_f$, oblique unless
-        regularised
+  \item \textbf{Linear autoencoders.} PCA attains the training minimum.
+        Use its held-out error as the benchmark on new images.
+  \item \textbf{Nonlinear codes.} At $p=32$ the dense model reduced
+        test error by a factor of $2.5$ here. The local reconstruction
+        Jacobian has rank at most $p$. Check idempotence before
+        interpreting it as a projector.
   \item \textbf{Regularisers make the identity expensive.}  Denoising is
         contraction of $\bm{J}_r$ at $\lambda=\sigma^{2}$, for networks
         that reconstruct well; the optimal denoiser is

@@ -364,7 +364,7 @@ def load_data():
 
 def pca_floor(xtr, xte, p):
     """The test error per sample of the rank-p PCA of the training set:
-    the floor of any linear autoencoder, Eq. (12.14)."""
+    a held-out benchmark using the training mean and eigenvectors."""
     A, B = xtr.reshape(len(xtr), -1), xte.reshape(len(xte), -1)
     mean = A.mean(axis=0)
     lam, U = np.linalg.eigh((A - mean).T @ (A - mean) / len(A))
@@ -429,7 +429,7 @@ def part_2(data):
     print("  test error per image, and per pixel (divide by 784)")
     print("    model                     param.  ep.   error   /pixel"
           "   time")
-    print(f"    {'PCA, Eq. (12.14)':26s}{'':7s}{'':4s}{floor:8.3f}"
+    print(f"    {'PCA, test images':26s}{'':7s}{'':4s}{floor:8.3f}"
           f"{floor / 784:9.5f}")
     ftr = xtr.reshape(len(xtr), -1) - mean
     fte = xte.reshape(len(xte), -1) - mean

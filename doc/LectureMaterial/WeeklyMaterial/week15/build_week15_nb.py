@@ -65,7 +65,7 @@ C.append(md(B(r'''# Week 15: Diffusion models
 
 **FYS5429/9429, Advanced Machine Learning and Data Analysis for the Physical Sciences, Friday May 7, 2027**
 
-This notebook contains the code behind the slides of week 15 (`week15.pdf`). Week 14 ended with a hierarchical variational autoencoder and three restrictions: latent variables of the dimension of the data, a fixed encoder which adds a little Gaussian noise at each step, and a schedule which ends in pure noise. That is a diffusion model. The forward process is
+This notebook contains the code behind the slides of week 15 (`week15.pdf`). Week 14 ended with a hierarchical variational autoencoder and three restrictions: latent variables of the dimension of the data, a fixed encoder which adds a little Gaussian noise at each step, and a schedule that brings the terminal law close to standard Gaussian noise. That is a diffusion model. The forward process is
 
 $$
 q(\bm{x}_t\mid\bm{x}_{t-1})=\mathcal{N}\bigl(\bm{x}_t;\sqrt{\alpha_t}\,\bm{x}_{t-1},(1-\alpha_t)\bm{I}\bigr),\qquad \alpha_t=1-\beta_t,
@@ -188,7 +188,7 @@ $$
 \bm{x}_{t-1}=\frac{1}{\sqrt{\alpha_t}}\Bigl(\bm{x}_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\,\bm{\epsilon}_{\bm{\theta}}(\bm{x}_t,t)\Bigr)+\sigma_t\bm{z}
 $$
 
-$T$ times; to first order in $\beta_t$ it is an Euler-Maruyama step of the reverse equation. The variance $\sigma_t^2$ is $\tilde\beta_t$ (exact for data which are a single point) or $\beta_t$ (exact for standard normal data). With the exact $\mathbb{E}[\bm{\epsilon}\mid\bm{x}_t]$ in place of the network the only error is the discretisation.''') + "\n\n" + show(D.ddpm_sample, D.ks_distance)))
+$T$ times; to first order in $\beta_t$ it is an Euler-Maruyama step of the reverse equation. The variance $\sigma_t^2$ is $\tilde\beta_t$ (exact for data which are a single point) or $\beta_t$ (exact for standard normal data). Even an exact conditional mean leaves a finite-step Gaussian approximation and possible terminal mismatch. For posterior mean $A_t x_t+B_t x_0$, the reverse variance is $\tilde\beta_t+B_t^2\mathrm{Var}(X_0\mid x_t)$. For equally likely clean values $\pm1$ and $x_1=0$, the variance is one even when $\beta_1=0.01$.''') + "\n\n" + show(D.ddpm_sample, D.ks_distance)))
 C.append(code('''saved.update(D.part_5())'''))
 C.append(md(B(r'''With $\tilde\beta_t$ the Kolmogorov-Smirnov distance falls from 0.12 at 10 steps to the sampling noise at 1000 steps; at 200 steps it is 0.024. The variance $\beta_t$ is better at every $T$ for these data. The figure follows after the network has been trained.''')))
 

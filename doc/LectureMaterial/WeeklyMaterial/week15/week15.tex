@@ -36,10 +36,10 @@
   stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
   framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible,
   keepspaces=true}
-\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont,
+\lstdefinestyle{out}{language={},basicstyle=\ttfamily\fontsize{5.15}{6.35}\selectfont,
   columns=fullflexible,keepspaces=true,breaklines=false}
-\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.8}\selectfont}
-\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{6.3}\selectfont}
+\lstdefinestyle{code}{basicstyle=\ttfamily\fontsize{5.6}{6.45}\selectfont}
+\lstdefinestyle{codes}{basicstyle=\ttfamily\fontsize{5.2}{5.95}\selectfont}
 
 %% ---- the "pause and think" question frames
 \newcounter{insight}
@@ -112,13 +112,13 @@ $\bm{x}_0\equiv\bm{x},\bm{x}_1,\dots,\bm{x}_T$, and three restrictions
 (Section 16.8):
 \begin{enumerate}
   \item \textbf{Same dimension.}  Every $\bm{x}_t$ is in
-        $\mathbb{R}^{d}$.  No bottleneck, so nothing to collapse
+        $\mathbb{R}^{d}$.  No dimensional bottleneck
   \item \textbf{Fixed encoder.}  The forward process $q$ adds a
-        prescribed amount of Gaussian noise.  No $\bm{\phi}$, so no
-        gap from a poor encoder family
+        prescribed amount of Gaussian noise.  The fixed path law
+        can still differ from the model posterior
   \item \textbf{Terminal noise.}  The schedule is such that
         $q(\bm{x}_T\mid\bm{x}_0)\approx\mathcal{N}(\bm{0},\bm{I})$
-        for every $\bm{x}_0$.  The prior matches by construction
+        for typical inputs. The terminal KL is fixed during training
 \end{enumerate}
 \vspace{2pt}
 \centering
@@ -128,9 +128,8 @@ $\bm{x}_0\equiv\bm{x},\bm{x}_1,\dots,\bm{x}_T$, and three restrictions
   \item The whole burden is on the reverse process: \emph{one}
         network, which must learn to undo one small step of noising,
         at every noise level
-  \item Week 14 in numbers: the factorised decoder of the variational
-        autoencoder missed about 95 per cent of the energy of the
-        Ising model at $T=4$.  A small step has little to average over
+  \item Week 14 in numbers: at $T=4$ the one-coordinate VAE
+        reconstructions missed about 95 per cent of the Ising energy
 \end{itemize}
 \end{frame}
 
@@ -210,7 +209,7 @@ $\alpha_t(1-\bar\alpha_{t-1})+(1-\alpha_t)=1-\bar\alpha_t$.
   \item \textbf{The last term of the bound,}
         $D_{\mathrm{KL}}(q(\bm{x}_T\mid\bm{x}_0)\|\mathcal{N})$, is
         then $10^{-4}$ nats: restriction 3 holds
-  \item Taking the values $10^{-4}$ to $0.02$ with only 200 steps
+  \item Chapter 17 uses $10^{-4}$ to $0.02$ in 200 steps. This
         leaves $\bar\alpha_T=0.13$: 0.27 nats in the bound for
         $x_0=2$.  The \emph{marginal} $q(x_T)$ is still close to
         normal ($10^{-3}$ nats), which is what a sampler needs
@@ -337,10 +336,10 @@ with the scaling?}
 
 \begin{frame}{The bound, term by term}
 \small
-Theorem 16.1 holds for any latent variables.  For the chain it
-decomposes, Eq.~(17.6):
+For the whole path, Theorem 16.1 gives Eq.~(17.6).
+\begingroup\footnotesize
 \[
-  \log p(\bm{x}_0)\ \ge\
+  \log p(\bm{x}_0)\ge
   \underbrace{\mathbb{E}_q\bigl[\log p_{\bm{\theta}}(\bm{x}_0\mid\bm{x}_1)
     \bigr]}_{\text{reconstruction}}
   -\sum_{t=2}^{T}\underbrace{\mathbb{E}_q\Bigl[D_{\mathrm{KL}}\bigl(
@@ -350,6 +349,7 @@ decomposes, Eq.~(17.6):
   -\underbrace{D_{\mathrm{KL}}\bigl(q(\bm{x}_T\mid\bm{x}_0)\,\|\,
      p(\bm{x}_T)\bigr)}_{\text{prior matching}} .
 \]
+\endgroup
 \begin{itemize}
   \item \textbf{Prior matching} has no parameters and is $10^{-4}$
         nats with our schedule
@@ -400,10 +400,8 @@ Dropping the weight (Ho et al.) gives the objective that is used:
 \end{block}
 \begin{itemize}
   \item \textbf{The training loop:} take a data point, draw a noise
-        level, add that much noise, regress on the noise that was
-        added.  A least-squares regression, as in week 1
-  \item No chain is simulated during training, and no sampling from
-        the model: compare the Gibbs chains of week 13
+        level, corrupt the input and regress on the added noise
+  \item Training requires no reverse chain.
   \item Equivalent targets: $\hat{\bm{x}}_0$, or the ``velocity''
         $\bm{v}=\sqrt{\bar\alpha_t}\,\bm{\epsilon}
         -\sqrt{1-\bar\alpha_t}\,\bm{x}_0$; they differ in
@@ -424,7 +422,7 @@ Dropping the weight (Ho et al.) gives the objective that is used:
      60     0.5     0.130420701         0.130420701        0.0e+00
     120    -0.4    -0.412049700        -0.412049700        2.8e-16
     200     1.0     0.999248064         0.999248064        5.6e-16
-  the smallest value Eq. (17.9) can take at the level t, E Var(eps | x_t),
+  Minimum of Eq. (17.9) at level t, E Var(eps | x_t),
   from 400000 draws:
       t              1      10      50     100     150     200
       floor     0.9875  0.6740  0.4593  0.0912  0.0040  0.0001
@@ -595,14 +593,32 @@ sampling).
   \item \textbf{The variance $\sigma_t^{2}$:} the bound was derived
         with $\tilde\beta_t$, which is exact if the data are a single
         point.  $\sigma_t^{2}=\beta_t$ is exact if the data are
-        $\mathcal{N}(\bm{0},\bm{I})$.  The truth lies between, and
-        both become the same as $T\to\infty$
+        $\mathcal{N}(\bm{0},\bm{I})$.  For mixtures the conditional
+        variance can exceed $\beta_t$
   \item $T$ evaluations of the network for one sample.  This is the
         price of the small steps, and the subject of next week
   \item Compare the generators so far: a Gibbs chain with unknown
         mixing time (weeks 12--13), one forward pass (week 14), a
         chain of \emph{fixed} length $T$ here, which starts from an
         exact sample of its initial distribution
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Why can the reverse variance exceed the forward variance?}
+Write the posterior mean in Eq.~(17.5) as $A_t x_t+B_t x_0$.
+At fixed $x_t$, the law of total variance gives
+\[
+ \mathrm{Var}(X_{t-1}\mid x_t)
+ =\tilde\beta_t+B_t^2\,\mathrm{Var}(X_0\mid x_t).
+\]
+\begin{itemize}
+ \item The first term is the variance if we know the clean point.
+ The second measures uncertainty about which point produced $x_t$.
+ \item Take $X_0=\pm 1$ with equal probabilities. At $t=1$ and $x_1=0$,
+ both signs remain equally probable by symmetry.
+ \item The reverse variance is then $1$, even for $\beta_1=0.01$.
+ The best squared-error estimate is zero, halfway between the two
+ possible clean points.
 \end{itemize}
 \end{frame}
 
@@ -637,7 +653,7 @@ come from -- and what, then, does the network stand in for?}
 \begin{lstlisting}[style=out]
 === 5. sampling with the exact score ===
   Eq. (17.13) with eps_theta replaced by E[eps | x_t]: no network.
-  20000 samples, Kolmogorov-Smirnov distance to the data distribution
+  20000 samples, Kolmogorov-Smirnov distance to data
   20000 data points themselves:      0.0074
   variance of a step:                      beta_tilde_t     beta_t
     linear, T = 10                            0.1189       0.0431
@@ -784,7 +800,7 @@ def ddpm_sample(eps_fn, n, d, sch, rng, keep=None, var="tilde"):
     our network, 16000 updates (33 s)    0.00099
   cost, last ten blocks 0.4052; squared error to the minimiser 0.0027
   samples of the network: fraction within 3 sigma of a centre 0.983
-  (data: 0.989); samples per centre, smallest and largest: 238, 266 of 2000
+  (data: 0.989); samples per centre: 238 to 266 of 2000
 \end{lstlisting}
 \footnotesize
 \begin{itemize}
@@ -872,11 +888,11 @@ def sample(model, n, d, sch, var="tilde"):
   squared distance to the exact minimiser, 'near' the fraction of 2000
   samples within 3 sigma of a centre (data: 0.989), 'per centre' the
   smallest and largest number of samples at a centre (ideal: 250)
-    hidden  updates  decay    cost   error   energy dist.   near   per centre     s
-       64     8000   no    0.4231  0.0159      0.00353   0.965    202 - 331     10
-      128     8000   no    0.4205  0.0185      0.01528   0.967    186 - 306     11
-      128     8000   yes   0.4034  0.0025      0.00309   0.983    219 - 282     11
-      128    24000   yes   0.4054  0.0012      0.00267   0.989    223 - 279     38
+  hidden  updates  decay    cost   error   energy dist.   near   per centre   s
+       64     8000   no    0.4231  0.0159      0.00353   0.965    202 - 331   10
+      128     8000   no    0.4205  0.0185      0.01528   0.967    186 - 306   11
+      128     8000   yes   0.4034  0.0025      0.00309   0.983    219 - 282   11
+      128    24000   yes   0.4054  0.0012      0.00267   0.989    223 - 279   38
 \end{lstlisting}
 \begin{lstlisting}[style=out]
 === 2. two moons ===
@@ -966,8 +982,8 @@ def train_step(self, x0):
 \begin{columns}[T]
 \begin{column}{0.42\textwidth}
 \begin{lstlisting}[style=out]
-=== the three codes with the same weights, levels and noise ===
-  64 points of the ring, 3 hidden layers of 32 units, double precision
+=== same weights, levels and noise ===
+  64 ring points, 3 layers of 32 units, double precision
                       cost of Eq. (17.9)
     our own code      3.525754673172535
     PyTorch           3.525754673172535
@@ -1040,11 +1056,12 @@ training of a diffusion model, and how would you compare two of them?}
 \begin{frame}{The variational autoencoder and the diffusion model, side by side}
 \small
 \renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{p{0.20\textwidth}p{0.35\textwidth}p{0.37\textwidth}}
 \hline
  & \textbf{Variational autoencoder} & \textbf{Diffusion model}\\
 \hline
-Latent variables & one $\bm{h}$, $d_h<d$ &
+Latent variables & one $\bm{h}$, typically $d_h<d$ &
   $\bm{x}_1,\dots,\bm{x}_T$, each of dimension $d$\\
 Encoder & learned, $q_{\bm{\phi}}(\bm{h}\mid\bm{x})$ &
   fixed, Eq.~(17.1)\\
@@ -1054,11 +1071,11 @@ Decoder & $p_{\bm{\theta}}(\bm{x}\mid\bm{h})$, one large step &
 Bound & reconstruction $-$ one divergence &
   reconstruction $-$ $T-1$ divergences $-$ prior term\\
 What is learned & two networks, jointly &
-  $\bm{\epsilon}_{\bm{\theta}}$: the score of the noisy data\\
+  $\bm{\epsilon}_{\bm{\theta}}$: predicts the added noise\\
 Gap to $\log p$ & Gaussian $q_{\bm{\phi}}$ is not the posterior &
-  Gaussian reverse step, exact as $\beta_t\to0$\\
+  forward path law versus model posterior\\
 Failure & blur; posterior collapse &
-  none of the two; discretisation error\\
+  reverse model and discretisation errors\\
 Sampling & one forward pass & $T$ forward passes\\
 Code of a data point & $\bm{\mu}_{\bm{\phi}}(\bm{x})$, low-dimensional
   & none of lower dimension\\

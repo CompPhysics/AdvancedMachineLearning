@@ -1,0 +1,20 @@
+Black-Scholes, K = 5, T = 1, r = 0.05, sigma = 0.3, S_max = 20;
+network [2, 40, 40, 1], 4000 Adam steps, lambda = 10.
+All prices are divided by `unit` before they reach the network;
+errors in the original units, medians of three seeds.
+    unit   inputs up to   max error     RMSE
+    0.01           2000       8.184    4.970
+    0.25             80       0.181    0.039
+    1.00             20       0.239    0.037
+    5.00              4       0.344    0.080
+   20.00              1       0.458    0.113
+
+unit = 1, seed 1: largest error 0.239 at S = 5.04, t = 1.00
+      S    price    exact    Delta    exact
+    2.0   0.1380   0.0005  -0.0375   0.0031
+    4.0   0.1523   0.2277   0.2792   0.3346
+    5.0   0.6300   0.7116   0.6564   0.6243
+    6.0   1.4092   1.4440   0.8742   0.8224
+    8.0   3.3092   3.2748   0.9827   0.9702
+   12.0   7.2293   7.2445   0.9830   0.9994
+seconds: 149

@@ -134,7 +134,7 @@ proposal, see the last frames.\\[3pt]
   \item Boltzmann machines and energy-based methods
   \item Variational autoencoders (VAEs)
   \item Diffusion models and normalizing flows
-  \item Generative adversarial networks (GANs)
+  \item GANs (optional reading, Chapter 18)
 \end{enumerate}
 \end{block}
 \footnotesize
@@ -599,8 +599,8 @@ network with $N$ sigmoidal units with
 \]
 -- a rate $N^{-1/2}$ in the error, \textbf{in every dimension}.
 \end{block}
-The curse is a property of the \emph{class of targets}, not of the network.
-The functions we meet in practice are not arbitrary Lipschitz functions.
+The exponent is independent of $d$. Check whether $C_F$ grows with
+$d$ before comparing targets across dimensions.
 \end{frame}
 
 \begin{frame}{Why depth?  An exact separation (Theorem 8.6, Figure 8.3)}
@@ -668,19 +668,18 @@ training returns.  Adding and subtracting,
   \item \textbf{Approximation error:} what the architecture cannot represent
         -- the last four frames
   \item \textbf{Optimisation error:} how far training stopped from the best
-        fit; zero for a convex problem
-  \item \textbf{Generalisation error:} the largest gap between training and
-        test error anywhere in the class
+        empirical fit within the class
+  \item \textbf{Generalisation error:} the supremum of the absolute gap between
+        empirical and population risk over the class
 \end{itemize}
-For a linear model: a larger class lowers $\epsilon_{\rm approx}$ (bias) and
-raises $\epsilon_{\rm gen}$ (variance).
+For nested classes, enlarging the class cannot increase the approximation
+error or decrease this supremum. A test score estimates risk for one fitted model.
 \end{frame}
 
 \begin{frame}{Generalisation: why counting parameters fails (Section 8.15.2)}
 \begin{block}{The classical bound}
-If the capacity of the class is measured by a number $P$ (the VC dimension;
-for a network at least proportional to the number of weights), then with high
-probability, up to logarithms,
+For binary classification with zero-one loss and VC dimension $P$,
+a high-probability bound up to logarithms is
 \[
   \epsilon_{\rm gen}\;\lesssim\;\sqrt{\frac{P}{n}} .
 \]
@@ -915,7 +914,7 @@ $\tilde{\bm{y}}=\bm{a}^{L}$.
 \end{columns}
 \end{frame}
 
-\begin{frame}{The optimisation problem (Section 8.7)}
+\begin{frame}[shrink=1]{The optimisation problem (Section 8.7)}
 The parameters are found by minimising a cost function over the training
 data,
 \[
@@ -944,7 +943,7 @@ regularisation.  We return to all of them next week.
 \end{block}
 \end{frame}
 
-\begin{frame}{Summary of week 1}
+\begin{frame}[shrink=1]{Summary of week 1}
 \begin{itemize}
   \item The course: deep learning with differential equations as a red
         thread, then generative methods; two projects, no exam

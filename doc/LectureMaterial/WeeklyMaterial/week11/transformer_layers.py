@@ -32,7 +32,10 @@ from cnn_layers import Layer, Adam
 # --------------------------------------------------------- 1. the functions
 def softmax_rows(S):
     """Row-wise softmax, shifted for stability."""
-    S = S - np.max(S, axis=-1, keepdims=True)
+    maximum = np.max(S, axis=-1, keepdims=True)
+    if not np.all(np.isfinite(maximum)):
+        raise ValueError("Each query needs a finite maximum score")
+    S = S - maximum
     E = np.exp(S)
     return E / np.sum(E, axis=-1, keepdims=True)
 
@@ -496,7 +499,7 @@ def part_5():
               f"  {runs[0][2] + runs[1][2]:4.0f} s", flush=True)
         curves[f"cost_L{L}_b{n_blocks}"] = np.array(runs[0][0].costs)
         if (L, n_blocks) == (4, 2):
-            keep = runs[int(np.argmax(acc))][0]
+            keep = runs[0][0]  # Prespecify the diagnostic run before scoring.
     return keep, curves
 
 

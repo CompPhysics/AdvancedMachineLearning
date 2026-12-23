@@ -204,8 +204,8 @@ def part_2():
           " density is an")
     print("  integral over the arcs, done by quadrature")
     print(f"  mean log p of the data under their own density: {bound:.4f}"
-          "  (no model")
-    print("  can have a larger mean on new data)")
+          "  (estimated")
+    print("  population bound for normalised models)")
     out = {}
     print("                       log p   KL(d||m)   integral  "
           " round trip   std of z")

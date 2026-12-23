@@ -14,7 +14,7 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import numpy as np
 import torch
 import tensorflow as tf
-import keras
+from tensorflow import keras
 
 keras.backend.set_floatx("float64")
 
@@ -82,6 +82,11 @@ def main():
     for name, a, b, c in zip(names, g_own, g_pt, g_ke):
         print(f"    {name:18s}   {np.abs(a - b).max():9.1e}"
               f"  {np.abs(a - c).max():9.1e}")
+    for value in (float(c_ke), c_pt.item()):
+        np.testing.assert_allclose(value, cost, atol=1e-11, rtol=0)
+    for a, b, c in zip(g_own, g_pt, g_ke):
+        np.testing.assert_allclose(a, b, atol=1e-11, rtol=0)
+        np.testing.assert_allclose(a, c, atol=1e-11, rtol=0)
     scale = max(np.abs(g).max() for g in g_own)
     print(f"  largest gradient component: {scale:.3f}")
     print()
