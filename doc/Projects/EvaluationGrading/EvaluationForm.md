@@ -20,14 +20,14 @@ Mark and comments:
 
 ## Formalism
 *Formalism/methods: Discussion of the methods used and their basis/suitability.
-Total number of possible points 20*
+Total number of possible points 10*
 
 Mark and comments:
 
 
 ## Code, implementation and testing
 *Code/Implementations/test: Readability of code, implementation, testing and
-discussion of benchmarks. Total number of possible points 20*
+discussion of benchmarks. Total number of possible points 10*
 
 Mark and comments:
 
@@ -35,7 +35,7 @@ Mark and comments:
 ## Analysis
 *Analysis: of results and the effectiveness of their selection and presentation.
 Are the results well understood and discussed? Total number of possible points:
-20*
+40*
 
 Mark and comments:
 
@@ -48,8 +48,16 @@ improvements? Total number of possible points: 10*
 Mark and comments:
 
 
+## LLM declaration
+*Here you should Declare how you have used Large Language Models in Project Reports, see 
+https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/LLM_Usage_Declaration_Guidelines.md. Total number of possible points: 5*
+
+Mark and comments:
+
+
+
 ## Overall presentation:
-*Clarity of figures, tables, algorithms  and overall presentation. Too much or too little? Total number of possible points: 10*
+*Clarity of figures, tables, algorithms  and overall presentation. Too much or too little? Total number of possible points: 5*
 
 Mark and comments:
 
@@ -67,12 +75,14 @@ Mark and comments:
 ## Grading of all projects
 *The final number of points is based on the average of all projects (including eventual additional points) and the grade follows the following table:*
 
- * 92-100 points: A
- * 77-91 points: B
- * 58-76 points: C
- * 46-57 points: D
- * 40-45 points: E
- * 0-39 points: F-failed
+
+ * 95-100 points: A
+ * 85-94 points: B
+ * 72-84 points: C
+ * 64-71 points: D
+ * 60-63 points: E
+ * 0-59 points: F-failed
+
 
 ##  General guidelines on how to write a report
 
