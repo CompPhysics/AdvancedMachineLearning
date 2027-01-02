@@ -15,11 +15,10 @@ models, variational autoencoders, diffusion models and normalizing
 flows. Generative adversarial networks are not lectured in spring 2027.
 
 The schedule is adaptive. The lecture plan for the spring 2027 (see
-below) builds on the plan from the spring 2026, with more time for
-differential equations and with recurrent networks before
-convolutional ones. The course can also be used as a self-study course
-and besides the lectures, many of you may wish to independently work
-on your own projects related to for example your thesis or research.
+below) is tentative and can be adjusted depending on your
+interests. The course can also be used as a self-study course and
+besides the lectures, many of you may wish to independently work on
+your own projects related to for example your thesis or research.
 
 ![alt text](https://github.com/CompPhysics/AdvancedMachineLearning/blob/main/doc/images/image001.jpg?raw=true)
 
